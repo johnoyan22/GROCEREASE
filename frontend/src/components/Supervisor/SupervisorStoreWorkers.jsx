@@ -7,6 +7,7 @@ import StoreSelector from '../inventory/layout/StoreSelector';
 import StaffAssignmentDialog from './StaffAssignmentDialog';
 import StorePersonnel from './StorePersonnel';
 import { Badge, StatCard } from './SupervisorUI';
+import { useSupervisor } from './SupervisorContext';
 
 function StaffIdentity({ staff }) {
   const name = [staff.first_name, staff.last_name].filter(Boolean).join(' ') || 'Inventory Worker';
@@ -14,6 +15,7 @@ function StaffIdentity({ staff }) {
 }
 
 export function SupervisorStoreWorkers() {
+  const { supervisorPath } = useSupervisor();
   const { store, staff, availableStaff, loading, error, errorStatus, reload } = useSupervisorStaff();
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null);
@@ -94,7 +96,7 @@ export function SupervisorStoreWorkers() {
         <p className="text-xs text-slate-500">Inventory Worker accounts are created and approved by Admin. Supervisors assign available accounts to their own store here.</p>
       </>}
       {!loading && !error && store && category === 'picking' && (
-        <StorePersonnel expectedStoreId={store.store_id} />
+        <StorePersonnel expectedStoreId={store.store_id} incentivePath={supervisorPath('worker-incentives')} />
       )}
       {selected && store && <StaffAssignmentDialog staff={selected} store={store} onClose={() => setSelected(null)} onSave={saveAssignment} onRefresh={refresh} />}
     </div>

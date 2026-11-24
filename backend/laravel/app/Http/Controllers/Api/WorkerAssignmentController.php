@@ -12,63 +12,80 @@ use App\Services\WorkerDelegation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class WorkerAssignmentController extends Controller
 {
     public function assign(Request $request, int $order, StoreStaffAccess $access, WorkerDelegation $delegation, OrderData $data): JsonResponse
     {
         $validated = $request->validate(['worker_id' => ['required', 'integer', 'min:1'], 'reason' => ['nullable', 'string', 'max:500'],
-            'store_id' => ['prohibited'], 'assigned_by_user_id' => ['prohibited'], 'status' => ['prohibited'], 'task_type' => ['prohibited']]);
+            'store_id' => ['prohibited'], 'assigned_by_user_id' => ['prohibited'], 'status' => ['prohibited'],
+            'task_type' => ['sometimes', Rule::in(['picking', 'packing', 'picking_packing'])]]);
         return DB::transaction(function () use ($request, $order, $access, $delegation, $data, $validated) {
             $context = $access->resolve($request->user(), ['supervisor']);
             $delegation->requireSchema();
             $record = Order::where('store_id', $context['store']->store_id)->whereKey($order)->lockForUpdate()->firstOrFail();
             abort_if($record->payment_method === 'digital' && $record->payment_status !== 'paid', 409, 'Digital orders require trusted payment confirmation before delegation.');
+            if ($record->payment_method === 'digital') abort_unless(app(\App\Services\PaymentEvidence::class)->valid($record,
+                DB::table('order_payments')->where('order_id', $record->order_id)->lockForUpdate()->first()), 409, 'Trusted digital payment evidence is required before delegation.');
             abort_unless(in_array($record->status, ['waiting', 'preparing'], true), 409, 'Only an active preparation order can receive a worker.');
             $worker = Worker::where('store_id', $record->store_id)->whereKey($validated['worker_id'])->lockForUpdate()->firstOrFail();
             abort_unless($worker->status === 'active', 409, 'This worker is inactive.');
             $busy = DB::table('active_worker_assignments')->where('worker_id', $worker->worker_id)->lockForUpdate()->first();
             abort_if($busy, 409, 'This worker is Busy with an active order. Refresh the available workers.');
-            abort_if(WorkerAssignment::where('order_id', $record->order_id)->where('status', 'completed')->lockForUpdate()->first(), 409, 'This order already has a completed preparation task.');
-            $previous = DB::table('active_worker_assignments')->where('order_id', $record->order_id)->lockForUpdate()->first();
-            if ($previous) {
-                abort_unless(trim($validated['reason'] ?? '') !== '', 422, 'Provide a reason for reassignment.');
-                $delegation->cancelActive($record, $context['user']->id, trim($validated['reason']));
-            }
-            $task = ['picker' => 'picking', 'packer' => 'packing', 'picker_packer' => 'picking_packing'][$worker->work_type];
+            $compatible = ['picker' => ['picking'], 'packer' => ['packing'], 'picker_packer' => ['picking', 'packing', 'picking_packing']][$worker->work_type];
+            $task = $validated['task_type'] ?? ['picker' => 'picking', 'packer' => 'packing', 'picker_packer' => 'picking_packing'][$worker->work_type];
+            abort_unless(in_array($task, $compatible, true), 422, 'This responsibility is incompatible with the worker role.');
+            $roles = WorkerDelegation::roles($task);
+            abort_if(DB::table('worker_role_contributions')->where('order_id', $record->order_id)->whereIn('role', $roles)->lockForUpdate()->first(), 409, 'A verified contributor cannot be replaced. Assign only unfinished responsibilities.');
+            $previous = DB::table('active_order_worker_roles')->where('order_id', $record->order_id)->whereIn('role', $roles)->orderBy('role')->lockForUpdate()->get();
+            abort_if($previous->isNotEmpty() && trim($validated['reason'] ?? '') === '', 422, 'Provide a reason for reassignment.');
+            app(\App\Services\WorkerIncentives::class)->commitLocked($record, $context['user']->id);
             $assignment = WorkerAssignment::create([
                 'store_id' => $record->store_id, 'order_id' => $record->order_id, 'worker_id' => $worker->worker_id,
                 'worker_name' => $worker->full_name, 'task_type' => $task, 'status' => 'assigned',
-                'assigned_by_user_id' => $context['user']->id, 'assigned_at' => now(),
+                'assigned_by_user_id' => $context['user']->id, 'assigned_at' => now(), 'role_schema_version' => 1,
             ]);
+            foreach ($previous as $row) {
+                DB::table('active_order_worker_roles')->where(['order_id' => $record->order_id, 'role' => $row->role])->delete();
+                DB::table('worker_role_transfers')->insert(['order_id' => $record->order_id, 'from_assignment_id' => $row->assignment_id,
+                    'to_assignment_id' => $assignment->assignment_id, 'role' => $row->role, 'actor_id' => $context['user']->id, 'reason' => trim($validated['reason']), 'created_at' => now()]);
+            }
+            foreach ($previous->pluck('assignment_id')->unique() as $id) $delegation->finish($id, $context['user']->id, trim($validated['reason']));
             DB::table('active_worker_assignments')->insert(['worker_id' => $worker->worker_id, 'store_id' => $record->store_id, 'order_id' => $record->order_id, 'assignment_id' => $assignment->assignment_id]);
+            foreach ($roles as $role) DB::table('active_order_worker_roles')->insert(['order_id' => $record->order_id, 'role' => $role, 'assignment_id' => $assignment->assignment_id, 'worker_id' => $worker->worker_id]);
             return response()->json(['message' => 'Worker assigned to this order.', 'order' => $data->present($record, true)]);
         }, 3);
     }
 
     public function complete(Request $request, int $order, StoreStaffAccess $access, WorkerDelegation $delegation, OrderData $data): JsonResponse
     {
-        $validated = $request->validate(['completion_note' => ['nullable', 'string', 'max:500'], 'completed_by_user_id' => ['prohibited'], 'store_id' => ['prohibited']]);
+        $validated = $request->validate(['role' => ['required', Rule::in(['picking', 'packing'])], 'packing_confirmed' => ['exclude_unless:role,packing', 'required', 'accepted'],
+            'completion_note' => ['nullable', 'string', 'max:500'], 'completed_by_user_id' => ['prohibited'], 'store_id' => ['prohibited']]);
         return DB::transaction(function () use ($request, $order, $access, $delegation, $data, $validated) {
             $context = $access->resolve($request->user(), ['supervisor']);
             $delegation->requireSchema();
             $record = Order::where('store_id', $context['store']->store_id)->whereKey($order)->lockForUpdate()->firstOrFail();
             abort_unless($record->status === 'preparing', 409, 'Only a Preparing order can finish its preparation task.');
-            $active = DB::table('active_worker_assignments')->where('order_id', $record->order_id)->lockForUpdate()->first();
-            abort_unless($active, 409, 'No active worker task remains for this order.');
+            $role = $validated['role'];
+            abort_if(DB::table('worker_role_contributions')->where(['order_id' => $record->order_id, 'role' => $role])->lockForUpdate()->first(), 409, 'This contribution is already verified.');
+            $active = DB::table('active_order_worker_roles')->where(['order_id' => $record->order_id, 'role' => $role])->lockForUpdate()->first();
+            abort_unless($active, 409, 'Assign the missing role before reviewing it. Legacy completion alone is not role verification.');
+            if ($role === 'packing') abort_unless(DB::table('worker_role_contributions')->where(['order_id' => $record->order_id, 'role' => 'picking'])->lockForUpdate()->first(), 409, 'Verify picking before reviewing packing.');
             foreach ($record->items()->orderBy('order_item_id')->lockForUpdate()->get() as $item) {
                 $inventory = $access->inventory($context['store'], $item->store_inventory_id);
                 app(\App\Services\BatchStock::class)->validateItem($inventory, $item);
                 abort_unless($item->prepared_qty === $item->quantity, 409, 'Complete the digital item checklist before reviewing preparation.');
             }
             $assignment = WorkerAssignment::whereKey($active->assignment_id)->lockForUpdate()->firstOrFail();
-            $assignment->status = 'completed';
-            $assignment->completed_at = now();
-            $assignment->completed_by_user_id = $context['user']->id;
+            DB::table('worker_role_contributions')->insert(['order_id' => $record->order_id, 'assignment_id' => $assignment->assignment_id,
+                'worker_id' => $assignment->worker_id, 'worker_name' => $assignment->worker_name, 'role' => $role,
+                'verified_by_user_id' => $context['user']->id, 'verified_at' => now(), 'note' => $validated['completion_note'] ?? null]);
             $assignment->completion_note = $validated['completion_note'] ?? null;
             $assignment->save();
-            DB::table('active_worker_assignments')->where('assignment_id', $assignment->assignment_id)->delete();
-            return response()->json(['message' => 'Preparation reviewed and task completed. Worker is Available. Payment and pickup remain separate.', 'order' => $data->present($record, true)]);
+            DB::table('active_order_worker_roles')->where(['order_id' => $record->order_id, 'role' => $role])->delete();
+            $delegation->finish($assignment->assignment_id, $context['user']->id);
+            return response()->json(['message' => ucfirst($role).' verified. Earnings require successful paid handover.', 'order' => $data->present($record, true)]);
         }, 3);
     }
 
@@ -82,7 +99,8 @@ class WorkerAssignmentController extends Controller
             $delegation->requireSchema();
             $record = Order::where('store_id', $context['store']->store_id)->whereKey($order)->lockForUpdate()->firstOrFail();
             abort_unless($record->status === 'preparing', 409, 'Only Preparing orders accept checklist changes.');
-            abort_unless(DB::table('active_worker_assignments')->where('order_id', $record->order_id)->lockForUpdate()->first(), 409, 'Assign an active preparation worker first.');
+            abort_if(DB::table('worker_role_contributions')->where(['order_id' => $record->order_id, 'role' => 'picking'])->lockForUpdate()->first(), 409, 'Verified picking is immutable. Review discrepancies with the Supervisor.');
+            abort_unless(DB::table('active_order_worker_roles')->where(['order_id' => $record->order_id, 'role' => 'picking'])->lockForUpdate()->first(), 409, 'Assign a picking responsibility first.');
             foreach ($validated['items'] as $requested) {
                 $item = $record->items()->whereKey($requested['order_item_id'])->lockForUpdate()->firstOrFail();
                 $inventory = $access->inventory($context['store'], $item->store_inventory_id);

@@ -31,25 +31,26 @@ class XenditCheckoutTest extends TransactionTestCase
         $this->inventory->forceFill(['selling_price'=>'500.00'])->save();
     }
 
-    private function digital(bool $fee=false): Order
+    private function digital(bool $fee=false, string $channel='wallet'): Order
     {
         if($fee)$this->signIn($this->admin)->postJson('/api/admin/financial/'.$this->store->store_id.'/policy',[
             'mode'=>'test','idempotency_key'=>(string)Str::uuid(),'reason'=>'Isolated Xendit test store approval','expected_version'=>0,
             'fee_enabled'=>true,'rate_bps'=>300,'approval_note'=>'TEST only approval','digital_enabled'=>true,'digital_methods'=>null])->assertOk();
-        $cart=$this->cart()+['payment_method'=>'digital','payment_channel'=>'wallet'];
+        $cart=$this->cart()+['payment_method'=>'digital','payment_channel'=>$channel];
+        $channelCode = $channel === 'card' ? 'CARDS' : 'GCASH';
         $token=$this->signIn($this->shopper)->postJson('/api/shopper/checkout/quote',$cart)->assertOk()->json('quote_token');
         $id=$this->postJson('/api/shopper/orders',[...$cart,'quote_token'=>$token,'idempotency_key'=>(string)Str::uuid()])->assertCreated()->json('order.order_id');
         $order=Order::findOrFail($id); $a=$this->attempt($id);
         $pr='pr-'.$a->id; $py='py-'.$a->id;
         $this->session=['payment_session_id'=>'ps-'.substr(hash('sha256',$a->id),0,24),'business_id'=>$a->merchant_id,'reference_id'=>$a->provider_reference,
             'session_type'=>'PAY','mode'=>'PAYMENT_LINK','country'=>'PH','currency'=>'PHP','amount'=>XenditMoney::decimal($a->amount_centavos),
-            'capture_method'=>'AUTOMATIC','allow_save_payment_method'=>'DISABLED','allowed_payment_channels'=>['GCASH'],'status'=>'ACTIVE',
+            'capture_method'=>'AUTOMATIC','allow_save_payment_method'=>'DISABLED','allowed_payment_channels'=>[$channelCode],'status'=>'ACTIVE',
             'expires_at'=>$a->expires_at->toIso8601String(),'payment_request_id'=>null,'latest_payment_request_id'=>null,'payment_id'=>null];
         $this->session['payment_link_url']='https://checkout-staging.xendit.co/sessions/'.$this->session['payment_session_id'];
         $this->request=['business_id'=>$a->merchant_id,'reference_id'=>$a->provider_reference,'payment_request_id'=>$pr,'type'=>'PAY','country'=>'PH','currency'=>'PHP',
-            'request_amount'=>XenditMoney::decimal($a->amount_centavos),'capture_method'=>'AUTOMATIC','channel_code'=>'GCASH','status'=>'REQUIRES_ACTION'];
+            'request_amount'=>XenditMoney::decimal($a->amount_centavos),'capture_method'=>'AUTOMATIC','channel_code'=>$channelCode,'status'=>'REQUIRES_ACTION'];
         $this->payment=['payment_id'=>$py,'business_id'=>$a->merchant_id,'reference_id'=>$a->provider_reference,'payment_request_id'=>$pr,'type'=>'PAY',
-            'country'=>'PH','currency'=>'PHP','request_amount'=>XenditMoney::decimal($a->amount_centavos),'capture_method'=>'AUTOMATIC','channel_code'=>'GCASH','status'=>'SUCCEEDED',
+            'country'=>'PH','currency'=>'PHP','request_amount'=>XenditMoney::decimal($a->amount_centavos),'capture_method'=>'AUTOMATIC','channel_code'=>$channelCode,'status'=>'SUCCEEDED',
             'captures'=>[['capture_id'=>'cptr-'.$a->id,'capture_amount'=>XenditMoney::decimal($a->amount_centavos),'capture_timestamp'=>now()->toIso8601String()]]];
         return $order;
     }
@@ -126,6 +127,20 @@ class XenditCheckoutTest extends TransactionTestCase
         $this->start($order)->assertOk();
         $this->assertCount(1,Http::recorded(fn($r)=>$r->method()==='POST'&&str_ends_with($r->url(),'/sessions')));
         $this->assertSame('unpaid',$order->fresh()->payment_status);
+    }
+
+    public function test_configured_cards_session_accepts_only_matching_full_automatic_capture(): void
+    {
+        config(['payments.xendit.channel_codes' => ['CARDS']]);
+        $order = $this->digital(channel: 'card'); $this->fake();
+        $this->start($order)->assertOk();
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/sessions') && json_decode($r->body(), true)['allowed_payment_channels'] === ['CARDS']);
+        $this->complete(); $this->webhook()->assertOk();
+        $this->assertSame('paid', $order->fresh()->payment_status);
+        $this->assertSame(['card'], $this->attempt($order->order_id)->channels);
+        $this->assertSame('CARDS', $this->attempt($order->order_id)->verified_evidence['channel']);
+        $payment = DB::table('order_payments')->where('order_id', $order->order_id)->first();
+        $this->assertTrue((bool) app(PaymentEvidence::class)->valid($order->fresh(), $payment));
     }
 
     public function test_verified_payment_requires_capture_then_normal_qr_pin_handover_and_report_test_mode(): void

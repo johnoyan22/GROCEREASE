@@ -5,7 +5,6 @@ import {
   ArrowRight,
   Sparkles,
   Lightbulb,
-  Package,
 } from 'lucide-react';
 import {
   askShopperAi,
@@ -13,6 +12,7 @@ import {
   getProductAlternatives,
   getShopperRecommendations,
 } from '../../services/habelApi';
+import ProductImage from '../ProductImage';
 
 const SUGGESTIONS = ['Ingredients for spaghetti under ₱500', 'Breakfast for 4 people', 'Affordable snacks'];
 const INITIAL_VISIBLE = 5;
@@ -42,9 +42,7 @@ function imageErrorMessage(error) {
 function ProductCard({ item, onAdd, onAlternatives }) {
   return (
     <div className="min-w-0 border border-gray-300 rounded-xl p-3 flex flex-col justify-between items-center text-center bg-white">
-      <div className="w-full h-24 flex items-center justify-center mb-2 rounded bg-gray-100">
-        <Package className="w-8 h-8 text-gray-400" aria-hidden="true" />
-      </div>
+      <ProductImage product={item} className="mb-2 h-28 w-full" />
       <div className="w-full">
         <h3 className="text-sm font-bold text-black line-clamp-2" title={item.name}>{item.name}</h3>
         <p className="text-xs font-black text-black mt-0.5">{formatPrice(item.selling_price)}</p>

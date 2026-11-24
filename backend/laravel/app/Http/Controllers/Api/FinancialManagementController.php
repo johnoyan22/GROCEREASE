@@ -68,7 +68,7 @@ class FinancialManagementController extends Controller
             } elseif ($in['section'] === 'funding') {
                 $budget = DB::table('incentive_budgets')->where($scope)->first();
                 $result['budget'] = ['available_centavos' => (int) ($budget?->available_centavos ?? 0),
-                    'reserved_centavos' => (int) ($budget?->reserved_centavos ?? 0)];
+                    'reserved_centavos' => (int) ($budget?->reserved_centavos ?? 0), 'disbursed_centavos' => (int) ($budget?->disbursed_centavos ?? 0)];
                 $result['budget']['net_funded_centavos'] = array_sum($result['budget']);
                 $query = DB::table('incentive_movements as m')->join('incentive_budgets as b', 'b.id', '=', 'm.budget_id')
                     ->join('users as u', 'u.id', '=', 'm.actor_id')->where(['b.store_id' => $store, 'b.mode' => $mode])

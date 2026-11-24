@@ -163,14 +163,14 @@ class WorkerIncentives
         $this->event($c->id, 'released', $actor, 'Unearned commitment released after order state '.$order->status.'/'.$order->claim_status);
     }
 
-    public function handoverLocked(Order $order, int $handover): void
+    public function handoverLocked(Order $order, int $handover, bool $dispatch = true): void
     {
         if (!Schema::hasTable('worker_incentive_commitments')) return;
         $c = DB::table('worker_incentive_commitments')->where('order_id', $order->order_id)->lockForUpdate()->first();
         if (!$c || $c->status !== 'committed') return;
         DB::table('worker_incentive_outbox')->insertOrIgnore(['commitment_id' => $c->id, 'handover_id' => $handover, 'created_at' => now()]);
         $event = DB::table('worker_incentive_outbox')->where('commitment_id', $c->id)->lockForUpdate()->first();
-        DB::afterCommit(function () use ($event) {
+        if ($dispatch) DB::afterCommit(function () use ($event) {
             try { $this->process($event->id); } catch (\Throwable) { /* Durable pending work is retried by the bounded reconciliation command. */ }
         });
     }
@@ -226,7 +226,7 @@ class WorkerIncentives
         foreach ($candidates as $candidate) DB::transaction(function () use ($candidate, &$result) {
             Store::whereKey($candidate->store_id)->lockForUpdate()->firstOrFail(); $order = Order::whereKey($candidate->order_id)->lockForUpdate()->firstOrFail();
             if ($order->status === 'completed') {
-                $h = DB::table('order_handovers')->where('order_id', $order->order_id)->first(); if ($h) $this->handoverLocked($order, $h->id);
+                $h = DB::table('order_handovers')->where('order_id', $order->order_id)->first(); if ($h) $this->handoverLocked($order, $h->id, false);
             } else { $this->releaseLocked($order); $result['released']++; }
         }, 3);
         foreach (DB::table('worker_incentive_outbox')->where('status', 'pending')->orderBy('attempted_at')->orderBy('id')->limit($limit)->pluck('id') as $id) {

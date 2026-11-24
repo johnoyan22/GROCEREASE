@@ -5,6 +5,15 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 use App\Services\OrderDeadlines;
 
+Artisan::command('catalog:initial {--store= : Target store ID} {--actor= : Active Admin user ID} {--stock=20 : Initial selling units per new product}', function () {
+    $store = filter_var($this->option('store'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $actor = filter_var($this->option('actor'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $stock = filter_var($this->option('stock'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 10000]]);
+    if ($store === false || $actor === false || $stock === false) { $this->error('Supply positive --store and --actor IDs and --stock from 0 to 10000.'); return 1; }
+    $result = app(\App\Services\InitialCatalog::class)->install($store, $actor, $stock);
+    $this->info(json_encode($result, JSON_UNESCAPED_UNICODE));
+})->purpose('Install the pictured initial product catalog once; preserve existing prices, stock and order history');
+
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
@@ -30,6 +39,14 @@ Artisan::command('inventory:reconcile-low-stock', function () {
     $this->info('Evaluated '.app(\App\Services\LowStockMonitor::class)->reconcile().' inventory records.');
 })->purpose('Reconcile physical low-stock episodes and deliver once to current eligible staff');
 Schedule::command('inventory:reconcile-low-stock')->everyMinute()->withoutOverlapping();
+
+Artisan::command('worker-incentives:reconcile {--limit=25 : Process at most 100 eligible commitments and pending awards}', function () {
+    $limit = filter_var($this->option('limit'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100]]);
+    if ($limit === false) { $this->error('Limit must be an integer from 1 to 100.'); return 1; }
+    $this->info(json_encode(app(\App\Services\WorkerIncentives::class)->reconcile($limit)));
+    return 0;
+})->purpose('Recover missing awards only for existing funded commitments and verified handovers');
+Schedule::command('worker-incentives:reconcile --limit=25')->everyMinute()->withoutOverlapping();
 
 Artisan::command('inventory:category-mapping-status', function () {
     $rows = \Illuminate\Support\Facades\DB::table('category_mapping_issues')->join('products', 'products.product_id', '=', 'category_mapping_issues.product_id')

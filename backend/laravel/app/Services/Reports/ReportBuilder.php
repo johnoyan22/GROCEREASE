@@ -29,7 +29,8 @@ class ReportBuilder
             'current_stock' => $this->stock(), 'batches' => $this->batches(),
             'stock_changes' => $this->changes(), 'availability' => $this->availability(),
             'payments' => $this->payments(), 'order_operations', 'store_operations' => $this->operations(),
-            'cop' => $this->cop(), 'financial' => $this->financial(),
+            'cop' => $this->cop(), 'financial' => $this->financial(), 'worker_incentives' => $this->workerIncentives(),
+            'daily_sales' => $this->dailySales(),
         };
         abort_if(array_sum(array_column($this->sections, 'row_count')) > config('reports.max_report_rows'), 422,
             'This report is too large. Narrow the period, store, search or status filters. No rows were truncated.');
@@ -39,6 +40,12 @@ class ReportBuilder
     private function requireTables(array $tables): void
     {
         foreach ($tables as $table) abort_unless(Schema::hasTable($table), 503, 'Report source unavailable: '.$table.'. Complete database setup before generating.');
+    }
+
+    private function dailySales(): void
+    {
+        $report = app(DailySales::class)->build($this->filters);
+        $this->metrics = $report['metrics']; $this->sections = $report['sections']; $this->notes = $report['notes'];
     }
 
     private function scope($query, string $column = 'store_id')
@@ -245,7 +252,7 @@ class ReportBuilder
         $stores = $this->rows($this->scope(DB::table('stores'), 'store_id')->orderBy('store_id'));
         foreach ($stores as $store) {
             $activity[$store->store_id] = ['store' => $store->store_name, 'billed' => 0, 'verified' => 0, 'reversed' => 0, 'contributed' => 0, 'returned' => 0, 'fee' => 0];
-            $balances[$store->store_id] = ['store' => $store->store_name, 'overdue' => 0, 'unallocated' => 0, 'available' => 0, 'reserved' => 0, 'net' => 0];
+            $balances[$store->store_id] = ['store' => $store->store_name, 'overdue' => 0, 'unallocated' => 0, 'available' => 0, 'reserved' => 0, 'disbursed' => 0, 'net' => 0];
         }
         $start = CarbonImmutable::parse($this->filters['from'], 'Asia/Manila')->startOfDay()->utc();
         $end = CarbonImmutable::parse($this->filters['until'], 'Asia/Manila')->addDay()->startOfDay()->utc();
@@ -272,7 +279,8 @@ class ReportBuilder
         foreach ($budgets as $budget) {
             $balances[$budget->store_id]['available'] = (int) $budget->available_centavos;
             $balances[$budget->store_id]['reserved'] = (int) $budget->reserved_centavos;
-            $balances[$budget->store_id]['net'] = (int) $budget->available_centavos + (int) $budget->reserved_centavos;
+            $balances[$budget->store_id]['disbursed'] = (int) ($budget->disbursed_centavos ?? 0);
+            $balances[$budget->store_id]['net'] = (int) $budget->available_centavos + (int) $budget->reserved_centavos + (int) ($budget->disbursed_centavos ?? 0);
         }
         $validReceipts = $payments->filter(fn ($p) => $p->verified_at && !$p->reversed_at)->keyBy('id');
         $movements = $this->rows(DB::table('incentive_movements')->whereIn('budget_id', $budgets->pluck('id'))->orderBy('id'));
@@ -300,7 +308,7 @@ class ReportBuilder
             $this->metric($label, $value, 'money');
         }
         foreach (['overdue' => 'Current overdue bills', 'unallocated' => 'Current unallocated verified receipts', 'available' => 'Current available funding',
-            'reserved' => 'Current reserved funding', 'net' => 'Current net funded'] as $key => $label) {
+            'reserved' => 'Current reserved funding', 'disbursed' => 'Current net recorded worker disbursements', 'net' => 'Current net funded'] as $key => $label) {
             $value = array_sum(array_column($balances, $key));
             abort_if($value > 9007199254740991, 422, 'Financial totals exceed the exact report range. Narrow the store scope.');
             $this->metric($label, $value, 'money');
@@ -308,10 +316,47 @@ class ReportBuilder
         $this->section('financial_activity', 'Period activity (PHP)', 'Manila dates: bill creation, Admin verification, reversal and movement posting; grocery payment confirmation for service fees.',
             $this->columns(['store' => 'Store', 'billed' => 'Billed', 'verified' => 'Verified', 'reversed' => 'Reversed', 'contributed' => 'Contrib.', 'returned' => 'Returned', 'fee' => 'Service fee'], ['billed','verified','reversed','contributed','returned','fee']), array_values($activity));
         $this->section('financial_balances', 'Balances as of generation (PHP)', 'Current snapshot across all dates in the selected mode; not limited to the activity period.',
-            $this->columns(['store' => 'Store', 'overdue' => 'Overdue', 'unallocated' => 'Unallocated receipts', 'available' => 'Available', 'reserved' => 'Reserved', 'net' => 'Net funded'], ['overdue','unallocated','available','reserved','net']), array_values($balances));
+            $this->columns(['store' => 'Store', 'overdue' => 'Overdue', 'unallocated' => 'Unallocated receipts', 'available' => 'Available', 'reserved' => 'Reserved', 'disbursed' => 'Net worker payments', 'net' => 'Net funded'], ['overdue','unallocated','available','reserved','disbursed','net']), array_values($balances));
         $this->notes[] = 'Billed includes subsequently voided bills; verified and reversed activity are shown separately. Manual verification is an Admin attestation.';
-        $this->notes[] = 'Fee components are gross verified grocery-payment components, not remittance or profit. No worker earnings or payouts are recorded.';
+        $this->notes[] = 'Net funded = available + reserved + net recorded worker disbursements. Recorded worker payments are external-payment attestations, not transfers made by GrocerEase.';
         if ($excluded) $this->notes[] = $excluded.' fee records excluded for invalid evidence or unclassified mode.';
+    }
+
+    private function workerIncentives(): void
+    {
+        $this->requireTables(['worker_incentive_earnings', 'worker_incentive_payment_items', 'worker_incentive_payments']);
+        $q = app(\App\Services\WorkerIncentiveQueries::class); $store = (int) $this->filters['store_id']; $mode = $this->filters['mode'];
+        $f = ['from' => $this->filters['from'], 'until' => $this->filters['until'], 'q' => $this->filters['search'] ?? '', 'worker_status' => $this->filters['worker_status'] ?? 'all', 'settlement' => $this->filters['settlement'] ?? 'all'] + (isset($this->filters['worker_id']) ? ['worker_id' => $this->filters['worker_id']] : []);
+        $summary = $q->summary($store, $mode, $f);
+        $credit = fn ($units) => intdiv((int) $units, 1000).((int) $units % 1000 ? '.'.rtrim(str_pad((string) ((int) $units % 1000), 3, '0', STR_PAD_LEFT), '0') : '');
+        $this->metric('Earned in selected period', $summary['earned_centavos'], 'money');
+        $this->metric('Current unpaid balance', $summary['unpaid_centavos'], 'money');
+        $this->metric('Current net recorded paid', $summary['paid_centavos'], 'money');
+        $this->metric('Distinct completed orders in period', $summary['distinct_orders']);
+        $this->metric('Credits in selected period', $credit($summary['credit_units']), 'text');
+        $workers = $this->rows($q->workersQuery($store, $mode, $f)->orderBy('w.full_name')->orderBy('w.worker_id'));
+        $rows = $workers->map(fn ($w) => ['worker' => $w->full_name, 'role' => str_replace('_', ' / ', $w->work_type), 'orders' => $w->orders_contributed,
+            'credits' => $credit($w->credit_units), 'earned' => (int) $w->earned_centavos, 'unpaid' => (int) $w->unpaid_centavos, 'paid' => (int) $w->paid_centavos])->all();
+        $this->section('worker_summary', 'Worker Incentive Summary', 'Orders, credits and earned: selected Manila period. Unpaid and net paid: current across all dates.',
+            $this->columns(['worker' => 'Worker', 'role' => 'Role', 'orders' => 'Orders', 'credits' => 'Credits', 'earned' => 'Period earned', 'unpaid' => 'Current unpaid', 'paid' => 'Current net paid'], ['earned', 'unpaid', 'paid']), $rows);
+        $ids = $q->workersQuery($store, $mode, $f)->select('w.worker_id');
+        $entries = $this->rows($q->period($q->earnings($store, $mode), 'e.earned_at', $f)->whereIn('e.worker_id', $ids)->join('workers as w', 'w.worker_id', '=', 'e.worker_id')
+            ->join('worker_incentive_commitments as c', 'c.id', '=', 'e.commitment_id')->join('worker_incentive_rules as r', 'r.id', '=', 'c.rule_id')
+            ->select('e.*', 'w.full_name', 'r.version as rule_version', 'i.payment_id')->orderBy('e.id'));
+        $this->section('worker_earnings', 'Earned contribution records', 'Verified physical handover in the selected Manila period; current settlement status.',
+            $this->columns(['order' => 'Order', 'worker' => 'Worker', 'role' => 'Role', 'at' => 'Earned (PH)', 'credits' => 'Credits', 'amount' => 'Amount', 'version' => 'Rule', 'status' => 'Status'], ['amount']),
+            $entries->map(fn ($e) => ['order' => \App\Services\OrderReference::format($e->order_id), 'worker' => $e->full_name, 'role' => ucfirst($e->role),
+                'at' => $this->time($e->earned_at), 'credits' => $credit($e->credit_units), 'amount' => (int) $e->amount_centavos,
+                'version' => 'v'.$e->rule_version, 'status' => $e->payment_id ? 'Payment recorded' : 'Earned / unpaid'])->all());
+        $payments = $this->rows($q->period(DB::table('worker_incentive_payments as p')->join('workers as w', 'w.worker_id', '=', 'p.worker_id')
+            ->leftJoin('worker_incentive_payment_corrections as c', 'c.payment_id', '=', 'p.id')->where(['p.store_id' => $store, 'p.mode' => $mode])->whereIn('p.worker_id', $ids), 'p.created_at', $f)
+            ->select('p.id', 'p.amount_centavos', 'p.paid_on', 'p.method', 'w.full_name', 'c.kind')->orderBy('p.id'));
+        $this->section('worker_payments', 'Recorded offline payments', 'Records created in the selected Manila period. Original entries remain visible after correction. References shown are internal, not private payment evidence.',
+            $this->columns(['reference' => 'Record', 'worker' => 'Worker', 'paid_on' => 'External date', 'method' => 'Method', 'amount' => 'Amount', 'status' => 'Status'], ['amount']),
+            $payments->map(fn ($p) => ['reference' => 'WIP-'.str_pad((string) $p->id, 8, '0', STR_PAD_LEFT), 'worker' => $p->full_name,
+                'paid_on' => $p->paid_on, 'method' => str_replace('_', ' ', $p->method), 'amount' => (int) $p->amount_centavos,
+                'status' => $p->kind === 'record_error_no_payment' ? 'Mistaken record corrected' : ($p->kind ? 'Requires review' : 'Payment recorded')])->all());
+        $this->notes[] = 'GrocerEase-funded incentives; no shopper tips or automatic transfers. Per-worker order counts must not be summed as distinct global orders.';
     }
 
     private function payments(): void

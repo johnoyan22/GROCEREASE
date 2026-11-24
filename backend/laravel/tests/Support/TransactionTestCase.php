@@ -107,7 +107,8 @@ abstract class TransactionTestCase extends TestCase
         $items = [];
         foreach (Order::findOrFail($id)->items as $item) $items[] = ['order_item_id' => $item->order_item_id, 'prepared_qty' => $item->quantity];
         $this->signIn($this->inventoryWorker)->putJson('/api/staff/orders/'.$id.'/preparation', ['items' => $items])->assertOk();
-        $this->signIn($this->supervisor)->putJson($this->path('preparation-completion', $id), [])->assertOk();
+        $this->signIn($this->supervisor)->putJson($this->path('preparation-completion', $id), ['role' => 'picking'])->assertOk();
+        $this->putJson($this->path('preparation-completion', $id), ['role' => 'packing', 'packing_confirmed' => true])->assertOk();
     }
 
     protected function ready(?int $id = null): array

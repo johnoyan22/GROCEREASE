@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { createStoreWorker, getStoreWorkers, updateStoreWorker } from '../../services/api';
 
 const types = { picker: 'Picker', packer: 'Packer', picker_packer: 'Picker / Packer' };
@@ -41,7 +42,7 @@ function PersonnelForm({ worker, onSaved }) {
   );
 }
 
-export default function StorePersonnel({ expectedStoreId }) {
+export default function StorePersonnel({ expectedStoreId, incentivePath }) {
   const [state, setState] = useState({ workers: [], loading: true, error: '' });
   const [version, setVersion] = useState(0);
   const [selected, setSelected] = useState(null);
@@ -76,8 +77,8 @@ export default function StorePersonnel({ expectedStoreId }) {
       {!state.loading && !state.error && <>
         <PersonnelForm key={selected?.worker_id ?? 'new'} worker={selected} onSaved={saved} />
         {selected && <button type="button" onClick={function () { setSelected(null); }} className="text-sm font-semibold text-green-800">Register another worker</button>}
-        <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white"><table className="w-full min-w-[540px] text-left text-sm"><thead className="bg-gray-50"><tr>{['Worker', 'Work type', 'Status', 'Active tasks', 'Action'].map(function (label) { return <th key={label} scope="col" className="p-3">{label}</th>; })}</tr></thead><tbody>{workers.map(function (worker) { return <tr key={worker.worker_id} className="border-t border-gray-100"><td className="p-3">{worker.full_name} <span className="text-xs text-gray-500">#{worker.worker_id}</span></td><td className="p-3">{types[worker.work_type]}</td><td className="p-3">{worker.status}</td><td className="p-3">{worker.active_task_count}</td><td className="p-3"><button type="button" onClick={function () { setSelected(worker); }} className="font-semibold text-green-800">Edit</button></td></tr>; })}</tbody></table>{workers.length === 0 && <p className="p-5 text-sm text-gray-600">No matching store personnel.</p>}</div>
-        <p className="text-sm text-gray-500">Incentive calculations and payouts await the approved supermarket policy. No automatic payout is recorded here.</p>
+        <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white"><table className="w-full min-w-[540px] text-left text-sm"><thead className="bg-gray-50"><tr>{['Worker', 'Work type', 'Status', 'Active tasks', 'Action'].map(function (label) { return <th key={label} scope="col" className="p-3">{label}</th>; })}</tr></thead><tbody>{workers.map(function (worker) { return <tr key={worker.worker_id} className="border-t border-gray-100"><td className="p-3">{incentivePath ? <Link className="font-semibold text-green-800 underline" to={incentivePath+"?worker="+worker.worker_id}>{worker.full_name}</Link> : worker.full_name} <span className="text-xs text-gray-500">#{worker.worker_id}</span></td><td className="p-3">{types[worker.work_type]}</td><td className="p-3">{worker.status}</td><td className="p-3">{worker.active_task_count}</td><td className="p-3"><button type="button" onClick={function () { setSelected(worker); }} className="font-semibold text-green-800">Edit</button></td></tr>; })}</tbody></table>{workers.length === 0 && <p className="p-5 text-sm text-gray-600">No matching store personnel.</p>}</div>
+        <p className="text-sm text-gray-500">{incentivePath && <Link to={incentivePath} className="font-semibold text-green-800">View Worker Tip Incentives. </Link>}Personnel registration does not create earnings or send payments.</p>
       </>}
     </section>
   );

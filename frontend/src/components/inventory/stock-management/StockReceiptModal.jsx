@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { submitStockReceipt } from '../../../services/api';
 import { sellingUnits, manilaToday } from '../../../services/product-units';
+import { createCheckoutKey } from '../../../services/checkout';
 
 export default function StockReceiptModal({ products, onClose, onSaved }) {
   const [itemId, setItemId] = useState('');
@@ -8,11 +9,12 @@ export default function StockReceiptModal({ products, onClose, onSaved }) {
   const [received, setReceived] = useState(manilaToday);
   const [expiry, setExpiry] = useState('');
   const [description, setDescription] = useState('');
+  const [unitCost, setUnitCost] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const busy = useRef(false);
-  const operation = useRef(crypto.randomUUID());
+  const operation = useRef(createCheckoutKey());
   const submitted = useRef(null);
   const item = products.find((product) => String(product.store_inventory_id) === itemId);
   const input = 'mt-1 w-full min-w-0 rounded-lg border border-gray-300 bg-white p-2.5 text-sm';
@@ -22,7 +24,7 @@ export default function StockReceiptModal({ products, onClose, onSaved }) {
     if (busy.current || !item) return;
     busy.current = true; setPending(true); setError('');
     // Preserve the same identity and exact payload across uncertain network responses.
-    submitted.current ??= { id: itemId, details: { operation_id: operation.current, quantity: Number(quantity), received_date: received, expiry_date: expiry || null, description: description.trim() } };
+    submitted.current ??= { id: itemId, details: { operation_id: operation.current, quantity: Number(quantity), received_date: received, expiry_date: expiry || null, description: description.trim(), unit_purchase_cost: unitCost === '' ? null : unitCost } };
     try {
       const result = await submitStockReceipt(submitted.current.id, submitted.current.details);
       onSaved(result.message); onClose();
@@ -49,6 +51,7 @@ export default function StockReceiptModal({ products, onClose, onSaved }) {
             <label className="block text-sm">Expiry Date<input type="date" min={received} value={expiry} onChange={(event) => setExpiry(event.target.value)} className={input} /><span className="mt-1 block text-xs text-gray-500">Optional — unknown or not applicable</span></label>
           </div>
           <label className="block text-sm">Description<textarea required maxLength="1000" rows="3" placeholder="Delivery from supplier." value={description} onChange={(event) => setDescription(event.target.value)} className={input} /></label>
+          <label className="block text-sm">Unit purchase cost (PHP){item?.selling_unit && <span> per {item.selling_unit}</span>}<input aria-label="Unit purchase cost (PHP)" type="text" inputMode="decimal" maxLength={11} value={unitCost} onChange={event => setUnitCost(event.target.value)} placeholder="Optional" className={input} /><span className="mt-1 block text-xs text-gray-500">Optional for estimated profit; Daily Sales works without it. Enter the cost per selling unit. Blank means unknown; 0.00 records a known zero.</span></label>
         </fieldset>
         <div className="flex justify-end gap-3 border-t pt-4">
           <button type="button" disabled={pending} onClick={onClose} className="rounded-lg border px-4 py-2.5 text-sm">Cancel</button>

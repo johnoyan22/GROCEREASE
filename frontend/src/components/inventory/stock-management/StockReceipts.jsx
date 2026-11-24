@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { decideStockReceipt } from '../../../services/api';
 import { sellingUnits } from '../../../services/product-units';
+import { formatCentavos } from '../../../services/money';
 
 function ReceiptDecision({ receipt, onSaved, onFailure }) {
   const [note, setNote] = useState('');
@@ -31,6 +32,7 @@ export default function StockReceipts({ receipts, supervisor, onSaved, onFailure
       <p className="mt-2 break-all text-xs text-gray-500">{receipt.sku}</p>
       <p className="mt-3 text-sm">Add {receipt.quantity} {sellingUnits(receipt, receipt.quantity)} · Date Received: {receipt.received_date} · Expiry Date: {receipt.expiry_date || 'Unknown / not applicable'}</p>
       <p className="mt-2 whitespace-pre-wrap break-words text-sm">Description: {receipt.description}</p>
+      <p className="mt-2 text-sm">Unit purchase cost: {receipt.unit_purchase_cost_centavos == null ? 'Unknown — cost not recorded' : formatCentavos(receipt.unit_purchase_cost_centavos)} per {receipt.selling_unit || 'selling unit'}</p>
       <p className="mt-2 text-xs text-gray-500">Submitted by User #{receipt.requested_by_user_id} · {new Date(receipt.created_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}</p>
       {receipt.decided_at && <p className="mt-2 break-words text-xs">{receipt.status} by User #{receipt.decided_by_user_id} · {receipt.decision_note}</p>}
       {supervisor && receipt.status === 'pending' && <ReceiptDecision receipt={receipt} onSaved={onSaved} onFailure={onFailure} />}

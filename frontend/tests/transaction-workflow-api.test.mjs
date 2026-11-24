@@ -44,7 +44,7 @@ test('worker delegation, checklist and review are separate writes with server-ow
   await assignOrderWorker(3, 7, 'Shift change'); await saveOrderPreparation(3, [{ order_item_id: 9, prepared_qty: 2, price: 1, prepared_by_user_id: 999 }]); await completeOrderPreparation(3, 'Reviewed');
   assert.deepEqual(writes, [{ path: '/supervisor/orders/3/worker', method: 'PUT', body: { worker_id: 7, reason: 'Shift change' } },
     { path: '/staff/orders/3/preparation', method: 'PUT', body: { items: [{ order_item_id: 9, prepared_qty: 2 }] } },
-    { path: '/supervisor/orders/3/preparation-completion', method: 'PUT', body: { completion_note: 'Reviewed' } }]);
+    { path: '/supervisor/orders/3/preparation-completion', method: 'PUT', body: { completion_note: 'Reviewed', role: 'picking' } }]);
 });
 
 test('reschedule and resale send only the approved schedule and explicit disposition confirmation', async function (t) {

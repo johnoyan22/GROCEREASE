@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ProductImage from '../ProductImage';
 import { maximumQuantity } from '../../services/cart';
 import ShopperCheckout from './ShopperCheckout';
 
@@ -21,7 +22,7 @@ export default function ShopperMyCart({ shopping, userId, onContinue }) {
       <section aria-label="Cart items" className="min-w-0 space-y-4">
         {cart.items.length === 0 && <div className="rounded-xl border border-gray-200 bg-white p-4 sm:p-6"><h2 className="font-semibold">Your cart is empty</h2><p className="mt-2 text-sm text-gray-500">Browse your supermarket to add products.</p></div>}
         {!catalog.loading && summary.rows.map(row => <article key={row.store_inventory_id} className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
-          <h2 className="font-semibold">{row.product?.product_name ?? 'Unavailable product #' + row.store_inventory_id}</h2>
+          <div className="flex items-center gap-3">{row.product && <ProductImage product={row.product} className="h-16 w-16 shrink-0" />}<h2 className="font-semibold">{row.product?.product_name ?? 'Unavailable product #' + row.store_inventory_id}</h2></div>
           {row.product && <><p className="mt-1 text-sm text-gray-600">{row.product.category} · {row.product.size || 'Size not provided'}</p><p className="mt-1 text-xs text-gray-500">SKU: {row.product.sku} · Barcode: {row.product.barcode || 'Not provided'}</p><p className="mt-2 text-sm">Current price: {money.format(row.product.selling_price)}</p><p className="mt-1 text-xs text-gray-500">Available: {row.product.available_stock} · Limit/order: {row.product.max_per_order ?? 'No extra limit'}</p></>}
           {row.error && <p role="alert" className="mt-2 text-sm text-red-700">{row.error}</p>}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-4">

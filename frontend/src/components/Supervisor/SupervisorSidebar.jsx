@@ -21,6 +21,7 @@ const navItems = [
   { key: 'inventory', label: 'Store Products', icon: ClipboardList },
   { key: 'categories', label: 'Category Management', icon: Tags },
   { key: 'workers', label: 'Store Workers', hint: 'Inventory, Pickers & Packers', icon: Users },
+  { key: 'worker-incentives', label: 'Worker Tip Incentives', icon: CreditCard },
   { key: 'stock-approvals', label: 'Stock Approvals', icon: ClipboardList },
   { key: 'orders', label: 'Orders', hint: 'Active & History', icon: ShoppingCart },
   { key: 'digital-payments', label: 'Transactions', icon: CreditCard },
@@ -40,7 +41,7 @@ export function SupervisorSidebar({ hasUnreadNotifications, onNavigateMobile }) 
 
   return (
     <aside className="flex h-full w-56 shrink-0 flex-col justify-between border-r border-slate-200 bg-white px-3 py-4">
-      <div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mb-6 flex items-center gap-2 px-2">
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-green-700 text-white">
             <ShoppingCart size={16} />

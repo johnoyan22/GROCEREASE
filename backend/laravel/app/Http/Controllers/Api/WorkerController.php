@@ -14,6 +14,22 @@ use Illuminate\Validation\Rule;
 
 class WorkerController extends Controller
 {
+    public function options(Request $request, StoreStaffAccess $access): JsonResponse
+    {
+        return DB::transaction(function () use ($request, $access) {
+            $context = $access->resolve($request->user(), ['supervisor']);
+            abort_if(array_diff(array_keys($request->all()), ['q', 'page', 'task_type']), 422, 'Unsupported worker selector field.');
+            $f = $request->validate(['q' => ['nullable', 'string', 'max:80'], 'page' => ['sometimes', 'integer', 'between:1,100000'],
+                'task_type' => ['sometimes', Rule::in(['picking', 'packing', 'picking_packing'])]]);
+            $q = DB::table('workers as w')->leftJoin('active_worker_assignments as a', 'a.worker_id', '=', 'w.worker_id')
+                ->where(['w.store_id' => $context['store']->store_id, 'w.status' => 'active'])->select('w.worker_id', 'w.full_name', 'w.work_type', 'a.order_id as busy_order_id')
+                ->selectRaw("CASE WHEN a.worker_id IS NULL THEN 'Available' ELSE 'Busy' END as availability");
+            if (!empty($f['q'])) $q->where('w.full_name', 'like', '%'.$f['q'].'%');
+            if (isset($f['task_type'])) $q->whereIn('w.work_type', match ($f['task_type']) { 'picking' => ['picker','picker_packer'], 'packing' => ['packer','picker_packer'], default => ['picker_packer'] });
+            return response()->json(['records' => $q->orderBy('w.full_name')->orderBy('w.worker_id')->paginate(15)])->header('Cache-Control', 'no-store, private');
+        });
+    }
+
     public function index(Request $request, StoreStaffAccess $access): JsonResponse
     {
         return DB::transaction(function () use ($request, $access) {

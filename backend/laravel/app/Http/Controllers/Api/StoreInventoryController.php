@@ -50,7 +50,7 @@ class StoreInventoryController extends Controller
             $lastPage = max(1, (int) ceil($total / 5));
             $page = min((int) ($validated['page'] ?? 1), $lastPage);
             $batches = $query->orderByRaw('expiry_date IS NULL')->orderBy('expiry_date')->orderBy('id')
-                ->offset(($page - 1) * 5)->limit(5)->get()->map->publicData();
+                ->offset(($page - 1) * 5)->limit(5)->get()->map->receivingData();
 
             return response()->json(['store' => $this->storeData($store),
                 'store_inventory_id' => $inventory->store_inventory_id, 'batches' => $batches,
@@ -256,7 +256,7 @@ class StoreInventoryController extends Controller
         $receiptDates = (clone $eligible)->where('expiry_date', $nearestExpiry)->distinct()->orderBy('received_date')
             ->pluck('received_date')->map(fn ($date) => $date?->format('Y-m-d'));
         return array_merge($item->product->only([
-            'product_id', 'product_name', 'sku', 'barcode', 'size', 'category', 'category_id', 'size_amount', 'size_unit', 'selling_unit',
+            'product_id', 'product_name', 'sku', 'barcode', 'size', 'category', 'category_id', 'size_amount', 'size_unit', 'selling_unit', 'image_path',
         ]), [
             'category_status' => $item->product->categoryRecord?->status,
             'store_inventory_id' => $item->store_inventory_id,

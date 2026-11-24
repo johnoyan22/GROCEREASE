@@ -7,6 +7,7 @@ class ReportPresentation
     // Presentation only: saved rows, counts, filters and money remain unchanged.
     public function compact(array $report): array
     {
+        if ($report['type'] === 'daily_sales') $report['title'] = 'Sales';
         $labels = [
             'Out-of-stock products (available = 0)' => 'Out of stock (available)',
             'Recorded nondepleted expired batches' => 'Expired batches with stock',
@@ -17,17 +18,20 @@ class ReportPresentation
             'Legacy / unclassified collections (excluded from actual)' => 'Legacy / unclassified collections',
             'Records excluded: invalid payment evidence (all modes)' => 'Invalid payments excluded (all modes)',
             'No-show strikes issued in period' => 'No-show strikes issued',
+            'Ineligible handovers excluded (all modes)' => 'Excluded records',
         ];
         foreach ($report['metrics'] as &$metric) {
             $metric['label_short'] = $labels[$metric['label']] ?? $metric['label'];
             $optional = in_array($metric['label'], [
                 'Test / sandbox collections (excluded from actual)', 'Legacy / unclassified collections (excluded from actual)',
                 'Records excluded: invalid payment evidence (all modes)',
+                'Ineligible handovers excluded (all modes)', 'Eligible handovers in other modes (excluded)',
             ], true);
             $metric['visible'] = !$optional || $metric['value'] !== 0;
         }
         unset($metric);
         $headings = [
+            'daily_sales' => ['Sales by date', 'Pickup date (PH).'],
             'financial_activity' => ['Period activity (PHP)', 'Bill creation / Admin verification / reversal / movement / grocery payment confirmation dates (PH).'],
             'financial_balances' => ['Balances as of generation (PHP)', 'Current across all dates in this mode.'],
             'stock' => ['Stock summary', ''], 'batches' => ['Batches and expiry', ''],

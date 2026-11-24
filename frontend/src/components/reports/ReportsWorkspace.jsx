@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { downloadReportPdf, generateReport, getReportOptions, getReportPreview } from '../../services/api';
 import { formatCentavos } from '../../services/money';
+import ReportStorePicker from './ReportStorePicker';
 
 const field = 'mt-1 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm';
 const button = 'rounded-lg bg-green-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50';
 const time = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' });
-const display = (value, format) => format === 'money' ? formatCentavos(value) : String(value ?? '');
+const display = (value, format) => value === null && format === 'money' ? 'Unavailable' : format === 'money' ? formatCentavos(value) : String(value ?? '');
 
 export default function ReportsWorkspace(props) { return <ReportWorkspace key={props.role+':'+(props.initialType ?? '')} {...props} />; }
 
@@ -22,7 +23,7 @@ function ReportWorkspace({ role, initialType }) {
       if (!active.current) return;
       if (!Array.isArray(result.types) || result.types.length === 0) throw new Error('Report options are unavailable.');
       const first = result.types.some(type => type.id === initialType) ? initialType : result.types[0].id;
-      setOptions(result); setFilters({ type: first, from: result.from, until: result.until, store_id: '', search: '', status: 'all', mode: first === 'financial' ? 'actual' : 'all' });
+      setOptions(result); setFilters({ type: first, from: result.from, until: result.until, store_id: '', search: '', status: 'all', include_profit: false, mode: first === 'worker_incentives' ? 'test' : first === 'financial' ? 'actual' : 'all' });
     }).catch(failure => { if (active.current && failure.name !== 'AbortError') setError(failure.message); });
     return () => { active.current = false; controller.abort(); operation.current?.abort(); };
   }, [initialType, role, version]);
@@ -37,7 +38,7 @@ function ReportWorkspace({ role, initialType }) {
   const inventory = ['current_stock', 'batches', 'stock_changes', 'availability'].includes(filters?.type);
   function change(name, value) {
     revision.current++; operation.current?.abort(); setPending(false); setError(''); setReportKey('');
-    setFilters(current => ({ ...current, [name]: value, ...(name === 'type' ? { status: 'all', search: '', mode: value === 'financial' ? 'actual' : 'all' } : {}) }));
+    setFilters(current => ({ ...current, [name]: value, ...(name === 'type' ? { status: 'all', search: '', include_profit: false, mode: value === 'worker_incentives' ? 'test' : value === 'financial' ? 'actual' : 'all' } : {}) }));
   }
   function accessFailure(failure) {
     if ([401, 403, 410].includes(failure.status)) { setReport(null); setReportKey(''); setExpired(true); }
@@ -52,7 +53,8 @@ function ReportWorkspace({ role, initialType }) {
       ...(role === 'admin' && filters.store_id ? { store_id: Number(filters.store_id) } : {}),
       ...(inventory ? { search: filters.search } : {}),
       ...(['batches', 'stock_changes'].includes(filters.type) ? { status: filters.status } : {}),
-      ...(['payments', 'financial'].includes(filters.type) ? { mode: filters.mode } : {}),
+      ...(['payments', 'financial', 'worker_incentives'].includes(filters.type) ? { mode: filters.mode } : {}),
+      ...(filters.type === 'daily_sales' ? { include_profit: filters.include_profit } : {}),
     };
     setPending(true); setError('');
     try {
@@ -84,6 +86,14 @@ function ReportWorkspace({ role, initialType }) {
     } catch (failure) { if (active.current && current === revision.current && failure.name !== 'AbortError') accessFailure(failure); }
     finally { exportBusy.current = false; if (active.current) setExporting(false); }
   }
+  function quickPeriod(yesterday = false) {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const date = new Date(today+'T12:00:00Z');
+    if (yesterday) date.setUTCDate(date.getUTCDate()-1);
+    const day = date.toISOString().slice(0, 10);
+    revision.current++; operation.current?.abort(); setPending(false); setError(''); setReportKey('');
+    setFilters(current => ({ ...current, from: day, until: day }));
+  }
   return <div className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
     <div><h1 className="text-2xl font-bold">Reports</h1>{options?.store && <p className="mt-2 text-sm font-semibold">{options.store.store_name}</p>}</div>
     {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
@@ -94,12 +104,14 @@ function ReportWorkspace({ role, initialType }) {
         <label className="text-sm">Report type<select aria-label="Report type" value={filters.type} onChange={event => change('type', event.target.value)} className={field}>{options.types.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
         <label className="text-sm">From<input aria-label="Report from date" required={type?.period} disabled={!type?.period} type="date" value={type?.period ? filters.from : ''} onChange={event => change('from', event.target.value)} className={field} /></label>
         <label className="text-sm">Until<input aria-label="Report until date" required={type?.period} disabled={!type?.period} type="date" min={filters.from} value={type?.period ? filters.until : ''} onChange={event => change('until', event.target.value)} className={field} /></label>
-        {role === 'admin' && <label className="text-sm">Store<select aria-label="Report store" value={filters.store_id} onChange={event => change('store_id', event.target.value)} className={field}><option value="">All authorized stores</option>{options.stores.map(store => <option key={store.store_id} value={store.store_id}>{store.store_name}</option>)}</select></label>}
+        {role === 'admin' && (filters.type === 'daily_sales' ? <ReportStorePicker value={filters.store_id} onChange={value => change('store_id', value)} /> : <label className="text-sm">Store<select aria-label="Report store" value={filters.store_id} onChange={event => change('store_id', event.target.value)} className={field}><option value="">All authorized stores</option>{options.stores.map(store => <option key={store.store_id} value={store.store_id}>{store.store_name}</option>)}</select></label>)}
         {inventory && <label className="text-sm">Search product / SKU{filters.type === 'batches' || filters.type === 'stock_changes' ? ' / batch' : ''}<input aria-label="Report search" type="search" maxLength="100" value={filters.search} onChange={event => change('search', event.target.value)} className={field} /></label>}
         {['batches', 'stock_changes'].includes(filters.type) && <label className="text-sm">Status<select aria-label="Report status" value={filters.status} onChange={event => change('status', event.target.value)} className={field}>{(filters.type === 'batches' ? ['all', 'active', 'expired', 'depleted', 'on_hold', 'inactive', 'expiring_30'] : ['all', 'approved', 'pending', 'rejected']).map(status => <option key={status} value={status}>{status === 'expiring_30' ? 'Expiring within 30 days' : status.replaceAll('_', ' ')}</option>)}</select></label>}
-        {['payments', 'financial'].includes(filters.type) && <label className="text-sm">Payment mode<select aria-label="Report payment mode" value={filters.mode} onChange={event => change('mode', event.target.value)} className={field}>{filters.type === 'payments' && <option value="all">All modes, separated</option>}<option value="actual">Actual collections</option><option value="test">Test / Sandbox only</option>{filters.type === 'payments' && <option value="legacy">Legacy / unclassified only</option>}</select></label>}
+        {['payments', 'financial', 'worker_incentives'].includes(filters.type) && <label className="text-sm">Payment mode<select aria-label="Report payment mode" value={filters.mode} onChange={event => change('mode', event.target.value)} className={field}>{filters.type === 'payments' && <option value="all">All modes, separated</option>}<option value="actual">Actual collections</option><option value="test">Test / Sandbox only</option>{filters.type === 'payments' && <option value="legacy">Legacy / unclassified only</option>}</select></label>}
       </fieldset>
-      <p className="mt-4 text-xs text-gray-600">{type?.period ? 'Philippine dates. Maximum 93 days.' : 'Current snapshot.'}</p>
+      {filters.type !== 'daily_sales' && <p className="mt-4 text-xs text-gray-600">{type?.period ? 'Philippine dates. Maximum 93 days.' : 'Current snapshot.'}</p>}
+      {filters.type === 'daily_sales' && <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={filters.include_profit} disabled={exporting} onChange={event => change('include_profit', event.target.checked)} />Include costs and estimated gross profit</label>}
+      {filters.type === 'daily_sales' && <div className="mt-3 flex flex-wrap gap-3"><button type="button" disabled={exporting} onClick={() => quickPeriod()} className="rounded-lg border px-3 py-2 text-sm">Today</button><button type="button" disabled={exporting} onClick={() => quickPeriod(true)} className="rounded-lg border px-3 py-2 text-sm">Yesterday</button></div>}
       <div className="mt-4 flex flex-wrap gap-3"><button disabled={pending || exporting} className={button}>{pending ? 'Loading report...' : 'Generate Report'}</button><button type="button" disabled={!report || stale || pending || exporting} onClick={exportPdf} className="rounded-lg border border-green-700 px-4 py-2.5 text-sm font-semibold text-green-800 disabled:opacity-50">{exporting ? 'Exporting PDF...' : 'Export PDF'}</button></div>
     </form>}
     {stale && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{expired ? 'This report expired. Generate again before exporting.' : 'Filters changed. This preview is stale; generate the report again before exporting.'}</p>}
@@ -109,7 +121,7 @@ function ReportWorkspace({ role, initialType }) {
         <p className="mt-1 text-sm">Store: {report.store_label}</p>
         <p className="mt-1 text-xs">{report.filters.from ? 'Date range: '+report.filters.from+' to '+report.filters.until+' (PH)' : 'Current as of: '+time.format(new Date(report.generated_at))+' (PH)'}</p>
         <p className="mt-1 text-xs">Generated by: {report.generated_by} ({report.role.replaceAll('_', ' ')}){report.filters.from ? ' | '+time.format(new Date(report.generated_at))+' (PH)' : ''}</p>
-        {Object.entries(report.filters).filter(([name,value]) => ['search', 'status', 'mode'].includes(name) && value && value !== 'all').map(([name,value]) => <p key={name} className="mt-1 text-xs">{name === 'mode' ? 'Mode' : name === 'status' ? 'Status' : 'Search'}: {name === 'mode' ? ({actual:'Actual collections',test:'Test / Sandbox',legacy:'Legacy / unclassified'}[value] || value) : value.replaceAll('_', ' ')}</p>)}
+        {Object.entries(report.filters).filter(([name,value]) => ['search', 'status', 'mode'].includes(name) && !(report.type === 'daily_sales' && name === 'mode') && value && value !== 'all').map(([name,value]) => <p key={name} className="mt-1 text-xs">{name === 'mode' ? 'Mode' : name === 'status' ? 'Status' : 'Search'}: {name === 'mode' ? ({actual:'Actual collections',test:'Test / Sandbox',legacy:'Legacy / unclassified'}[value] || value) : value.replaceAll('_', ' ')}</p>)}
       </div>
       <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">{report.metrics.filter(metric => metric.visible !== false).map(metric => <div key={metric.label} className="flex flex-wrap gap-x-2 text-sm"><dt className="font-semibold">{metric.label_short ?? metric.label}:</dt><dd>{display(metric.value, metric.format)}</dd></div>)}</dl>
       {report.sections.filter(section => section.visible !== false).map(section => <section key={section.key} className="min-w-0">

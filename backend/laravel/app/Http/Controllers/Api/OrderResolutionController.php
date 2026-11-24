@@ -69,6 +69,7 @@ class OrderResolutionController extends Controller
             $record->reservation_status = 'released';
             $record->canceled_at = now();
             $record->save();
+            app(\App\Services\WorkerIncentives::class)->releaseLocked($record, $context['user']->id);
             PickupCredential::where('order_id', $record->order_id)->whereNull('consumed_at')->whereNull('revoked_at')->update(['revoked_at' => now(), 'revocation_reason' => 'Unclaimed order disposition completed']);
             OrderStatusHistory::create(['order_id' => $record->order_id, 'changed_by_user_id' => $context['user']->id,
                 'previous_status' => 'ready_for_pickup', 'new_status' => 'canceled', 'note' => trim($validated['reason'])]);

@@ -67,7 +67,7 @@ class PickupClaim
             $inventory->save();
             app(\App\Services\LowStockMonitor::class)->evaluate($inventory, $store, 'physical_handover');
         }
-        DB::table('order_handovers')->insert([
+        $handoverId = DB::table('order_handovers')->insertGetId([
             'order_id' => $record->order_id, 'order_payment_id' => $payment->id,
             'pickup_verification_id' => $verified->id, 'handed_over_by_user_id' => $actorId,
             'handed_over_at' => now(), 'created_at' => now(), 'updated_at' => now(),
@@ -79,6 +79,7 @@ class PickupClaim
         $record->reservation_status = 'fulfilled';
         $record->completed_at = now();
         $record->save();
+        app(WorkerIncentives::class)->handoverLocked($record, $handoverId);
         OrderStatusHistory::create([
             'order_id' => $record->order_id, 'changed_by_user_id' => $actorId,
             'previous_status' => 'ready_for_pickup', 'new_status' => 'completed',

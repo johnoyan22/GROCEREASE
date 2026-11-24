@@ -38,13 +38,15 @@ class OrderDelegationTest extends TransactionTestCase
     {
         $worker = $this->assignWorker();
         $this->putJson($this->path('status'), ['status' => 'preparing'])->assertOk();
-        $this->putJson($this->path('preparation-completion'), [])->assertConflict();
+        $this->putJson($this->path('preparation-completion'), ['role' => 'picking'])->assertConflict();
         $item = Order::findOrFail($this->orderId)->items()->firstOrFail();
         $this->signIn($this->inventoryWorker)->putJson('/api/staff/orders/'.$this->orderId.'/preparation', ['items' => [
             ['order_item_id' => $item->order_item_id, 'prepared_qty' => 2],
         ]])->assertOk();
-        $this->signIn($this->supervisor)->putJson($this->path('preparation-completion'), ['completion_note' => 'Reviewed packed groceries'])->assertOk();
-        $this->putJson($this->path('preparation-completion'), [])->assertConflict();
+        $this->signIn($this->supervisor)->putJson($this->path('preparation-completion'), ['role' => 'picking', 'completion_note' => 'Reviewed picked groceries'])->assertOk();
+        $this->putJson($this->path('status'), ['status' => 'ready_for_pickup'])->assertConflict();
+        $this->putJson($this->path('preparation-completion'), ['role' => 'packing', 'packing_confirmed' => true, 'completion_note' => 'Reviewed packed groceries'])->assertOk();
+        $this->putJson($this->path('preparation-completion'), ['role' => 'picking'])->assertConflict();
         $this->getJson('/api/supervisor/workers')->assertOk()->assertJsonPath('workers.0.availability', 'Available');
         $this->putJson($this->path('status'), ['status' => 'ready_for_pickup'])->assertOk();
         $this->assertDatabaseHas('worker_assignments', ['worker_id' => $worker->worker_id, 'status' => 'completed', 'completed_by_user_id' => $this->supervisor->id]);
@@ -69,7 +71,7 @@ class OrderDelegationTest extends TransactionTestCase
         $worker = $this->assignWorker();
         $this->putJson('/api/supervisor/workers/'.$worker->worker_id, ['full_name' => $worker->full_name, 'work_type' => 'picker_packer', 'status' => 'inactive'])->assertConflict();
         $this->signIn($this->foreign)->putJson($this->path('worker'), ['worker_id' => $worker->worker_id])->assertNotFound();
-        $this->putJson($this->path('preparation-completion'), [])->assertNotFound();
+        $this->putJson($this->path('preparation-completion'), ['role' => 'picking'])->assertNotFound();
         $this->putJson('/api/staff/orders/'.$this->orderId.'/preparation', ['items' => [['order_item_id' => 1, 'prepared_qty' => 2]]])->assertNotFound();
     }
 

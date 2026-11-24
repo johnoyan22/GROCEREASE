@@ -1,3 +1,5 @@
+import { useRef, useState } from 'react';
+import useModalFocus from '../../hooks/useModalFocus';
 import {
   NavLink,
   useNavigate,
@@ -14,7 +16,9 @@ import {
   LogOut,
   UserRound,
   UsersRound,
-  Store
+  Store,
+  Menu,
+  X
 } from 'lucide-react';
 import { logout } from '../../services/api';
 
@@ -25,14 +29,22 @@ const navItems = [
   { path: '/admin/staff', label: 'Staff Management', icon: UsersRound },
   { path: '/admin/roles', label: 'Role Management', icon: KeyRound },
   { path: '/admin/financial', label: 'Financial Setup', icon: CircleDollarSign },
+  { path: '/admin/worker-incentives', label: 'Worker Tip Incentives', icon: CircleDollarSign },
   { path: '/admin/cop', label: 'COP Management', icon: Ban },
   { path: '/admin/transactions', label: 'Transactions', icon: CircleDollarSign },
   { path: '/admin/reports', label: 'Reports', icon: FileBarChart2 },
 ];
 
+function DrawerFocus({ sidebarRef, close }) {
+  useModalFocus(sidebarRef, close);
+  return null;
+}
+
 export default function AdminLayout({ children }) {
   const navigate = useNavigate();
-    const { user } = useOutletContext();
+  const { user } = useOutletContext();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const sidebarRef = useRef(null);
 
   let fullName = 'Admin';
 
@@ -59,9 +71,11 @@ export default function AdminLayout({ children }) {
 
   return (
     <div className="flex min-h-screen bg-[#F8FAFC] text-slate-800 antialiased font-sans">
-      <aside className="w-64 bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 fixed inset-y-0 left-0 z-30">
-        <div>
+      {menuOpen && <><button type="button" aria-label="Close navigation backdrop" onClick={() => setMenuOpen(false)} className="fixed inset-0 z-30 bg-black/40 md:hidden" /><DrawerFocus sidebarRef={sidebarRef} close={() => setMenuOpen(false)} /></>}
+      <aside ref={sidebarRef} role={menuOpen ? 'dialog' : undefined} aria-modal={menuOpen ? true : undefined} aria-label="Admin navigation" className={`w-64 bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 fixed inset-y-0 left-0 z-40 transition-transform md:translate-x-0 ${menuOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="flex items-center gap-3 px-6 py-5 border-b border-slate-100">
+            <button type="button" aria-label="Close navigation" onClick={() => setMenuOpen(false)} className="md:hidden"><X size={20} /></button>
             <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
               <Package size={22} className="text-emerald-700" />
             </div>
@@ -80,6 +94,7 @@ export default function AdminLayout({ children }) {
                 <NavLink
                   key={item.path}
                   to={item.path}
+                  onClick={() => setMenuOpen(false)}
                   className={({ isActive }) =>
                     `w-full flex items-center gap-3.5 px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
                       isActive
@@ -103,6 +118,7 @@ export default function AdminLayout({ children }) {
         <div className="p-4 border-t border-slate-100 space-y-1">
           <NavLink
             to="/admin/settings"
+            onClick={() => setMenuOpen(false)}
             className={function (linkState) {
               if (linkState.isActive) {
                 return "flex w-full items-center gap-3.5 rounded-xl bg-[#0E5C2F] px-4 py-2.5 text-sm font-semibold text-white";
@@ -124,8 +140,9 @@ export default function AdminLayout({ children }) {
         </div>
       </aside>
 
-      <div className="pl-64 flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-8 flex items-center justify-between sticky top-0 z-20">
+      <div className="md:pl-64 flex-1 flex flex-col min-w-0">
+        <header className="h-16 bg-white border-b border-slate-200 px-4 md:px-8 flex items-center justify-between sticky top-0 z-20">
+          <button type="button" aria-label="Open navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} className="md:hidden"><Menu size={22} /></button>
                       <div className="flex items-center gap-3 border-l border-slate-200 pl-4">
               <div
                 aria-hidden="true"
@@ -146,11 +163,11 @@ export default function AdminLayout({ children }) {
             </div>
         </header>
 
-        <main className="flex-1 p-8">
+        <main className="flex-1 min-w-0 p-4 md:p-8">
           {children}
         </main>
 
-        <footer className="px-8 py-4 border-t border-slate-200 bg-white flex justify-between items-center text-xs text-slate-400">
+        <footer className="px-4 md:px-8 py-4 border-t border-slate-200 bg-white flex flex-wrap gap-2 justify-between items-center text-xs text-slate-400">
           <p>© 2025 GrocerEase Grocery System. All rights reserved.</p>
           <p>Version 1.0.0</p>
         </footer>

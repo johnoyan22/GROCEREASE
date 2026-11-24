@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { sellingUnits } from '../../../services/product-units';
 import ProductDetailsModal from './ProductDetailsModal';
+import ProductImage from '../../ProductImage';
 
 export default function ProductTable({ products, onEdit, showReceivedDate = false, onReload, supervisor = false }) {
   const [details, setDetails] = useState(null);
@@ -23,7 +24,7 @@ export default function ProductTable({ products, onEdit, showReceivedDate = fals
         <table className={'w-full text-left text-xs ' + (showReceivedDate ? 'min-w-[900px]' : 'min-w-[790px]')}>
           <thead className="border-b border-gray-200 bg-gray-50 text-gray-500"><tr>{['Product / Size', 'Physical Stock', 'Available Stock', 'Re-order Level', ...(showReceivedDate ? ['Date Received'] : []), 'Expiry', 'Status', 'Actions'].map((label) => <th key={label} scope="col" className="px-4 py-3 font-medium">{label}</th>)}</tr></thead>
           <tbody className="divide-y divide-gray-100 text-gray-700">{products.map((product) => <tr key={product.store_inventory_id} className="hover:bg-gray-50/70">
-            <td className="px-4 py-3"><p className="font-medium text-gray-900">{product.product_name}</p><p className="mt-1">{product.size || 'Count only / size unconfigured'}</p><p className="mt-1 break-all text-gray-500">{product.sku}</p></td>
+            <td className="px-4 py-3"><div className="flex items-center gap-3"><ProductImage product={product} className="h-14 w-14 shrink-0" /><div><p className="font-medium text-gray-900">{product.product_name}</p><p className="mt-1">{product.size || 'Count only / size unconfigured'}</p><p className="mt-1 break-all text-gray-500">{product.sku}</p></div></div></td>
             <td className="px-4 py-3">{product.hard_stock_qty} {sellingUnits(product, product.hard_stock_qty)}{product.is_low_stock && <span className="mt-1 block font-semibold text-amber-800">Low stock</span>}</td>
             <td className="px-4 py-3">{product.available_stock} {sellingUnits(product, product.available_stock)}</td>
             <td className="px-4 py-3">{product.low_stock_threshold == null ? 'Not configured' : `${product.low_stock_threshold} ${sellingUnits(product, product.low_stock_threshold)}`}</td>

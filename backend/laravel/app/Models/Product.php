@@ -20,6 +20,7 @@ class Product extends Model
         'size',
         'category', 'category_id',
         'size_amount', 'size_unit', 'selling_unit',
+        'image_path', 'initial_catalog_key',
     ];
 
     protected static function booted(): void

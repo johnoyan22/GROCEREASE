@@ -58,13 +58,20 @@ class OrderData
             'pickup_schedule_review_required' => (bool) $order->pickup_schedule_review_required,
             'unclaimed_reason' => $order->unclaimed_reason, 'ready_at' => $order->ready_at?->toIso8601String(),
             'items' => $items, 'history' => $history,
+            'preparation_roles' => $includeOperations && Schema::hasTable('active_order_worker_roles') ? [
+                'active' => DB::table('active_order_worker_roles as r')->join('worker_assignments as a', 'a.assignment_id', '=', 'r.assignment_id')
+                    ->where('r.order_id', $order->order_id)->orderBy('r.role')->get(['r.role', 'r.assignment_id', 'r.worker_id', 'a.worker_name'])->toArray(),
+                'verified' => DB::table('worker_role_contributions')->where('order_id', $order->order_id)->orderBy('role')->get(['role', 'worker_id', 'worker_name', 'verified_at'])->toArray(),
+            ] : null,
+            'incentive_enrollment' => $includeOperations && Schema::hasTable('worker_incentive_commitments')
+                ? DB::table('worker_incentive_commitments')->where('order_id', $order->order_id)->first(['status', 'reason']) : null,
             'pickup' => $this->pickupSummary($order),
             'payment_checkout' => $order->payment_method === 'digital' && Schema::hasTable('payment_checkout_attempts')
                 && ($attempt = \App\Models\PaymentCheckoutAttempt::where('order_id', $order->order_id)->first())
                 ? app(PaymentCheckout::class)->publicAttempt($attempt) : null,
             'assignments' => $includeOperations && Schema::hasTable('worker_assignments') ? \App\Models\WorkerAssignment::where('order_id', $order->order_id)->orderBy('assignment_id')->lockForUpdate()->get([
                 'assignment_id', 'worker_id', 'worker_name', 'task_type', 'status', 'assigned_by_user_id', 'assigned_at',
-                'completed_by_user_id', 'completed_at', 'canceled_by_user_id', 'canceled_at', 'completion_note', 'cancellation_reason',
+                'completed_by_user_id', 'completed_at', 'canceled_by_user_id', 'canceled_at', 'completion_note', 'cancellation_reason', 'role_schema_version',
             ])->toArray() : [],
         ];
     }

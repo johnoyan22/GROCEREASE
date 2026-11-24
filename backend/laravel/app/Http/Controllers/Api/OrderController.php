@@ -124,6 +124,7 @@ class OrderController extends Controller
             $record->reservation_status = 'released';
             $record->canceled_at = now();
             $record->save();
+            app(\App\Services\WorkerIncentives::class)->releaseLocked($record, $user->id);
             OrderStatusHistory::create([
                 'order_id' => $record->order_id, 'changed_by_user_id' => $user->id,
                 'previous_status' => 'waiting', 'new_status' => 'canceled', 'note' => $request->input('reason'),

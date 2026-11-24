@@ -96,6 +96,15 @@ Route::put('/admin/password', [ShopperProfileController::class, 'updatePassword'
     ->name('admin.password.update');
 
 Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
+    Route::prefix('admin/worker-incentives')->controller(\App\Http\Controllers\Api\WorkerIncentiveController::class)->middleware('throttle:90,1,worker-incentive-read:')->group(function () {
+        Route::get('options', 'options');
+        Route::get('stores/{store}', 'adminWorkspace')->whereNumber('store');
+        Route::get('stores/{store}/workers/{worker}', 'adminWorker')->whereNumber(['store', 'worker']);
+        Route::get('stores/{store}/plans/{plan}', 'plan')->whereNumber(['store', 'plan']);
+        Route::get('stores/{store}/records/{type}/{record}', 'adminRecord')->whereNumber(['store', 'record'])->whereIn('type', ['commitment', 'earning', 'payment']);
+        Route::get('stores/{store}/payments/{payment}/evidence', 'evidence')->whereNumber(['store', 'payment']);
+        Route::post('stores/{store}/{action}', 'write')->whereNumber('store')->whereIn('action', ['plan', 'rules', 'allocate', 'return_unused', 'payment', 'correct_payment'])->middleware('throttle:20,1,worker-incentive-write:');
+    });
     Route::prefix('admin/financial')->controller(\App\Http\Controllers\Api\FinancialManagementController::class)->group(function () {
         Route::get('options', 'options');
         Route::get('{store}', 'index')->whereNumber('store');
@@ -146,6 +155,13 @@ Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
     ])->middleware('throttle:20,1,admin-staff-approve:')
         ->name('admin.staff.approve');
 });
+
+Route::prefix('supervisor/worker-incentives')->middleware(['auth:sanctum', 'role:supervisor', 'throttle:90,1,worker-incentive-read:'])
+    ->controller(\App\Http\Controllers\Api\WorkerIncentiveController::class)->group(function () {
+        Route::get('', 'supervisorWorkspace');
+        Route::get('workers/{worker}', 'supervisorWorker')->whereNumber('worker');
+        Route::get('records/{type}/{record}', 'supervisorRecord')->whereNumber('record')->whereIn('type', ['commitment', 'earning', 'payment']);
+    });
 
 Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
     Route::get('/admin/staff-store-assignments', [
@@ -220,6 +236,10 @@ Route::post('/inventory/items/{item}/stock-receipts', [\App\Http\Controllers\Api
     ->whereNumber('item')->middleware(['auth:sanctum', 'role:inventory_worker', 'throttle:30,1,stock-receipt-create:']);
 Route::put('/supervisor/stock-receipts/{receipt}/decision', [\App\Http\Controllers\Api\StockReceiptController::class, 'decide'])
     ->whereNumber('receipt')->middleware(['auth:sanctum', 'role:supervisor', 'throttle:30,1,stock-receipt-decision:']);
+Route::get('/supervisor/batches/{batch}/cost', [\App\Http\Controllers\Api\BatchCostController::class, 'show'])
+    ->whereNumber('batch')->middleware(['auth:sanctum', 'role:supervisor']);
+Route::put('/supervisor/batches/{batch}/cost', [\App\Http\Controllers\Api\BatchCostController::class, 'update'])
+    ->whereNumber('batch')->middleware(['auth:sanctum', 'role:supervisor', 'throttle:30,1,batch-cost-update:']);
 Route::post('/inventory/items/{item}/stock-adjustments', [StockAdjustmentController::class, 'store'])
     ->whereNumber('item')
     ->middleware(['auth:sanctum', 'role:inventory_worker', 'throttle:20,1,stock-adjustment-create:'])
@@ -291,6 +311,7 @@ Route::middleware(['auth:sanctum', 'role:supervisor'])->group(function () {
     Route::put('/supervisor/orders/{order}/handover', [PickupController::class, 'handover'])
         ->whereNumber('order')->middleware('throttle:10,1,order-handover:')->name('supervisor.orders.handover');
     Route::get('/supervisor/workers', [WorkerController::class, 'index'])->name('supervisor.workers.index');
+    Route::get('/supervisor/worker-options', [WorkerController::class, 'options'])->middleware('throttle:90,1,worker-options:');
     Route::post('/supervisor/workers', [WorkerController::class, 'store'])
         ->middleware('throttle:20,1,store-worker-create:')->name('supervisor.workers.store');
     Route::put('/supervisor/workers/{worker}', [WorkerController::class, 'update'])
@@ -314,6 +335,7 @@ Route::middleware(['auth:sanctum', 'role:supervisor'])->group(function () {
 
 Route::middleware(['auth:sanctum', 'role:admin,supervisor,inventory_worker'])->prefix('reports')->group(function () {
     Route::get('/options', [\App\Http\Controllers\Api\ReportsController::class, 'options']);
+    Route::get('/stores', [\App\Http\Controllers\Api\ReportsController::class, 'stores']);
     Route::post('/', [\App\Http\Controllers\Api\ReportsController::class, 'generate'])->middleware('throttle:5,1,reports-generate:');
     Route::get('/{snapshot}', [\App\Http\Controllers\Api\ReportsController::class, 'show'])->where('snapshot', '[a-f0-9]{64}')->middleware('throttle:60,1,reports-preview:');
     Route::get('/{snapshot}/pdf', [\App\Http\Controllers\Api\ReportsController::class, 'pdf'])->where('snapshot', '[a-f0-9]{64}')->middleware('throttle:10,1,reports-pdf:');

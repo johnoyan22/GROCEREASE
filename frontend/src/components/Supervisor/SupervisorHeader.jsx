@@ -11,11 +11,11 @@ export function SupervisorHeader({ onToggleSidebar, cartCount = 0, unreadCount =
 
   return (
     <header className="flex items-center gap-4 border-b border-slate-200 bg-white px-6 py-3">
-      <button type="button" onClick={onToggleSidebar} className="text-slate-500 md:hidden">
+      <button type="button" aria-label="Open navigation" onClick={onToggleSidebar} className="text-slate-500 md:hidden">
         <Menu size={20} />
       </button>
 
-      <div className="flex flex-1 items-center gap-2 rounded-xl border border-slate-200 px-3 py-2">
+      <div className="hidden flex-1 items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 sm:flex">
         <Search size={16} className="text-slate-400" />
         <input
           disabled aria-label="Global search unavailable; use the filters on each page"
@@ -45,10 +45,10 @@ export function SupervisorHeader({ onToggleSidebar, cartCount = 0, unreadCount =
       <button
         type="button"
         onClick={() => navigate(supervisorPath('profile'))}
-        className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-1.5 text-sm text-slate-700"
+        className="ml-auto flex min-w-0 items-center gap-2 rounded-xl border border-slate-200 px-3 py-1.5 text-sm text-slate-700 sm:ml-0"
       >
         <UserRound size={16} />
-        <span>{fullName}</span>
+        <span className="max-w-32 truncate">{fullName}</span>
       </button>
     </header>
   )

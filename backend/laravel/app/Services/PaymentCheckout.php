@@ -161,6 +161,7 @@ class PaymentCheckout
         $attempt->status = $expired ? 'expired' : 'canceled'; $attempt->expired_at = now(); $attempt->save();
         $order->status = 'canceled'; $order->reservation_status = 'released'; $order->claim_status = 'canceled';
         $order->canceled_at = now(); $order->save();
+        app(WorkerIncentives::class)->releaseLocked($order, $actorId);
         if ($actorId) OrderStatusHistory::create(['order_id' => $order->order_id, 'changed_by_user_id' => $actorId,
             'previous_status' => 'waiting', 'new_status' => 'canceled', 'note' => $reason]);
         app(OrderNotifications::class)->notify($order, $expired ? 'digital_expired' : 'digital_canceled', $reason);

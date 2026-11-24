@@ -66,9 +66,19 @@ class BatchStock
 
     public function handover(StoreInventory $inventory, OrderItem $item): void
     {
+        StockCost::requireSchema();
         $this->validateItem($inventory, $item);
         foreach (DB::table('order_batch_allocations')->where('order_item_id', $item->order_item_id)->where('status', 'reserved')->lockForUpdate()->get() as $allocation) {
             $batch = InventoryBatch::whereKey($allocation->inventory_batch_id)->lockForUpdate()->firstOrFail();
+            abort_if($allocation->cost_captured_at !== null, 409, 'Allocation cost was already captured. Reconcile this handover.');
+            $cost = $batch->unit_purchase_cost_centavos;
+            $extended = $cost === null ? null : StockCost::multiply((int) $allocation->quantity, $cost);
+            $change = DB::table('batch_cost_changes')->where(['inventory_batch_id' => $batch->id, 'version' => $batch->cost_version])->value('id');
+            DB::table('order_batch_allocations')->where('id', $allocation->id)->update([
+                'fulfilled_quantity' => $allocation->quantity, 'fulfilled_unit_cost_centavos' => $cost,
+                'fulfilled_cost_centavos' => $extended, 'fulfilled_cost_version' => $batch->cost_version,
+                'fulfilled_cost_change_id' => $change, 'cost_captured_at' => now(),
+            ]);
             $batch->remaining_quantity -= $allocation->quantity;
             $batch->save();
         }

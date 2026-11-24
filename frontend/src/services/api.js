@@ -194,6 +194,15 @@ export function getInventoryItems({ signal, includeBatches = true } = {}) {
   return sendRequest('/inventory/items' + (includeBatches ? '' : '?include_batches=0'), { signal });
 }
 
+export function getBatchCost(id, { page = 1, signal } = {}) {
+  return sendRequest('/supervisor/batches/'+encodeURIComponent(id)+'/cost?page='+page, { signal, cache: 'no-store' });
+}
+export function updateBatchCost(id, details) {
+  return writeAction('/supervisor/batches/'+encodeURIComponent(id)+'/cost', 'PUT', details);
+}
+export function getReportStores({ q = '', page = 1, signal } = {}) {
+  return sendRequest('/reports/stores?'+new URLSearchParams({ q, page }), { signal, cache: 'no-store' });
+}
 export function getInventoryBatches(id, { page = 1, includeEmpty = false, signal } = {}) {
   const query = new URLSearchParams({ page: String(page), include_empty: includeEmpty ? '1' : '0' });
   return sendRequest(`/inventory/items/${encodeURIComponent(id)}/batches?${query}`, { signal, cache: 'no-store' });
@@ -333,7 +342,8 @@ export async function submitStockReceipt(id, details) {
   return sendRequest(`/inventory/items/${encodeURIComponent(id)}/stock-receipts`, {
     method: 'POST', headers: { 'X-XSRF-TOKEN': xsrfToken },
     body: JSON.stringify({ operation_id: details.operation_id, quantity: details.quantity,
-      received_date: details.received_date, expiry_date: details.expiry_date, description: details.description }),
+      received_date: details.received_date, expiry_date: details.expiry_date, description: details.description,
+      ...(details.unit_purchase_cost !== undefined ? { unit_purchase_cost: details.unit_purchase_cost } : {}) }),
   });
 }
 
@@ -549,14 +559,23 @@ export function suspendSupervisorPickupDate(date, reason) {
 export function getPickupHours(id, date, { signal } = {}) {
   return sendRequest(`/shopper/stores/${encodeURIComponent(id)}/pickup-hours` + (date ? `?date=${encodeURIComponent(date)}` : ''), { signal, cache: 'no-store' });
 }
-export function assignOrderWorker(id, workerId, reason) {
-  return writeAction(`/supervisor/orders/${encodeURIComponent(id)}/worker`, 'PUT', { worker_id: workerId, reason });
+export function assignOrderWorker(id, workerId, reason, taskType) {
+  return writeAction(`/supervisor/orders/${encodeURIComponent(id)}/worker`, 'PUT', { worker_id: workerId, reason, ...(taskType ? { task_type: taskType } : {}) });
 }
 export function saveOrderPreparation(id, items) {
   return writeAction(`/staff/orders/${encodeURIComponent(id)}/preparation`, 'PUT', { items: items.map(function (item) { return { order_item_id: item.order_item_id, prepared_qty: item.prepared_qty }; }) });
 }
-export function completeOrderPreparation(id, note) {
-  return writeAction(`/supervisor/orders/${encodeURIComponent(id)}/preparation-completion`, 'PUT', { completion_note: note });
+export function completeOrderPreparation(id, note, role = 'picking', packingConfirmed = false) {
+  return writeAction(`/supervisor/orders/${encodeURIComponent(id)}/preparation-completion`, 'PUT', { completion_note: note, role, ...(role === 'packing' ? { packing_confirmed: packingConfirmed } : {}) });
+}
+
+export function getIncentiveResource(path, query = {}, { signal } = {}) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) if (value !== '' && value !== null && value !== undefined) params.set(key, value);
+  return sendRequest(path + (params.size ? '?'+params : ''), { signal, cache: 'no-store' });
+}
+export function postWorkerIncentive(store, action, payload) {
+  return writeAction(`/admin/worker-incentives/stores/${encodeURIComponent(store)}/${encodeURIComponent(action)}`, 'POST', payload);
 }
 export function rescheduleOrder(id, selection, reason) {
   return writeAction(`/supervisor/orders/${encodeURIComponent(id)}/pickup-schedule`, 'PUT', { pickup_date: selection.pickup_date, pickup_start: selection.pickup_start, pickup_end: selection.pickup_end, reason });

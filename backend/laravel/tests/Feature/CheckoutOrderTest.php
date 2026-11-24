@@ -331,7 +331,8 @@ class CheckoutOrderTest extends TestCase
         $this->putJson($path, ['status' => 'preparing'])->assertConflict();
         $item = Order::findOrFail($id)->items()->firstOrFail();
         $this->putJson('/api/staff/orders/'.$id.'/preparation', ['items' => [['order_item_id' => $item->order_item_id, 'prepared_qty' => $item->quantity]]])->assertOk();
-        $this->putJson('/api/supervisor/orders/'.$id.'/preparation-completion', [])->assertOk();
+        $this->putJson('/api/supervisor/orders/'.$id.'/preparation-completion', ['role' => 'picking'])->assertOk();
+        $this->putJson('/api/supervisor/orders/'.$id.'/preparation-completion', ['role' => 'packing', 'packing_confirmed' => true])->assertOk();
         $this->putJson($path, ['status' => 'ready_for_pickup'])->assertOk()->assertJsonPath('order.payment_status', 'unpaid');
         $this->putJson($path, ['status' => 'completed'])->assertUnprocessable();
         $this->assertSame($before, $this->rice->fresh()->getAttributes());

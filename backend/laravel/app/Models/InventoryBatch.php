@@ -11,7 +11,8 @@ class InventoryBatch extends Model
 
     protected function casts(): array
     {
-        return ['quantity_received' => 'integer', 'remaining_quantity' => 'integer', 'received_date' => 'date:Y-m-d', 'expiry_date' => 'date:Y-m-d'];
+        return ['quantity_received' => 'integer', 'remaining_quantity' => 'integer', 'received_date' => 'date:Y-m-d', 'expiry_date' => 'date:Y-m-d',
+            'unit_purchase_cost_centavos' => 'integer', 'cost_version' => 'integer'];
     }
 
     public function eligible(): bool
@@ -32,6 +33,12 @@ class InventoryBatch extends Model
         // Preserve saved references. Format opaque references using a permanent ID alias.
         return $reference && preg_match('/^B-\d+$/D', $reference)
             ? $reference : 'B-'.str_pad((string) $id, 6, '0', STR_PAD_LEFT);
+    }
+
+    // Explicit receiving DTO only. Public/picking/catalog data must never include costs.
+    public function receivingData(): array
+    {
+        return [...$this->publicData(), ...$this->only(['unit_purchase_cost_centavos', 'cost_version'])];
     }
 
     public function inventory(): \Illuminate\Database\Eloquent\Relations\BelongsTo

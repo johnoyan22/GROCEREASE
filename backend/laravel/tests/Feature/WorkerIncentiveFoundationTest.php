@@ -12,8 +12,7 @@ use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Support\TransactionTestCase;
 
-// Service-boundary tests for the pre-implementation checkpoint. Production fulfillment
-// hooks, API validation/authorization and the workspace are deliberately not wired yet.
+// Service-boundary invariants, complemented by WorkerIncentiveWorkflowTest's real API lifecycle.
 class WorkerIncentiveFoundationTest extends TransactionTestCase
 {
     protected function setUp(): void

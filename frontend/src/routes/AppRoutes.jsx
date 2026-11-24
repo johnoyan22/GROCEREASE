@@ -27,6 +27,7 @@ import RoleManagement from '../pages/admin/RoleManagement';
 import StaffManagement from '../pages/admin/StaffManagement';
 import StoreManagement from '../pages/admin/StoreManagement';
 import FinancialSetup from '../pages/admin/FinancialSetup';
+import WorkerIncentiveWorkspace from '../components/worker-incentives/WorkerIncentiveWorkspace';
 import CopManagement from '../pages/admin/CopManagement';
 import TransactionRecords from '../components/orders/TransactionRecords';
 import ReportModule from '../pages/admin/ReportModule';
@@ -70,6 +71,7 @@ function AppRoutes() {
         <Route path="/admin/stores" element={<AdminLayout><StoreManagement /></AdminLayout>} />
         <Route path="/admin/roles" element={<AdminLayout><RoleManagement /></AdminLayout>} />
         <Route path="/admin/financial" element={<AdminLayout><FinancialSetup /></AdminLayout>} />
+        <Route path="/admin/worker-incentives" element={<AdminLayout><WorkerIncentiveWorkspace role="admin" /></AdminLayout>} />
         <Route path="/admin/cop" element={<AdminLayout><CopManagement /></AdminLayout>} />
         <Route path="/admin/transactions" element={<AdminLayout><TransactionRecords role="admin" /></AdminLayout>} />
         <Route path="/admin/reports" element={<AdminLayout><ReportModule /></AdminLayout>} />

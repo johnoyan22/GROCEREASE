@@ -13,6 +13,7 @@
 // whatever route your app's real login page lives on.
 
 import CategoryManagement from './CategoryManagement';
+import WorkerIncentiveWorkspace from '../worker-incentives/WorkerIncentiveWorkspace';
 import AutomaticLowStock from '../inventory/low-stock/AutomaticLowStock';
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { SupervisorProvider } from './SupervisorContext'
@@ -44,6 +45,7 @@ export default function SupervisorApp({ basePath = '/supervisor', loginPath = '/
           <Route path="stock-approvals" element={<SupervisorStockApprovals />} />
           <Route path="orders" element={<SupervisorOrders />} />
           <Route path="workers" element={<SupervisorStoreWorkers />} />
+          <Route path="worker-incentives" element={<WorkerIncentiveWorkspace role="supervisor" />} />
           <Route path="digital-payments" element={<SupervisorDigitalPayments />} />
           <Route path="sales-reports" element={<SupervisorSalesReports />} />
           <Route path="return-refund" element={<SupervisorReturnRefund />} />

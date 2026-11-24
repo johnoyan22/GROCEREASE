@@ -61,6 +61,7 @@ class OrderDeadlines
                         }
                         $order->unclaimed_at = now();
                         $order->save();
+                        app(WorkerIncentives::class)->releaseLocked($order);
                         DB::table('cop_failed_claims')->insertOrIgnore(['order_id' => $order->order_id,
                             'classification' => $order->claim_status === 'no_show' ? 'no_show' : 'paid_unclaimed',
                             'payment_method' => $order->payment_method, 'payment_state' => $order->payment_status,

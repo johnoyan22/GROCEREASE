@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>{{ $report['title'] }}</title>
 <style>
-@page { margin: 28px 28px 40px; }
+@page { margin: 28px 28px {{ $report['type'] === 'daily_sales' ? '68px' : '40px' }}; }
 body { font-family: 'DejaVu Sans', sans-serif; color: #000; background: #fff; font-size: 9pt; line-height: 1.25; }
 .brand-name { font-size: 9pt; font-weight: bold; margin-bottom: 3px; }
 h1 { font-size: 14pt; margin: 0 0 7px; }
@@ -38,14 +38,14 @@ tr { page-break-inside: avoid; }
     <td>@if(isset($report['filters']['from']))<strong>Generated:</strong> {{ \Carbon\CarbonImmutable::parse($report['generated_at'])->setTimezone('Asia/Manila')->format('Y-m-d h:i A') }} (PH)@endif</td>
   </tr></tbody></table>
   @foreach($report['filters'] as $key => $value)
-    @if(in_array($key, ['search', 'status', 'mode']) && $value !== '' && $value !== 'all')
-      <p class="basis"><strong>{{ ucfirst($key) }}:</strong> {{ $key === 'mode' ? (['actual' => 'Actual collections', 'test' => 'Test / Sandbox', 'legacy' => 'Legacy / unclassified'][$value] ?? $value) : str_replace('_', ' ', $value) }}</p>
+    @if(in_array($key, ['search', 'status', 'mode']) && !($report['type'] === 'daily_sales' && $key === 'mode') && $value !== '' && $value !== 'all')
+      <p class="basis"><strong>{{ ucfirst($key) }}:</strong> {{ $key === 'mode' ? (['actual' => $report['type'] === 'daily_sales' ? 'Actual completed sales' : 'Actual collections', 'test' => 'Test / Sandbox', 'legacy' => 'Legacy / unclassified'][$value] ?? $value) : str_replace('_', ' ', $value) }}</p>
     @endif
   @endforeach
 </div>
 <table class="totals"><tbody>
 @foreach(array_chunk(array_values(array_filter($report['metrics'], fn ($metric) => $metric['visible'] ?? true)), 2) as $metrics)
-<tr>@foreach($metrics as $metric)<td><strong>{{ $metric['label_short'] ?? $metric['label'] }}:</strong> {{ $metric['format'] === 'money' ? \App\Services\FinancialMoney::format($metric['value']) : number_format($metric['value']) }}</td>@endforeach</tr>
+<tr>@foreach($metrics as $metric)<td><strong>{{ $metric['label_short'] ?? $metric['label'] }}:</strong> {{ $metric['value'] === null ? 'Unavailable' : ($metric['format'] === 'money' ? \App\Services\FinancialMoney::format($metric['value']) : ($metric['format'] === 'text' ? $metric['value'] : number_format($metric['value']))) }}</td>@endforeach</tr>
 @endforeach
 </tbody></table>
 @foreach($report['sections'] as $section)
@@ -57,7 +57,7 @@ tr { page-break-inside: avoid; }
 @else
 <table class="{{ count($section['rows']) === 1 ? 'keep-table' : '' }}"><thead><tr>@foreach($section['columns'] as $column)<th style="width: {{ 100 * $column['weight'] / array_sum(array_column($section['columns'], 'weight')) }}%">{{ $column['label'] }}</th>@endforeach</tr></thead><tbody>
 @foreach($section['rows'] as $row)<tr>
-@foreach($section['columns'] as $column)<td>{{ $column['format'] === 'money' ? \App\Services\FinancialMoney::format($row[$column['key']]) : ($row[$column['key']] ?? '') }}</td>@endforeach
+@foreach($section['columns'] as $column)<td>{{ $column['format'] === 'money' ? ($row[$column['key']] === null ? 'Unavailable' : \App\Services\FinancialMoney::format($row[$column['key']])) : ($row[$column['key']] ?? '') }}</td>@endforeach
 </tr>@endforeach
 </tbody></table>
 @endif

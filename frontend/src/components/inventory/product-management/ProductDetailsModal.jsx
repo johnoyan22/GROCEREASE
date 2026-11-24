@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { getInventoryBatches } from '../../../services/api';
 import { sellingUnits } from '../../../services/product-units';
 import { StockPolicyForm } from '../stock-management/StockForms';
+import BatchCostEditor from './BatchCostEditor';
+import { formatCentavos } from '../../../services/money';
+import ProductImage from '../../ProductImage';
 
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
 const statusLabels = { active: 'Active', on_hold: 'On hold', expired: 'Expired', depleted: 'Empty' };
@@ -88,6 +91,7 @@ export default function ProductDetailsModal({ product, supervisor, onClose, onSa
         <button ref={closeButton} type="button" onClick={onClose} className="shrink-0 rounded-lg border px-3 py-2 text-sm">Close</button>
       </header>
       <div ref={content} className="min-h-0 overflow-y-auto px-5 py-4">
+        <ProductImage product={product} className="mb-4 h-36 w-full" />
         <p className="text-sm">{product.category} · {money.format(product.selling_price)} per {product.selling_unit || 'legacy selling unit (unconfigured)'}</p>
         <p className="mt-2 text-sm">Physical: {product.hard_stock_qty} · Available: {product.available_stock} · Reserved: {product.soft_stock_qty} {sellingUnits(product, product.soft_stock_qty)}</p>
         <p className="mt-2 text-xs text-gray-600">Maximum per order: {product.max_per_order ?? 'Not configured'} · Manufacturer barcode: {product.barcode || 'Not recorded'}</p>
@@ -108,6 +112,8 @@ export default function ProductDetailsModal({ product, supervisor, onClose, onSa
               <td className="p-2"><span className="font-medium">{batch.batch_no || batch.reference}</span><details className="mt-2"><summary className="cursor-pointer">Batch details</summary>
                 <p className="mt-1">Received stock: {batch.quantity_received} {sellingUnits(product, batch.quantity_received)}</p>
                 <p className="mt-1 whitespace-pre-wrap break-words">{batch.description || 'No description recorded'}</p>
+                <p className="mt-2">Unit purchase cost: {batch.unit_purchase_cost_centavos == null ? 'Unknown' : formatCentavos(batch.unit_purchase_cost_centavos)} per {product.selling_unit || 'selling unit'}</p>
+                {supervisor && <BatchCostEditor batch={batch} onSaved={message => { setRequest(current => ({ ...current, revision: current.revision+1 })); onSaved?.(message); }} />}
                 {batch.reference && batch.reference !== batch.batch_no && <p className="mt-1 break-all text-gray-500">Saved reference: {batch.reference}</p>}
               </details></td>
               <td className="p-2">{batch.remaining_quantity} {sellingUnits(product, batch.remaining_quantity)}</td>

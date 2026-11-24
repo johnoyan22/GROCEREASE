@@ -46,7 +46,8 @@ class ReportSummariesTest extends TransactionTestCase
         $this->signIn($user);
         $options = $this->getJson('/api/reports/options')->assertOk()->assertHeader('Cache-Control', 'no-store, private')->json();
         $this->assertContains($type, array_column($options['types'], 'id'));
-        $report = $this->report($type)->assertCreated()->json('report');
+        $scope = $role === 'admin' && $type === 'worker_incentives' ? ['store_id' => $this->store->store_id, 'mode' => 'test'] : [];
+        $report = $this->report($type, $scope)->assertCreated()->json('report');
         $this->assertSame($role, $report['role']); $this->assertSame($type, $report['type']);
         if (ReportAccess::TYPES[$type][1]) {
             $this->assertSame('2026-10-01', $report['filters']['from']); $this->assertSame('2026-10-19', $report['filters']['until']);
