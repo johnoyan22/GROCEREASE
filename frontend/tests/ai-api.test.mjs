@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, afterEach, test } from 'node:test';
-import { selectShopperStore, getShopperRecommendations, askShopperAi, askShopperAiWithImage, getProductAlternatives, checkAiCartItem, getAiSettings, saveAiSettings } from '../src/services/habelApi.js';
+import { selectShopperStore, getShopperRecommendations, askShopperAi, askShopperAiWithImage, getProductAlternatives, checkAiCartItem, getAiSettings, saveAiSettings, clearAiMealContext } from '../src/services/habelApi.js';
 
 let previousDocument;
 beforeEach(() => {
@@ -9,6 +9,20 @@ beforeEach(() => {
 });
 afterEach(() => { if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument); else delete globalThis.document; });
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+
+test('resetting meal context uses an authenticated cancellable CSRF-protected DELETE for the selected store', async t => {
+  const controller = new AbortController(); let call;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/csrf-cookie')) return new Response(null, { status: 204 });
+    call = { url, options }; return json({});
+  });
+  await clearAiMealContext(2, { signal: controller.signal });
+  assert.ok(call.url.endsWith('/shopper/stores/2/ai-recommendations/context'));
+  assert.equal(call.options.method, 'DELETE');
+  assert.equal(call.options.signal, controller.signal);
+  assert.equal(call.options.credentials, 'include');
+  assert.equal(call.options.headers['X-XSRF-TOKEN'], 'test=token');
+});
 
 test('AI reads use explicit selected-store paths, inventory IDs, session and cancellation without caching', async t => {
   const controller = new AbortController(), calls = [];

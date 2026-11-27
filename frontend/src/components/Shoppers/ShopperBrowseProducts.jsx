@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { maximumQuantity } from '../../services/cart';
 import ProductImage from '../ProductImage';
+import StoreSwitchConfirmation from './StoreSwitchConfirmation';
 
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
 
@@ -44,7 +45,7 @@ export default function ShopperBrowseProducts({ shopping, search, setSearch, onV
       {storesLoading && <p role="status" className="mt-3 text-sm">Loading stores...</p>}
       {storesError && <p role="alert" className="mt-3 text-sm text-red-700">{storesError}</p>}
       {!storesLoading && !storesError && stores.length === 0 && <p className="mt-3 text-sm">No active stores are available.</p>}
-      {pendingStoreId && <div role="alert" className="my-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm"><p>Switching stores clears your current cart. Continue?</p><div className="mt-3 flex flex-wrap gap-3"><button type="button" onClick={function () { switchStore(pendingStoreId); }} className="rounded-lg bg-green-700 px-4 py-2 text-white">Clear cart and switch</button><button type="button" onClick={function () { setPendingStoreId(null); }} className="rounded-lg border border-gray-300 bg-white px-4 py-2">Keep current store</button></div></div>}
+      {pendingStoreId && <StoreSwitchConfirmation onConfirm={()=>switchStore(pendingStoreId)} onCancel={()=>setPendingStoreId(null)} />}
       {catalog.loading && <p role="status" className="my-5">Loading store products...</p>}
       {catalog.error && <p role="alert" className="my-5 text-red-700">{catalog.error}</p>}
       {recovery.loading && <p role="status" className="mt-3 text-sm">Checking previous checkout...</p>}

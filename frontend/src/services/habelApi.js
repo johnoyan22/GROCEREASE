@@ -28,6 +28,9 @@ export function getShopperRecommendations(storeId, cartInventoryIds = [], { sign
 export function askShopperAi(storeId, query, { signal } = {}) {
   return request(storePath(storeId) + '/ask', { signal, method: 'POST', body: { query } });
 }
+export function clearAiMealContext(storeId, { signal } = {}) {
+  return request(storePath(storeId) + '/context', { signal, method: 'DELETE' });
+}
 export function askShopperAiWithImage(storeId, file, note = '', { signal, consent = false } = {}) {
   const body = new FormData(); body.append('image', file); body.append('note', note); body.append('provider_consent', consent ? '1' : '0');
   return request(storePath(storeId) + '/image', { signal, method: 'POST', body });

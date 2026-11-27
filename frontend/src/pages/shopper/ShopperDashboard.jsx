@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { getCurrentUser } from '../../services/api';
 import useShopperCart from '../../hooks/useShopperCart';
 import useDashboardSummary from '../../hooks/useDashboardSummary';
+import StoreSwitchConfirmation from '../../components/Shoppers/StoreSwitchConfirmation';
 import ShopperMyCart from '../../components/Shoppers/ShopperMyCart';
 import ShopperSidebar from '../../components/Shoppers/ShopperSidebar';
 import ShopperHeader from '../../components/Shoppers/ShopperHeader';
@@ -79,10 +80,13 @@ function ShopperWorkspace({ user, setUser }) {
   const [activeTab, setActiveTab] = useState(() => /^[1-9][0-9]{0,19}$/.test(new URLSearchParams(window.location.search).get('payment_order') ?? '') ? 'Orders' : 'Dashboard');
   const [search, setSearch] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pendingAiStore,setPendingAiStore]=useState(null);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const shopping = useShopperCart(user.id);
   const summary = useDashboardSummary('shopper', activeTab);
   useEffect(() => { document.scrollingElement?.scrollTo?.({ top: 0, left: 0, behavior: 'auto' }); }, [activeTab]);
+  function requestAiStore(id){if(shopping.locked||!Number.isSafeInteger(id)||id===shopping.storeId)return;if(shopping.cart.items.length){setPendingAiStore(id);return;}shopping.switchStore(id);setActiveTab('Browse');}
+  function confirmAiStore(){if(shopping.locked)return;shopping.switchStore(pendingAiStore);setPendingAiStore(null);setActiveTab('Browse');}
   function searchProducts(value) { setSearch(value); setActiveTab('Browse'); }
   function navigateTab(tab) { setActiveTab(tab); setMenuOpen(false); }
   return <div className="shopper-app flex min-h-dvh min-w-0 bg-gray-50 font-sans">
@@ -92,10 +96,11 @@ function ShopperWorkspace({ user, setUser }) {
     <div className="flex min-w-0 flex-1 flex-col">
       <ShopperHeader user={user} quantity={shopping.quantity} unreadCount={summary.data?.unread_notifications} onCart={() => navigateTab('Cart')} onNotifications={() => navigateTab('Notifications')} onProfile={() => navigateTab('Profile')} onSearch={searchProducts} onMenu={() => setMenuOpen(true)} menuOpen={menuOpen} />
       <div id="shopper-content" tabIndex="-1" className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 outline-none">
+        {pendingAiStore && <StoreSwitchConfirmation onConfirm={confirmAiStore} onCancel={()=>setPendingAiStore(null)} />}
         {activeTab === 'Dashboard' && <ShopperMainContent setActiveTab={setActiveTab} shopping={shopping} summary={summary} />}
         {activeTab === 'Browse' && <ShopperBrowseProducts shopping={shopping} search={search} setSearch={setSearch} onViewCart={() => setActiveTab('Cart')} />}
         {activeTab === 'Cart' && <ShopperMyCart shopping={shopping} userId={user.id} onContinue={() => setActiveTab('Browse')} />}
-        {activeTab === 'AI' && <ShopperAIRecommendations key={shopping.storeId ?? 'no-store'} shopping={shopping} onAddToCart={shopping.addRecommendation} onSelectStore={() => setActiveTab('Browse')} onViewCart={() => setActiveTab('Cart')} />}
+        {activeTab === 'AI' && <ShopperAIRecommendations key={shopping.storeId ?? 'no-store'} shopping={shopping} onAddToCart={shopping.addRecommendation} onSelectStore={() => setActiveTab('Browse')} onSwitchStore={requestAiStore} onViewCart={() => setActiveTab('Cart')} />}
         {activeTab === 'Orders' && <ShopperMyOrders />}
         {(activeTab === 'Pickup' || activeTab === 'Pick up Information') && <ShopperPickupInformation />}
         {activeTab === 'Notifications' && <ShopperNotifications />}

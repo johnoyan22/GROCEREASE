@@ -6,6 +6,7 @@ use App\Models\AiRecommendationSetting;
 use App\Models\Order;
 use App\Models\Store;
 use App\Models\StoreInventory;
+use App\Services\FinancialPolicy;
 use App\Services\PaymentEvidence;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -74,6 +75,16 @@ class RecommendationEngine
         if ($affordable && $ids === [] && $keywords === []) {
             $matches = $this->catalog($settings);
         }
+        $matches = $matches->reject(function ($p) use ($parsed) {
+            foreach ($parsed['intent']['exclusions'] ?? [] as $ingredient) {
+                $pattern = MealIntent::INGREDIENTS[$ingredient] ?? null;
+                if ($pattern && preg_match('/\b('.$pattern.')\b/iu', $p->product_name)) {
+                    return true;
+                }
+            }
+
+return false;
+        });
         $signals = $this->signals($userId, $settings->store_id, []);
         $matches = $matches->sortBy(function ($p) use ($affordable, $ids, $signals, $settings) {
             if ($affordable) {
@@ -88,20 +99,23 @@ class RecommendationEngine
         $budget = isset($parsed['budget']) ? (int) round($parsed['budget'] * 100) : null;
         $total = 0;
         $items = [];
+        $policy = app(FinancialPolicy::class)->current($settings->store_id);
         foreach ($matches as $item) {
             if (count($items) >= $settings->max_items) {
                 break;
             }
             // One unit per match is a shopping starting point, never a serving/nutrition claim.
             $price = $this->centavos($item->selling_price);
-            if ($budget !== null && $total + $price > $budget) {
+            if ($budget !== null && $total + $price + app(FinancialPolicy::class)->fee($policy, $total + $price) > $budget) {
                 continue;
             }
-            $items[] = (array) $item + ['quantity' => 1, 'line_total' => $price / 100, 'reason' => 'Matches your request'];
+            $items[] = (array) $item + ['quantity' => 1, 'line_total' => $price / 100, 'unit_price_centavos' => $price, 'line_total_centavos' => $price, 'reason' => 'Matches your request'];
             $total += $price;
         }
 
-        return ['items' => $items, 'total' => $total / 100, 'source' => $items ? 'matched' : 'no_match'];
+        $fee = app(FinancialPolicy::class)->fee($policy, $total);
+
+        return ['items' => $items, 'total' => $total / 100, 'subtotal_centavos' => $total, 'service_fee_centavos' => $fee, 'checkout_estimate_centavos' => $total + $fee, 'source' => $items ? 'matched' : 'no_match'];
     }
 
     public function alternatives(int $inventoryId, AiRecommendationSetting $settings): array
@@ -173,6 +187,7 @@ class RecommendationEngine
             'product_id' => $p->product_id, 'product_name' => $p->product->product_name, 'name' => $p->product->product_name,
             'category' => $p->product->category, 'size' => $p->product->size, 'selling_price' => $p->selling_price,
             'image_path' => $p->product->image_path,
+            'size_amount' => $p->product->size_amount, 'size_unit' => $p->product->size_unit, 'selling_unit' => $p->product->selling_unit,
             'sku' => $p->product->sku, 'barcode' => $p->product->barcode, 'is_low_stock' => $p->isLowStock(),
             'available_stock' => $p->availableStock(), 'max_per_order' => $p->max_per_order, 'stock_version' => $p->stock_version];
     }

@@ -13,6 +13,8 @@ import {
   getShopperRecommendations,
 } from '../../services/habelApi';
 import ProductImage from '../ProductImage';
+import MealPlanAnswer from './MealPlanAnswer';
+import { clearAiMealContext } from '../../services/habelApi';
 
 const SUGGESTIONS = ['Ingredients for spaghetti under ₱500', 'Breakfast for 4 people', 'Affordable snacks'];
 const INITIAL_VISIBLE = 5;
@@ -63,16 +65,16 @@ function ProductCard({ item, onAdd, onAlternatives }) {
 }
 
 // The account-keyed workspace owns the only cart. Store/catalog changes remount this view.
-export default function ShopperAIRecommendations({ shopping, onAddToCart, onSelectStore, onViewCart }) {
+export default function ShopperAIRecommendations({ shopping, onAddToCart, onSelectStore, onViewCart, onSwitchStore }) {
   if (!shopping.storeId) return <main className="p-4 sm:p-6"><h1 className="text-xl font-bold">AI Recommendations</h1><p className="my-4">Select a supermarket before requesting recommendations.</p><button onClick={onSelectStore} className="rounded bg-green-700 px-4 py-2 text-white">Choose supermarket</button></main>;
   if (shopping.catalog.loading || shopping.locked) return <p role="status" className="p-4 sm:p-6">Loading your selected supermarket and cart...</p>;
   if (shopping.catalog.error) return <main className="p-4 sm:p-6"><p role="alert">{shopping.catalog.error}</p><button onClick={shopping.refresh}>Refresh products</button></main>;
-  const signature = JSON.stringify(shopping.catalog.products.map(p => [p.store_inventory_id, p.selling_price, p.available_stock, p.max_per_order]));
+  const signature = JSON.stringify(shopping.catalog.products.map(p => [p.store_inventory_id, p.selling_price, p.available_stock, p.max_per_order, p.stock_version, p.size_amount, p.size_unit]).sort((a, b) => a[0] - b[0]));
   return <StoreAiRecommendations key={shopping.storeId + signature} storeId={shopping.storeId} storeName={shopping.catalog.store?.store_name}
-    cartInventoryIds={shopping.cart.items.map(item => item.store_inventory_id)} onAddToCart={onAddToCart} onViewCart={onViewCart} onSelectStore={onSelectStore} />;
+    cartInventoryIds={shopping.cart.items.map(item => item.store_inventory_id)} onAddToCart={onAddToCart} onViewCart={onViewCart} onSelectStore={onSelectStore} onSwitchStore={onSwitchStore} />;
 }
 
-function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToCart, onViewCart, onSelectStore }) {
+function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToCart, onViewCart, onSelectStore, onSwitchStore }) {
   const [activeTab, setActiveTab] = useState('ask');
   const [query, setQuery] = useState('');
 
@@ -178,7 +180,7 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
   async function submitAsk(text) {
     const trimmed = text.trim();
 
-    if (trimmed.length < 2) {
+    if (trimmed.length < 2 && !(/^\d$/.test(trimmed) && askResult?.data?.plan?.kind === 'clarification')) {
       setAskError('Type at least 2 characters.');
       return;
     }
@@ -203,6 +205,15 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
     } finally {
       if (mounted.current && !controller.signal.aborted) setAsking(false);
     }
+  }
+
+  async function newRequest() {
+    requestController.current?.abort();
+    const controller=new AbortController();requestController.current=controller;
+    setAsking(true);setAskError('');
+    try { await clearAiMealContext(storeId,{signal:controller.signal});if(mounted.current&&!controller.signal.aborted){setAskResult(null);setQuery('');} }
+    catch(error){if(mounted.current&&!controller.signal.aborted)setAskError(error.message);}
+    finally{if(mounted.current&&!controller.signal.aborted)setAsking(false);}
   }
 
   function handlePillClick(text) {
@@ -433,6 +444,7 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
           {askError && <p role="alert" className="mt-3 text-xs text-red-600">{askError}</p>}
         </div>
 
+        <button type="button" disabled={asking || addBusy} onClick={newRequest} className="mb-3 text-xs text-green-800 underline">Start new request</button>
         {/* Ask / photo results */}
         {askResult && !asking && (
           <div className="mb-6 border border-green-300 bg-green-50/40 rounded-xl p-4">
@@ -459,14 +471,15 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
               )}
             </div>
 
-            {askResult.meta?.understanding === 'keyword' && <p className="mb-2 text-xs text-amber-800">Local keyword/rule fallback ? Gemini was unavailable or unconfigured.</p>}
-            <p className="mb-3 text-xs text-gray-600">Estimates only; review current prices and stock at Checkout. One unit per match is a starting point. Adjust quantities in My Cart; serving sizes are not guaranteed.</p>
+            {askResult.meta?.understanding === 'keyword' && <p className="mb-2 text-xs text-amber-800">Local keyword/rule fallback. Gemini was unavailable or could not interpret this request.</p>}
+            <p className="mb-3 text-xs text-gray-600">{askResult.meta?.quantity_policy ?? 'Estimates only. Review current prices and stock at Checkout.'}</p>
+            <MealPlanAnswer data={askResult.data} onSwitchStore={onSwitchStore ?? onSelectStore} />
             {detected.length > 0 && (
               <p className="mb-2 text-[11px] text-gray-600">I can see: {detected.join(', ')}</p>
             )}
 
             {askItems.length === 0 ? (
-              <p className="text-xs text-gray-600">{askEmptyMessage()}</p>
+              <p className="text-xs text-gray-600">{askResult.data?.clarification ? 'Reply above to continue.' : askResult.data.plan?.kind === 'complete' ? 'Your stated pantry quantities cover this meal. No purchases are needed for this list.' : askEmptyMessage()}</p>
             ) : (
               <>
                 <ul className="divide-y divide-green-100">
@@ -478,12 +491,14 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
                         </p>
                         <p className="text-[11px] text-gray-600">
                           {item.quantity} &times; {formatPrice(item.selling_price)}
+                          {item.used_grams !== undefined && <span className="block">Estimated cooking amount: {item.used_grams} g of {item.purchased_grams} g purchased</span>}
                         </p>
                       </div>
                       <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
                         <span className="text-xs font-black text-black">{formatPrice(item.line_total)}</span>
                         <button
                           type="button"
+                          disabled={askResult.data.needs_confirmation}
                           onClick={() => handleAdd(item, item.quantity)}
                           className="bg-green-100 text-[#006e00] text-[10px] font-bold px-3 py-1 rounded hover:bg-green-200 transition"
                         >
@@ -494,11 +509,14 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 text-right text-xs font-bold text-black">
-                  Estimated total: {formatPrice(askResult.data.total)}
-                </p>
+                {!askResult.data.plan && <div className="mt-2 text-right text-xs text-black">
+                  <p className="font-bold">Grocery subtotal: {formatPrice(askResult.data.total)}</p>
+                  {askResult.data.estimate && <><p>Estimated service fee: {formatPrice(askResult.data.estimate.service_fee_centavos / 100)}</p><p>Estimated checkout total: {formatPrice(askResult.data.estimate.checkout_estimate_centavos / 100)}</p><p>Checkout rechecks prices, stock and fees.</p></>}
+                </div>}
               </>
             )}
+            {askResult.data.plan?.optional_ingredients?.length > 0 && <p className="mt-3 text-xs">Optional, not included: {askResult.data.plan.optional_ingredients.join('; ')}</p>}
+            {askResult.data.plan?.preparation && <p className="mt-2 text-xs">Preparation: {askResult.data.plan.preparation}</p>}
           </div>
         )}
 

@@ -66,7 +66,7 @@ class ImageUnderstanding
         }
 
         $note = $note !== null ? trim($note) : '';
-        $hints = $note !== '' ? $this->parser->parse($note) : ['budget' => null, 'headcount' => null];
+        $hints = $this->parser->parse($note);
 
         $result = $catalog->isEmpty()
             ? ['product_ids' => [], 'detected' => []]
@@ -76,6 +76,13 @@ class ImageUnderstanding
             return null;
         }
 
+        $visual = $this->parser->parse(implode(' ', $result['detected']));
+        $hints['intent']['ingredients'] = array_values(array_diff(array_unique([...$hints['intent']['ingredients'], ...$visual['intent']['ingredients']]), $hints['intent']['exclusions']));
+        if ($hints['intent']['dish'] === null && $visual['intent']['dish'] !== null) {
+            $hints['intent']['dish'] = $visual['intent']['dish'];
+        }
+        $hints['intent']['planning'] = $hints['intent']['dish'] !== null || $hints['intent']['meal'] !== null || $hints['intent']['headcount'] !== null;
+
         return [
             // Amounts the shopper typed in the note, found by the parser.
             'budget' => $hints['budget'],
@@ -84,23 +91,37 @@ class ImageUnderstanding
             'product_ids' => $result['product_ids'],
             'detected' => $result['detected'],
             'source' => 'gemini-image',
+            'intent' => $hints['intent'], 'needs_confirmation' => true,
+            'image_question' => 'Please confirm the dish or the product brand/package size shown in the photo before adding suggested items.',
         ];
     }
 
     private function askGemini(UploadedFile $image, string $mime, string $note, Collection $catalog): ?array
     {
-        $rows = $catalog->take(self::CATALOG_LIMIT);
-
         $bytes = file_get_contents($image->getRealPath());
         if ($bytes === false) {
             return null;
         }
 
-        $lines = $rows
-            ->map(fn ($p) => sprintf('%d | %s | %s | %.2f', $p->product_id, $p->name, $p->category, $p->selling_price))
-            ->implode("\n");
+        // For a large catalog, identify visual search terms before retrieving products.
+        // This avoids hiding a photographed product merely because its ID is late in the catalog.
+        $search = $note;
+        if ($catalog->count() > self::CATALOG_LIMIT) {
+            $recognition = $this->gemini->generateJson([
+                ['inlineData' => ['mimeType' => $mime, 'data' => base64_encode($bytes)]],
+                ['text' => 'Identify up to 10 likely grocery product, brand, ingredient or dish names. Return empty product_ids; no catalog is supplied. Shopper note: '.$note],
+            ], self::SCHEMA, self::SYSTEM);
+            if (! is_array($recognition['detected'] ?? null)) {
+                return null;
+            }
+            $names = collect($recognition['detected'])->filter(fn ($v) => is_string($v))->take(self::MAX_DETECTED)->map(fn ($v) => mb_substr(strip_tags($v), 0, 40))->implode(' ');
+            $search .= ' '.$names;
+        }
+        $rows = app(CatalogContext::class)->retrieve($catalog, $search, self::CATALOG_LIMIT);
 
-        $text = "Catalogue (id | name | category | price in PHP):\n{$lines}";
+        $lines = app(CatalogContext::class)->lines($rows);
+
+        $text = "Catalog JSON records:\n{$lines}";
         if ($note !== '') {
             $text .= "\n\nShopper note:\n{$note}";
         }

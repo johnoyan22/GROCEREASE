@@ -10,6 +10,7 @@ Route::middleware(['auth:sanctum', 'verified', 'role:shopper'])->group(function 
     Route::prefix('shopper/stores/{store}/ai-recommendations')->whereNumber('store')->group(function () {
         Route::get('/', [ShopperAiRecommendationController::class, 'index'])->middleware('throttle:60,1,ai-list:');
         Route::post('/ask', [ShopperAiRecommendationController::class, 'ask'])->middleware('throttle:15,1,ai-ask:');
+        Route::delete('/context', [ShopperAiRecommendationController::class, 'clearContext'])->middleware('throttle:15,1,ai-context:');
         Route::post('/image', [ShopperAiRecommendationController::class, 'image'])->middleware('throttle:5,1,ai-image:');
         Route::post('/items/{item}/cart-check', [ShopperAiRecommendationController::class, 'cartCheck'])->whereNumber('item')->middleware('throttle:30,1,ai-cart-check:');
         Route::get('/alternatives/{item}', [ShopperAiRecommendationController::class, 'alternatives'])->whereNumber('item')->middleware('throttle:60,1,ai-alternatives:');

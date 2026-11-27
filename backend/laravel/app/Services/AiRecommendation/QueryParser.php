@@ -25,18 +25,21 @@ class QueryParser
     {
         $clean = mb_strtolower(trim($text));
 
-        return [
+        $basic = [
             'budget' => $this->budget($clean),
             'headcount' => $this->headcount($clean),
             'keywords' => $this->keywords($clean),
             'affordable' => preg_match('/\b(affordable|cheap|cheapest|budget)\b/u', $clean) === 1,
         ];
+        $intent = app(MealIntent::class)->parse($text, $basic);
+
+        return [...$basic, 'headcount' => $intent['headcount'], 'intent' => $intent];
     }
 
     private function budget(string $text): ?float
     {
         $patterns = [
-            '/(?:under|below|within|budget(?:\s+of)?|less\s+than|max(?:imum)?|up\s+to)\s*(?:₱|php|p)?\s*(\d[\d,]*(?:\.\d+)?)/u',
+            '/(?:under|below|within|budget(?:\s+(?:of|is|ay|namo|namin))?|badyet|less\s+than|max(?:imum)?|up\s+to)\s*(?:₱|php|p)?\s*(\d[\d,]*(?:\.\d+)?)/u',
             '/(?:₱|php)\s*(\d[\d,]*(?:\.\d+)?)/u',
             '/(\d[\d,]*(?:\.\d+)?)\s*(?:pesos?|php)\b/u',
         ];
