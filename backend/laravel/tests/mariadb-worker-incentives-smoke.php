@@ -22,7 +22,7 @@ if ($action === 'cleanup') {
     echo json_encode(['cleaned' => true]); exit;
 }
 if ($action === 'setup') $server->exec('CREATE DATABASE `'.$database.'` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
-config(['database.default' => 'mysql', 'database.connections.mysql.database' => $database, 'cache.default' => 'array', 'session.driver' => 'array', 'mail.default' => 'array']); DB::purge('mysql');
+config(['demo.enabled' => false, 'database.default' => 'mysql', 'database.connections.mysql.database' => $database, 'cache.default' => 'array', 'session.driver' => 'array', 'mail.default' => 'array']); DB::purge('mysql');
 if (DB::connection()->getDatabaseName() !== $database || !preg_match('/^grocerease_worker_test_[a-f0-9]{12}$/D', $database)) throw new RuntimeException('Unsafe disposable schema.');
 DB::statement('SET SESSION innodb_lock_wait_timeout = 10');
 \Illuminate\Support\Carbon::setTestNow('2032-05-11 01:00:00 UTC'); \Carbon\CarbonImmutable::setTestNow('2032-05-11 01:00:00 UTC');
@@ -55,6 +55,7 @@ try {
         $operation('rules', ['id' => $plan, 'rate' => '10.01', 'effective_on' => '2032-05-11', 'status' => 'active', 'expected_version' => 2]);
         $product = \Tests\Support\CategoryFixture::product(['store_id' => $store, 'product_name' => 'SQL fixture', 'sku' => 'WORKER-SQL', 'category' => 'Test']);
         $inventory = StoreInventory::create(['store_id' => $store, 'product_id' => $product->product_id, 'selling_price' => '45.00', 'hard_stock_qty' => 100, 'soft_stock_qty' => 0, 'status' => 'active'])->store_inventory_id;
+        \Tests\Support\TaxFixture::inventory(StoreInventory::findOrFail($inventory));
         $orders = []; $workers = [];
         for ($i = 0; $i < 2; $i++) {
             $cart = ['store_id' => $store, 'items' => [['store_inventory_id' => $inventory, 'quantity' => 1]], 'pickup_date' => '2032-05-12', 'pickup_start' => '10:00', 'pickup_end' => '11:00'];
@@ -85,7 +86,9 @@ try {
         $pin = callController('PickupController', 'shopperPickup', [], $state['shopper'], $order)['credential']['pin'];
         \Illuminate\Support\Carbon::setTestNow('2032-05-12 02:05:00 UTC'); \Carbon\CarbonImmutable::setTestNow('2032-05-12 02:05:00 UTC');
         callController('PickupController', 'verify', ['method' => 'pin', 'credential' => $pin, 'claimant_name' => 'Fixture shopper', 'identity_checked' => true], $state['supervisor'], $order);
-        callController('PickupController', 'confirmCash', ['cashier_name' => 'Fixture cashier', 'evidence_reference' => 'DISPOSABLE 001', 'cash_collected' => true], $state['supervisor'], $order);
+        $person=DB::table('cashier_people')->insertGetId(['code'=>'SQL-CASHIER','full_name'=>'Fixture cashier','created_at'=>now(),'updated_at'=>now()]);
+        $cashier=DB::table('store_cashiers')->insertGetId(['person_id'=>$person,'store_id'=>$state['store'],'status'=>'active','active_person_key'=>$person,'created_by_user_id'=>$state['admin'],'updated_by_user_id'=>$state['admin'],'created_at'=>now(),'updated_at'=>now()]);
+        callController('PickupController', 'confirmCash', ['store_cashier_id' => $cashier, 'evidence_reference' => 'DISPOSABLE 001', 'cash_collected' => true], $state['supervisor'], $order);
         app()->instance(WorkerIncentives::class, new class extends WorkerIncentives { public function process(int $id): void { throw new RuntimeException('Isolated interruption'); } });
         $result = callController('PickupController', 'handover', ['physically_handed_over' => true], $state['supervisor'], $order);
     } elseif ($action === 'process') {

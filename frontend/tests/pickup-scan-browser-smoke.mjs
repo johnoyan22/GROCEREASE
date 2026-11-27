@@ -65,6 +65,7 @@ try {
       const respond = (data, status = 200) => route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(data) });
       if (method === 'OPTIONS' || path === '/sanctum/csrf-cookie') return respond({});
       if (method !== 'GET') writes.push({ path, method, body: request.postDataJSON() });
+      if (path === '/api/supervisor/cashiers') return respond({ store_id: resolvedStore, records: { data: [{ id: 17, full_name: 'Actual Cashier', code: 'GE-C-QA' }], total: 1, current_page: 1, last_page: 1 } });
       if (path === '/api/supervisor/workers') return respond({ store: { store_id: resolvedStore }, workers: [] });
       if (path === '/api/staff/orders') return respond({ store: { store_id: 1, store_name: 'QA Store' }, orders: [], server_time: new Date().toISOString() });
       if (path === '/api/supervisor/order-reference') return respond({ order });
@@ -77,7 +78,7 @@ try {
         return respond({ order, credential_expires_at: new Date(Date.now() + previewLifetime).toISOString() });
       }
       if (path.endsWith('/cash-payment')) {
-        assert.deepEqual(request.postDataJSON(), { cashier_name: 'Actual Cashier', evidence_reference: 'Genuine cashier evidence', cash_collected: true });
+        assert.deepEqual(request.postDataJSON(), { store_cashier_id: 17, evidence_reference: 'Genuine cashier evidence', cash_collected: true });
         order = { ...order, payment_status: 'paid', pickup: { ...order.pickup, payment_valid: true } };
         return respond({ order, message: 'Saved payment' });
       }
@@ -113,7 +114,7 @@ try {
     assert.equal(await page.getByRole('checkbox').evaluateAll(nodes => nodes.every(node => !node.checked)), true);
     assert.equal(await page.getByRole('button', { name: 'Confirm & Mark Claimed' }).isDisabled(), true);
     await page.getByLabel('Claiming as').selectOption('representative'); await page.getByLabel("Actual claimant's full name").fill('Actual Representative');
-    await page.getByLabel('Cashier name', { exact: true }).fill('Actual Cashier'); await page.getByLabel('Receipt / cashier confirmation reference').fill('Genuine cashier evidence');
+    await page.getByLabel('Cashier', { exact: true }).selectOption('17'); await page.getByLabel('Receipt / cashier confirmation reference').fill('Genuine cashier evidence');
     await page.getByRole('checkbox', { name: /cashier collected/ }).check(); await page.getByRole('button', { name: 'Save cash payment' }).click();
     await page.getByText(/Payment confirmed/).waitFor();
     await page.getByRole('checkbox', { name: /checked the actual claimant/ }).check(); await page.getByRole('checkbox', { name: /physically handed/ }).check();
@@ -125,7 +126,7 @@ try {
     assert.ok(!writes.some(write => write.path.endsWith('/pickup-verification') || write.path.endsWith('/handover')));
     order = { ...structuredClone(baseOrder), payment_status: 'paid', pickup: { payment_valid: true } };
     await goto(''); await open(); await pin();
-    assert.equal(await page.getByLabel('Cashier name', { exact: true }).count(), 0);
+    assert.equal(await page.getByLabel('Cashier', { exact: true }).count(), 0);
     await page.getByRole('checkbox', { name: /checked the actual claimant/ }).check(); await page.getByRole('checkbox', { name: /physically handed/ }).check();
     loseClaimResponse = true; await page.getByRole('button', { name: 'Confirm & Mark Claimed' }).click();
     await page.getByRole('button', { name: 'Check saved order result' }).click(); await page.getByText(/Already claimed/).waitFor(); loseClaimResponse = false;
@@ -153,7 +154,7 @@ try {
     await page.waitForTimeout(400); assert.equal(await page.getByRole('dialog').count(), 0); previewDelay = 0;
     await goto('view=workspace'); await page.getByRole('searchbox').fill(order.order_reference); await page.getByRole('button', { name: 'Find exact reference' }).click(); await page.getByText('Saved Shopper - QA Store').waitFor();
     await page.getByRole('button', { name: 'Confirm pickup / QR or PIN' }).click(); await page.getByRole('dialog').waitFor(); await page.keyboard.press('Escape');
-    await goto('view=document'); await page.getByRole('heading', { name: 'GrocerEase Order Summary' }).waitFor(); await page.getByText('Grand total:', { exact: false }).waitFor();
+    await goto('view=document'); await page.getByRole('heading', { name: 'GrocerEase Order Summary' }).waitFor(); await page.getByText(/^Total:/).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     if (width === 1440) {
       await page.pdf({ path: output+'summary-short.pdf', preferCSSPageSize: true });

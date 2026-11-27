@@ -12,7 +12,7 @@ test('report generation uses CSRF, session, cancellation and filters without a f
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (url.endsWith('/sanctum/csrf-cookie')) return json({});
     assert.ok(url.endsWith('/reports')); assert.equal(options.method, 'POST'); assert.equal(options.credentials, 'include'); assert.equal(options.cache, 'no-store'); assert.equal(options.signal, signal);
-    assert.equal(options.headers['X-XSRF-TOKEN'], 'reports=qa'); assert.deepEqual(JSON.parse(options.body), filters); return json({ report: { id: 'a'.repeat(64) } });
+    assert.equal(options.headers['X-XSRF-TOKEN'], 'reports=qa'); assert.deepEqual(JSON.parse(options.body), { type: filters.type, from: filters.from, until: filters.until }); return json({ report: { id: 'a'.repeat(64) } });
   });
   assert.equal((await generateReport(filters, { signal })).report.id, 'a'.repeat(64));
 });

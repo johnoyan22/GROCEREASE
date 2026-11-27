@@ -15,9 +15,10 @@ class EnsureUserHasRole
      */
     public function handle(Request $request, Closure $next, string ...$roles): Response
     {
-        $user = $request->user();
+        $user = $request->user() ? \App\Models\User::with('role')->find($request->user()->id) : null;
+        if ($user) $request->setUserResolver(fn () => $user);
 
-        if (!$user || !$user->role || !in_array($user->role->slug, $roles, true)) {
+        if (!$user || ($user->account_status ?? 'active') !== 'active' || !$user->role || !in_array($user->role->slug, $roles, true)) {
             return response()->json([
                 'message' => 'You do not have permission to access this resourcec.',
             ], Response::HTTP_FORBIDDEN);

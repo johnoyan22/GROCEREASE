@@ -1,3 +1,4 @@
+import LegacyAccountingHistory from '../LegacyAccountingHistory';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import useIncentiveResource from '../../hooks/useIncentiveResource';
@@ -71,7 +72,7 @@ function ActionForm({ action, seed, store, mode, base, close, saved, today }) {
     finally { busy.current = false; setPending(false); }
   }
   const input = (name, label, type = 'text', extra = {}) => <label className="block text-sm">{label}<input required type={type} value={form[name] ?? ''} onChange={e => change(name, e.target.value)} className={field} {...extra} /></label>;
-  return <Dialog title={titles[action]} blocked={pending || uncertain} close={close}><form onSubmit={submit} className="space-y-4"><p className="text-sm font-semibold">{mode === 'test' ? 'TEST / SANDBOX' : 'Actual'} records</p>
+  return <Dialog title={titles[action]} blocked={pending || uncertain} close={close}><form onSubmit={submit} className="space-y-4"><p className="text-sm font-semibold">Simulated records</p>
     <fieldset disabled={pending || uncertain} className="space-y-4">
       {action === 'plan' && input('name', 'Plan name', 'text', { maxLength: 100 })}
       {['plan', 'rules'].includes(action) && <>{input('rate', 'Incentive per full order credit (PHP)', 'text', { inputMode: 'decimal', maxLength: 11 })}{input('effective_on', 'Rate effective date', 'date', { min: today })}{action === 'rules' && <label className="block text-sm">Status<select value={form.status} onChange={e => change('status', e.target.value)} className={field}>{['inactive', 'active', 'closed'].map(status => <option key={status} value={status}>{incentiveStatus(status)}</option>)}</select></label>}<p className="text-xs text-gray-600">New plans start inactive. Status changes apply now; future rates apply from their effective date. Existing commitments keep their saved rate.</p></>}
@@ -97,7 +98,7 @@ function Details({ base, mode, detail, role, close, edit }) {
   }
   return <Dialog title={detail.type === 'worker' ? 'Worker incentive details' : detail.type === 'plan' ? 'Rule version history' : 'Incentive record details'} close={close}>
     <State result={result} retry={() => setRevision(v => v + 1)} />
-    {data && <div className="space-y-4"><p className="text-sm font-semibold">{mode === 'test' ? 'TEST / SANDBOX' : 'Actual'} records</p>
+    {data && <div className="space-y-4"><p className="text-sm font-semibold">Simulated records</p>
       {data.worker && <><h3 className="font-semibold">{data.worker.full_name} · {workerRole(data.worker.work_type)}{data.worker.status === 'inactive' ? ' (inactive)' : ''}</h3><p className="text-sm">Period earned {money(data.worker.earned_centavos)} · Current unpaid {money(data.worker.unpaid_centavos)} · Current net paid {money(data.worker.paid_centavos)}</p></>}
       {data.plan && <p className="font-semibold">{data.plan.name} · {incentiveStatus(data.plan.status)}</p>}
       {data.record && <><p className="font-semibold">{data.record.order_id ? 'Order #'+data.record.order_id : 'Payment record #'+data.record.id} · {incentiveStatus(data.record.status)}</p><p>{money(data.record.amount_centavos)}{data.record.worker_name ? ' · '+data.record.worker_name : ''}</p></>}
@@ -115,7 +116,8 @@ function Details({ base, mode, detail, role, close, edit }) {
 export default function WorkerIncentiveWorkspace({ role }) {
   const admin = role === 'admin'; const [params, setParams] = useSearchParams();
   const store = admin && /^\d+$/.test(params.get('store') ?? '') ? params.get('store') : '';
-  const mode = params.get('mode') === 'actual' ? 'actual' : 'test';
+  const mode = 'test';
+  useEffect(() => { if (params.has('mode')) { const next=new URLSearchParams(params);next.delete('mode');setParams(next,{replace:true}); } }, [params,setParams]);
   const tab = params.get('tab') === 'records' ? 'records' : admin ? 'plans' : 'workers';
   const base = admin ? (store ? '/admin/worker-incentives/stores/'+store : null) : '/supervisor/worker-incentives';
   const [filters, setFilters] = useState(() => ({ q: '', page: 1, from: todayPH().slice(0,8)+'01', until: todayPH(), worker_id: '', worker_status: 'all', settlement: 'all', type: 'all', status: 'all' }));
@@ -128,18 +130,18 @@ export default function WorkerIncentiveWorkspace({ role }) {
   if (admin && /^\d+$/.test(params.get('plan') ?? '')) detail = { type: 'plan', id: params.get('plan') };
   if (['commitment', 'earning', 'payment'].includes(params.get('record_type')) && /^\d+$/.test(params.get('record') ?? '')) detail = { type: params.get('record_type'), id: params.get('record') };
   function scope(values, replace = false) {
-    const next = new URLSearchParams(params); ['worker','record','record_type','plan'].forEach(k => next.delete(k));
+    const next = new URLSearchParams(params); ['worker','record','record_type','plan','mode'].forEach(k => next.delete(k));
     for (const [key, value] of Object.entries(values)) value ? next.set(key, value) : next.delete(key);
     setParams(next, { replace }); setForm(null); setNotice(''); setFilters(current => ({ ...current, page: 1, q: '', worker_id: '', status: 'all' }));
   }
   function change(name, value) { setFilters(current => ({ ...current, [name]: value, page: name === 'page' ? value : 1 })); setExportError(''); }
-  function open(type, id) { const next = new URLSearchParams(params); ['worker','record','record_type','plan'].forEach(k => next.delete(k)); if (type === 'worker' || type === 'plan') next.set(type, id); else { next.set('record_type', type); next.set('record', id); } setParams(next); }
-  function closeDetail() { const next = new URLSearchParams(params); ['worker','record','record_type','plan'].forEach(k => next.delete(k)); setParams(next, { replace: true }); }
+  function open(type, id) { const next = new URLSearchParams(params); ['worker','record','record_type','plan','mode'].forEach(k => next.delete(k)); if (type === 'worker' || type === 'plan') next.set(type, id); else { next.set('record_type', type); next.set('record', id); } setParams(next); }
+  function closeDetail() { const next = new URLSearchParams(params); ['worker','record','record_type','plan','mode'].forEach(k => next.delete(k)); setParams(next, { replace: true }); }
   function edit(value) { closeDetail(); setForm(value); }
   async function exportPdf() {
     if (exporting) return; setExporting(true); setExportError('');
     try {
-      const response = await generateReport({ type: 'worker_incentives', mode, from: filters.from, until: filters.until,
+      const response = await generateReport({ type: 'worker_incentives', from: filters.from, until: filters.until,
         ...(admin ? { store_id: Number(store) } : {}), ...(filters.worker_id ? { worker_id: Number(filters.worker_id) } : {}), ...(tab === 'workers' ? { search: filters.q, worker_status: filters.worker_status, settlement: filters.settlement } : {}) });
       const pdf = await downloadReportPdf(response.report.id); const url = URL.createObjectURL(pdf.blob); const link = document.createElement('a'); link.href = url; link.download = pdf.filename; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (failure) { setExportError(failure.message); } finally { setExporting(false); }
@@ -148,7 +150,7 @@ export default function WorkerIncentiveWorkspace({ role }) {
   return <main className="mx-auto min-w-0 max-w-7xl space-y-5">
     <header><h1 className="text-2xl font-bold">Worker Tip Incentive Management</h1><p className="mt-2 text-sm text-gray-600">GrocerEase-funded incentives for verified completed orders. Shopper tips are not collected.</p></header>
     {admin && <StoreSearch selected={store} label={data?.store.store_name} choose={value => scope({ store: value })} />}
-    <div className="flex flex-wrap items-end justify-between gap-3"><p className="font-semibold">{data?.store.store_name ?? (admin ? 'Choose a store' : 'Your assigned store')}</p><label className="text-sm">Record mode<select aria-label="Record mode" value={mode} onChange={e => scope({ mode: e.target.value })} className={field}><option value="test">TEST / SANDBOX</option><option value="actual">Actual</option></select></label></div>
+    <div className="flex flex-wrap items-end justify-between gap-3"><p className="font-semibold">{data?.store.store_name ?? (admin ? 'Choose a store' : 'Your assigned store')}</p></div>
     <nav aria-label="Incentive sections" className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">{[[admin ? 'plans' : 'workers', admin ? 'Allocation Rules' : 'Earned Incentives'], ['records','Incentive Records']].map(([key,label]) => <button type="button" key={key} aria-current={tab === key ? 'page' : undefined} className={tab === key ? primary : button} onClick={() => scope({ tab: key })}>{label}</button>)}</nav>
     {notice && <p role="status" className="text-sm text-green-800">{notice}</p>}
     {base && <>
@@ -168,6 +170,7 @@ export default function WorkerIncentiveWorkspace({ role }) {
         <Pages records={data.records} onPage={page => change('page', page)} />
       </section>}
     </>}
+    <LegacyAccountingHistory data={data?.legacy} onPage={next=>change('page',next)} />
     {base && detail && !form && <Details key={mode+':'+base+':'+detail.type+':'+detail.id} base={base} mode={mode} detail={detail} role={role} close={closeDetail} edit={edit} />}
     {base && form && admin && <ActionForm key={form.action+':'+(form.seed.id ?? '')+':'+base+':'+mode} {...form} store={store} mode={mode} base={base} close={() => setForm(null)} today={data?.today ?? todayPH()} saved={() => { setForm(null); setNotice('Incentive record saved. No funds were transferred by GrocerEase.'); setRevision(v => v + 1); }} />}
   </main>;

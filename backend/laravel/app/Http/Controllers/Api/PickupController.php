@@ -41,20 +41,24 @@ class PickupController extends Controller
             $context = $access->resolve($request->user(), ['supervisor']);
             $policy->requireSchema();
             $record = Order::where('store_id', $context['store']->store_id)->whereKey($order)->lockForUpdate()->firstOrFail();
+            $policy->requireClaimable($record, $context['store']);
+            abort_unless($record->payment_method === 'cash_on_pickup' && $record->payment_status === 'unpaid', 409, 'This order does not accept another cash confirmation.');
+            abort_if(DB::table('order_payments')->where('order_id', $record->order_id)->lockForUpdate()->first(), 409, 'Payment is already recorded.');
             $validated = $request->validate([
-                'cashier_name' => ['required', 'string', 'max:150', 'regex:/\S/u'],
+                'store_cashier_id' => ['required', 'integer', 'min:1'], 'cashier_name' => ['prohibited'], 'cashier_code' => ['prohibited'],
                 'evidence_reference' => ['required', 'string', 'max:250', 'regex:/\S/u'],
                 'cash_collected' => ['required', 'accepted'],
                 'amount_centavos' => ['prohibited'], 'payment_status' => ['prohibited'],
                 'store_id' => ['prohibited'], 'confirmed_by_user_id' => ['prohibited'],
             ]);
-            $policy->requireClaimable($record, $context['store']);
-            abort_unless($record->payment_method === 'cash_on_pickup' && $record->payment_status === 'unpaid', 409, 'This order does not accept another cash confirmation.');
-            abort_if(DB::table('order_payments')->where('order_id', $record->order_id)->lockForUpdate()->first(), 409, 'Payment is already recorded.');
+            $cashier = DB::table('store_cashiers')->where(['id'=>$validated['store_cashier_id'],'store_id'=>$record->store_id,'status'=>'active'])->whereNull('superseded_at')->lockForUpdate()->first();
+            abort_unless($cashier && (int)$cashier->active_person_key===(int)$cashier->person_id,422,'Select a currently active cashier at this store.');
+            $person = DB::table('cashier_people')->where('id',$cashier->person_id)->lockForUpdate()->firstOrFail();
             DB::table('order_payments')->insert([
                 'order_id' => $record->order_id, 'confirmed_by_user_id' => $context['user']->id,
                 'method' => 'cash_on_pickup', 'amount_centavos' => $record->total_centavos,
-                'cashier_name' => trim($validated['cashier_name']), 'evidence_type' => 'cashier_confirmation', 'verification_source' => 'cashier',
+                'cashier_name' => $person->full_name, 'cashier_code'=>$person->code, 'cashier_store_id'=>$record->store_id, 'store_cashier_id'=>$cashier->id,
+                'evidence_type' => 'cashier_confirmation', 'verification_source' => 'cashier',
                 'evidence_reference' => Crypt::encryptString(trim($validated['evidence_reference'])),
                 'confirmed_at' => now(), 'created_at' => now(), 'updated_at' => now(),
             ]);

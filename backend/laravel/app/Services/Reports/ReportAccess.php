@@ -18,6 +18,8 @@ class ReportAccess
         'availability' => ['Availability Activity', true, ['inventory_worker', 'supervisor']],
         'payments' => ['Payments and Pickup Summary', true, ['admin', 'supervisor']],
         'daily_sales' => ['Sales', true, ['admin', 'supervisor']],
+        'top_products' => ['Top 20 Most Purchased Products', true, ['admin','supervisor']],
+        'tax_sales' => ['Tax Reference Summary', true, ['admin','supervisor']],
         'order_operations' => ['Order Operations Summary', true, ['supervisor']],
         'store_operations' => ['Store Operations Summary', true, ['admin']],
         'financial' => ['Admin Financial Summary', true, ['admin']],
@@ -50,6 +52,9 @@ class ReportAccess
 
     public function filters(Request $request, array $context): array
     {
+        if (app(\App\Services\AccountingContext::class)->demo()) {
+            abort_if($request->exists('mode'), 422, 'Accounting context is configured by the deployment.');
+        }
         abort_if(array_diff(array_keys($request->all()), ['type', 'from', 'until', 'store_id', 'search', 'status', 'mode', 'worker_id', 'worker_status', 'settlement', 'include_profit']), 422, 'Unexpected report filters.');
         $input = $request->validate([
             'type' => ['required', Rule::in(array_keys(self::TYPES))],
@@ -98,6 +103,7 @@ class ReportAccess
             $filters['mode'] = $input['mode'] ?? 'actual';
         }
         if ($input['type'] === 'payments') $filters['mode'] = $input['mode'] ?? 'all';
+        if (app(\App\Services\AccountingContext::class)->demo() && in_array($input['type'], ['financial','worker_incentives'], true)) $filters['mode'] = app(\App\Services\AccountingContext::class)->mode();
         $statuses = match ($input['type']) {
             'batches' => ['all', 'active', 'expired', 'depleted', 'on_hold', 'inactive', 'expiring_30'],
             'stock_changes' => ['all', 'approved', 'pending', 'rejected'],

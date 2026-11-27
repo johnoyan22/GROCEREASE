@@ -21,6 +21,7 @@ class OrderDocument
             ...$order->only(['order_id', 'store_name', 'store_address', 'shopper_name', 'status', 'payment_method', 'payment_status',
                 'claim_status', 'subtotal_centavos', 'service_fee_centavos', 'total_centavos', 'currency']),
             'order_reference' => OrderReference::format($order->order_id),
+            'tax_snapshot' => $order->tax_snapshot, 'accounting_context' => $order->accounting_context,
             'created_at' => $order->created_at->toIso8601String(),
             'pickup_window_start_at' => $order->pickup_window_start_at?->toIso8601String(),
             'pickup_window_end_at' => $order->pickup_window_end_at?->toIso8601String(),

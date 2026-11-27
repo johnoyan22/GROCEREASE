@@ -17,6 +17,7 @@ class ReportSnapshots
         $snapshot = [...$dataset, 'id' => bin2hex(random_bytes(32)), 'type' => $filters['type'], 'title' => ReportAccess::TYPES[$filters['type']][0],
             'generated_at' => $now->toIso8601String(), 'expires_at' => $now->addMinutes(config('reports.ttl_minutes'))->toIso8601String(),
             'generated_by' => $name, 'role' => $context['role'], 'filters' => $filters,
+            'accounting_context' => app(\App\Services\AccountingContext::class)->current(),
             'store_label' => $filters['store_id'] ? Store::findOrFail($filters['store_id'])->store_name : 'All authorized stores',
             '_owner' => $context['user']->id, '_assigned_store' => $context['store_id'], '_session' => $context['session']];
         $snapshot['notes'] = array_values(array_unique($snapshot['notes']));

@@ -67,7 +67,7 @@ try {
       if (path.endsWith('/'+reportId)) return json({ report: { ...savedReport, sections: [{ ...savedReport.sections[0], rows: savedReport.sections[0].rows.slice(25), page: 2 }] } });
       return json({ message: 'Unknown fixture endpoint '+path }, 404);
     });
-    const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
+    const page = await context.newPage(); await page.clock.setFixedTime(new Date('2026-11-24T02:00:00Z')); page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin+'/__daily-sales-ui?scene='+scene+'&role='+(scene.endsWith('admin') ? 'admin' : 'supervisor'));
     if (scene === 'receiving') {
       await page.getByLabel('Product', { exact: true }).selectOption('7');

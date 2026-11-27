@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import CashierRoster from '../personnel/CashierRoster';
+import { Link, useSearchParams } from 'react-router-dom';
 import { RefreshCw, UserPlus, Users } from 'lucide-react';
 import useSupervisorStaff from '../../hooks/useSupervisorStaff';
 import { assignSupervisorStaff } from '../../services/api';
@@ -21,6 +22,9 @@ export function SupervisorStoreWorkers() {
   const [selected, setSelected] = useState(null);
   const [success, setSuccess] = useState('');
   const [category, setCategory] = useState('inventory');
+  const [params,setParams]=useSearchParams();
+  const activeCategory=params.get('cashiers')==='1'?'cashiers':category;
+  function selectCategory(value){const next=new URLSearchParams(params);if(value==='cashiers')next.set('cashiers','1');else{next.delete('cashiers');setCategory(value);}setParams(next);}
   const matches = (person) => [person.id, person.first_name, person.last_name, person.email].join(' ').toLowerCase().includes(search.trim().toLowerCase());
   const assignedRows = staff.filter(matches);
   const availableRows = availableStaff.filter(matches);
@@ -45,17 +49,19 @@ export function SupervisorStoreWorkers() {
   return (
     <div className="mx-auto max-w-7xl space-y-5">
       <div className="flex flex-col justify-between gap-4 md:flex-row">
-        <div><p className="text-xs font-semibold text-green-700">Supervisor</p><h1 className="mt-1 text-2xl font-bold text-slate-900">Store Workers</h1><p className="mt-1 max-w-2xl text-sm text-slate-500">Manage the Inventory Workers, pickers, and packers for your assigned store.</p>{store && <p className="mt-2 text-xs text-slate-400">Store #{store.store_id}</p>}</div>
+        <div><p className="text-xs font-semibold text-green-700">Supervisor</p><h1 className="mt-1 text-2xl font-bold text-slate-900">Store Workers</h1><p className="mt-1 max-w-2xl text-sm text-slate-500">Manage the Inventory Workers, pickers, packers, and cashiers for your assigned store.</p>{store && <p className="mt-2 text-xs text-slate-400">Store #{store.store_id}</p>}</div>
         <StoreSelector store={store} loading={loading} error={error} />
       </div>
       <div role="group" aria-label="Worker category" className="flex flex-wrap gap-2">
-        <button type="button" aria-pressed={category === 'inventory'} onClick={() => setCategory('inventory')} className={`rounded-lg border px-4 py-2.5 text-sm font-medium ${category === 'inventory' ? 'border-green-700 bg-green-700 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>Inventory Workers</button>
-        <button type="button" aria-pressed={category === 'picking'} onClick={() => setCategory('picking')} className={`rounded-lg border px-4 py-2.5 text-sm font-medium ${category === 'picking' ? 'border-green-700 bg-green-700 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>Pickers &amp; Packers</button>
+        <button type="button" aria-pressed={activeCategory === 'inventory'} onClick={() => selectCategory('inventory')} className={`rounded-lg border px-4 py-2.5 text-sm font-medium ${activeCategory === 'inventory' ? 'border-green-700 bg-green-700 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>Inventory Workers</button>
+        <button type="button" aria-pressed={activeCategory === 'picking'} onClick={() => selectCategory('picking')} className={`rounded-lg border px-4 py-2.5 text-sm font-medium ${activeCategory === 'picking' ? 'border-green-700 bg-green-700 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>Pickers &amp; Packers</button>
+        <button type="button" aria-pressed={activeCategory === 'cashiers'} onClick={() => selectCategory('cashiers')} className={`rounded-lg border px-4 py-2.5 text-sm font-medium ${activeCategory === 'cashiers' ? 'border-green-700 bg-green-700 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>Cashiers</button>
       </div>
-      {category === 'inventory' && success && <p role="status" className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">{success}</p>}
+      {!loading && !error && store && activeCategory === "cashiers" && <CashierRoster key={store.store_id} embedded showAddButton expectedStoreId={store.store_id} />}
+      {activeCategory === 'inventory' && success && <p role="status" className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">{success}</p>}
       {loading && <p role="status" className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Loading your store and staff assignments...</p>}
       {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"><p>{error}</p>{errorStatus === 401 ? <Link to="/login" className="mt-2 inline-block underline">Sign in again</Link> : <button type="button" onClick={refresh} className="mt-2 font-semibold underline">Retry</button>}</div>}
-      {!loading && !error && store && category === 'inventory' && <>
+      {!loading && !error && store && activeCategory === 'inventory' && <>
         <div className="grid gap-4 sm:grid-cols-2">
           <StatCard icon={Users} label="Assigned Inventory Workers" value={staff.length} hint="Your current store" hintTone="gray" />
           <StatCard icon={UserPlus} label="Available Inventory Workers" value={availableStaff.length} hint="Admin-approved and unassigned" hintTone="gray" />
@@ -95,7 +101,7 @@ export function SupervisorStoreWorkers() {
         </section>
         <p className="text-xs text-slate-500">Inventory Worker accounts are created and approved by Admin. Supervisors assign available accounts to their own store here.</p>
       </>}
-      {!loading && !error && store && category === 'picking' && (
+      {!loading && !error && store && activeCategory === 'picking' && (
         <StorePersonnel expectedStoreId={store.store_id} incentivePath={supervisorPath('worker-incentives')} />
       )}
       {selected && store && <StaffAssignmentDialog staff={selected} store={store} onClose={() => setSelected(null)} onSave={saveAssignment} onRefresh={refresh} />}

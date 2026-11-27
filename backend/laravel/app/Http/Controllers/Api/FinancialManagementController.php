@@ -17,6 +17,7 @@ class FinancialManagementController extends Controller
 {
     private function only(Request $request, array $rules): array
     {
+        if (isset($rules['mode'])) app(\App\Services\AccountingContext::class)->financialRequest($request);
         $allowed = array_filter(array_keys($rules), fn ($key) => !str_contains($key, '.'));
         abort_if(array_diff(array_keys($request->all()), $allowed), 422, 'Unexpected financial fields.');
         return $request->validate($rules);
@@ -86,6 +87,7 @@ class FinancialManagementController extends Controller
                 catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) { $result['merchant_methods'] = []; }
                 $result['gateway'] = app(PaymentGateways::class)->options($store);
             }
+            if (app(\App\Services\AccountingContext::class)->demo()) $result['legacy'] = app(\App\Services\AccountingContext::class)->legacy($store, (int)($in['page'] ?? 1));
             return $this->response($result);
         });
     }

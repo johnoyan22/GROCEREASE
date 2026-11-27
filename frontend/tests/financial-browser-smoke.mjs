@@ -42,15 +42,15 @@ try{
       reads.push(url.search);
       if(failRead)return respond({message:'Temporary financial read error'},503);
       if(path.includes('/bills/'))return respond({bill,payments:paged(payment?[payment]:[]),void:null});
-      const section=url.searchParams.get('section'),page=Number(url.searchParams.get('page')),mode=url.searchParams.get('mode');
-      const scoped=path.endsWith('/1')&&mode==='test';
+      const section=url.searchParams.get('section'),page=Number(url.searchParams.get('page')),mode='test';
+      const scoped=path.endsWith('/1');
       if(section==='subscriptions')return respond({mode,agreement:scoped?agreement:null,records:paged(scoped&&bill?[bill]:[],page,scoped&&bill?21:0,scoped&&bill?2:1)});
       if(section==='funding')return respond({mode,budget:{available_centavos:scoped?available:0,reserved_centavos:0,net_funded_centavos:scoped?available:0},records:paged(scoped?movements:[])});
       if(section==='settings')return respond({mode,policy,merchant_methods:['gcash','card'],gateway:{available:policy.digital_enabled,channels:['gcash','card']}});
       return respond({mode,records:paged([])});
     });
     const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/__financial-ui?fixture');
-    await page.getByText('No agreement for this store and mode.').waitFor();await page.getByLabel('Financial mode').selectOption('test');
+    await page.getByText('No agreement for this store.').waitFor();assert.equal(await page.getByLabel('Financial mode').count(),0);
     await page.getByRole('button',{name:'Edit agreement',exact:true}).click();await page.getByLabel('Agreed amount (PHP)').fill('500.00');await page.getByLabel('Reason',{exact:true}).fill('Reviewed subscription terms');
     await page.getByRole('dialog').getByRole('button',{name:'Edit agreement',exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});
     await page.getByRole('button',{name:'+ Add billing record',exact:true}).click();await page.getByLabel('Reason',{exact:true}).fill('Approved billing period');await page.getByRole('dialog').getByRole('button',{name:'Add billing record',exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});
@@ -66,8 +66,8 @@ try{
     await page.getByRole('button',{name:'Edit service charge and payment rules',exact:true}).click();await page.getByLabel('Enable service charge',{exact:true}).check();await page.getByLabel('Rate (basis points: 300 = 3%)').fill('300');await page.getByLabel('Store approval / reference').fill('Store Test approval');await page.getByLabel('Reason',{exact:true}).fill('Store approved test policy');await page.getByRole('dialog').getByRole('button',{name:'Save financial settings',exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});await page.getByText('3% of groceries, rounded half up | Policy 1',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Edit service charge and payment rules',exact:true}).click();await page.keyboard.press('Escape');assert.equal(await page.getByRole('dialog').count(),0);
     await page.getByRole('button',{name:'Subscriptions',exact:true}).click();await page.getByRole('button',{name:'Next',exact:true}).click();await page.getByText('21 records | Page 2 of 2',{exact:true}).waitFor();assert.ok(reads.some(q=>q.includes('page=2')));
-    await page.getByLabel('Financial store').selectOption('2');await page.getByText('No agreement for this store and mode.').waitFor();assert.equal(await page.getByRole('button',{name:'Payments / history',exact:true}).count(),0);
-    failRead=true;await page.getByRole('button',{name:'Incentive Funding',exact:true}).click();await page.getByRole('alert').waitFor();failRead=false;await page.getByRole('button',{name:'Retry',exact:true}).click();await page.getByRole('heading',{name:'Incentive Funding (test)',exact:true}).waitFor();
+    await page.getByLabel('Financial store').selectOption('2');await page.getByText('No agreement for this store.').waitFor();assert.equal(await page.getByRole('button',{name:'Payments / history',exact:true}).count(),0);
+    failRead=true;await page.getByRole('button',{name:'Incentive Funding',exact:true}).click();await page.getByRole('alert').waitFor();failRead=false;await page.getByRole('button',{name:'Retry',exact:true}).click();await page.getByRole('heading',{name:'Incentive Funding',exact:true}).waitFor();
     assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);await context.close();console.log('PASS: financial CRUD, private evidence review, explicit verification, stable failed-request retry, funding return, stale policy recovery, bounded dialogs, pagination, scope clearing and read retry at '+width+'px.');
   }
 }finally{await browser?.close();await server.close();}

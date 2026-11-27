@@ -1,0 +1,28 @@
+import { useState } from 'react';
+import useIncentiveResource from '../../hooks/useIncentiveResource';
+import { saveCashier } from '../../services/api';
+import ReportStorePicker from '../reports/ReportStorePicker';
+
+const field='mt-1 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm';
+const button='rounded-lg bg-green-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50';
+export default function CashierRoster({ role='supervisor', embedded=false, startWithCreate=false, expectedStoreId=null, showAddButton=!embedded }) {
+  const admin=role==='admin';
+  const [store,setStore]=useState(''),[q,setQ]=useState(''),[status,setStatus]=useState('all'),[page,setPage]=useState(1),[revision,setRevision]=useState(0);
+  const [form,setForm]=useState(()=>startWithCreate?{full_name:"",store_id:"",status:"active",reason:""}:null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const result=useIncentiveResource('/'+role+'/cashiers',{...(admin&&store?{store_id:store}:{}),q,status,page},revision);
+  const storeChanged=!admin && expectedStoreId!==null && result.data && Number(result.data.store_id)!==Number(expectedStoreId);
+  const records=storeChanged?null:result.data?.records;
+  const change=(name,value)=>setForm(f=>({...f,[name]:value}));
+  async function save(event) {
+    event.preventDefault();if(busy)return;setBusy(true);setError('');
+    try {await saveCashier(role,form.id,{full_name:form.full_name,status:form.status,reason:form.reason,...(form.id?{expected_version:form.version}:{}),...(admin?{store_id:Number(form.store_id)}:{})});setForm(null);setNotice('Cashier saved.');setRevision(v=>v+1);}
+    catch(e){setError(e.message+' Check the roster before repeating an uncertain creation.');setRevision(v=>v+1);}finally{setBusy(false);}
+  }
+  return <section className="mx-auto max-w-7xl space-y-4">{!embedded && <h1 className="text-2xl font-bold">Cashier Personnel</h1>}{embedded && <h2 className="text-lg font-semibold">Cashiers</h2>}<p className="text-sm text-gray-600">Store cash collection personnel. Cashiers have no login.</p>
+    {admin&&<ReportStorePicker value={store} onChange={v=>{setStore(v);setPage(1);setForm(null);}} />}
+    <div className="flex flex-wrap items-end gap-3"><label className="min-w-56 flex-1 text-sm">Search name or code<input type="search" maxLength={80} value={q} onChange={e=>{setQ(e.target.value);setPage(1);}} className={field}/></label><label className="text-sm">Status<select value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}} className={field}>{['all','active','inactive'].map(v=><option key={v}>{v}</option>)}</select></label>{showAddButton && <button className={button} disabled={busy||result.loading||!result.data||storeChanged||(admin&&!store)} onClick={()=>{setError('');setRevision(v=>v+1);setForm({full_name:'',store_id:store,status:'active',reason:''});}}>+ Add Cashier</button>}</div>
+    {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}{storeChanged&&<p role="alert">Your store assignment changed. Refresh Store Workers before managing cashiers.</p>}{result.loading&&<p role="status">Loading cashiers...</p>}{result.error&&<p role="alert">{result.error} <button onClick={()=>setRevision(v=>v+1)}>Retry</button></p>}
+    {form&&!storeChanged&&<form onSubmit={save} className="space-y-3 rounded-xl border border-gray-200 bg-white p-4"><h2 className="font-semibold">{form.id?'Edit cashier':'Add cashier'}</h2><fieldset disabled={busy||result.loading||!result.data} className="space-y-3"><label className="block text-sm">Full name<input required maxLength={150} value={form.full_name} onChange={e=>change('full_name',e.target.value)} className={field}/></label>{admin&&<ReportStorePicker value={String(form.store_id)} onChange={v=>change('store_id',v)}/>}<label className="block text-sm">Status<select value={form.status} onChange={e=>change('status',e.target.value)} className={field}><option>active</option><option>inactive</option></select></label><label className="block text-sm">Reason<input required minLength={3} maxLength={500} value={form.reason} onChange={e=>change('reason',e.target.value)} className={field}/></label><div className="flex gap-3"><button className={button} disabled={admin&&!form.store_id}>Save cashier</button><button type="button" onClick={()=>setForm(null)}>Cancel</button></div></fieldset></form>}
+    {records&&<><div className="overflow-x-auto rounded-xl border border-gray-200 bg-white"><table className="w-full min-w-[600px] text-left text-sm"><thead><tr>{['Name','Code','Store','Status','Action'].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{records.data.map(c=><tr key={c.id} className="border-t border-gray-200"><td className="p-3">{c.full_name}</td><td className="max-w-48 break-all p-3">{c.code}</td><td className="p-3">{c.store_name}</td><td className="p-3">{c.status}{c.superseded_at?' (reassigned)':''}</td><td className="p-3"><button disabled={busy||Boolean(c.superseded_at)} className="text-green-800 underline disabled:opacity-40" onClick={()=>{setError('');setForm({...c,reason:''});}}>Edit</button></td></tr>)}</tbody></table>{records.total===0&&<p className="p-5">No matching cashiers.</p>}</div><div className="flex gap-4 text-sm"><button disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</button><span>{records.total} records · Page {page} of {records.last_page}</span><button disabled={page>=records.last_page} onClick={()=>setPage(p=>p+1)}>Next</button></div></>}
+  </section>;
+}

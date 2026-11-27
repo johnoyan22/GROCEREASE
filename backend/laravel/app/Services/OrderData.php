@@ -46,6 +46,7 @@ class OrderData
             'reservation_status' => $order->reservation_status,
             'subtotal_centavos' => $order->subtotal_centavos, 'service_fee_centavos' => $order->service_fee_centavos,
             'total_centavos' => $order->total_centavos, 'currency' => $order->currency,
+            'tax_snapshot' => $order->tax_snapshot, 'accounting_context' => $order->accounting_context,
             'service_fee_policy' => $order->service_fee_policy,
             'created_at' => $order->created_at->toIso8601String(),
             'updated_at' => $order->updated_at->toIso8601String(),
@@ -65,7 +66,7 @@ class OrderData
             ] : null,
             'incentive_enrollment' => $includeOperations && Schema::hasTable('worker_incentive_commitments')
                 ? DB::table('worker_incentive_commitments')->where('order_id', $order->order_id)->first(['status', 'reason']) : null,
-            'pickup' => $this->pickupSummary($order),
+            'pickup' => $this->pickupSummary($order, $includeOperations),
             'payment_checkout' => $order->payment_method === 'digital' && Schema::hasTable('payment_checkout_attempts')
                 && ($attempt = \App\Models\PaymentCheckoutAttempt::where('order_id', $order->order_id)->first())
                 ? app(PaymentCheckout::class)->publicAttempt($attempt) : null,
@@ -76,7 +77,7 @@ class OrderData
         ];
     }
 
-    private function pickupSummary(Order $order): array
+    private function pickupSummary(Order $order, bool $staff = false): array
     {
         $summary = [
             'enabled' => $order->pickup_window_start_at !== null,
@@ -92,6 +93,7 @@ class OrderData
         $summary['verified_at'] = $verified?->verified_at;
         $summary['claimant_name'] = $verified?->claimant_name;
         $summary['payment_confirmed_at'] = $payment?->confirmed_at;
+        if ($staff) { $summary['cashier_name'] = $payment?->cashier_name; $summary['cashier_code'] = $payment?->cashier_code; }
         $summary['handed_over_at'] = $handover?->handed_over_at;
         $summary['expires_at'] = $credential?->expires_at->toIso8601String();
         return $summary;

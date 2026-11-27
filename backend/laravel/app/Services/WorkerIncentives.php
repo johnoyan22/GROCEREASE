@@ -38,6 +38,7 @@ class WorkerIncentives
                 return json_decode($previous->result, true, 512, JSON_THROW_ON_ERROR);
             }
             DB::table('worker_incentive_operations')->insert(['id' => $key, 'store_id' => $store, 'mode' => $mode, 'kind' => $action,
+                'accounting_context' => app(AccountingContext::class)->current(),
                 'actor_id' => $actor, 'payload_hash' => $hash, 'created_at' => now()]);
             $result = match ($action) {
                 'plan', 'rules' => $this->rules($actor, $record, $mode, $action, $in),
@@ -126,11 +127,11 @@ class WorkerIncentives
     public function commitLocked(Order $order, int $actor): void
     {
         if (!Schema::hasTable('worker_incentive_commitments') || DB::table('worker_incentive_commitments')->where('order_id', $order->order_id)->lockForUpdate()->first()) return;
-        $mode = $order->payment_method === 'cash_on_pickup' ? 'actual' : null; $reason = 'No active funded plan';
+        $mode = app(AccountingContext::class)->orderMode($order); $reason = 'No active funded plan';
         $legacy = DB::table('worker_assignments')->where('order_id', $order->order_id)->where('role_schema_version', 0)->lockForUpdate()->first() !== null;
         if ($order->payment_method === 'digital') {
             $payment = DB::table('order_payments')->where('order_id', $order->order_id)->first();
-            if (app(PaymentEvidence::class)->valid($order, $payment)) $mode = app(PaymentEvidence::class)->mode($payment);
+            $mode = app(PaymentEvidence::class)->valid($order, $payment) ? app(AccountingContext::class)->orderMode($order, $payment) : null;
         }
         $plan = $mode ? DB::table('worker_incentive_plans')->where(['store_id' => $order->store_id, 'mode' => $mode, 'status' => 'active'])->lockForUpdate()->first() : null;
         $rule = $plan ? DB::table('worker_incentive_rules')->where('plan_id', $plan->id)->where('effective_on', '<=', now('Asia/Manila')->format('Y-m-d'))->orderByDesc('effective_on')->orderByDesc('id')->lockForUpdate()->first() : null;
@@ -190,7 +191,7 @@ class WorkerIncentives
                 $payment = DB::table('order_payments')->where('order_id', $o->order_id)->first();
                 abort_unless($o->status === 'completed' && $o->claim_status === 'completed' && $o->reservation_status === 'fulfilled' && $handover
                     && $payment && (int) $handover->order_payment_id === (int) $payment->id && app(PaymentEvidence::class)->valid($o, $payment)
-                    && app(PaymentEvidence::class)->mode($payment) === $c->mode && (int) $c->store_id === $o->store_id, 409, 'A completed handover and matching verified payment are required.');
+                    && app(AccountingContext::class)->orderMode($o, $payment) === $c->mode && (int) $c->store_id === $o->store_id, 409, 'A completed handover and matching verified payment are required.');
                 $roles = DB::table('worker_role_contributions')->where('order_id', $o->order_id)->orderBy('role')->lockForUpdate()->get()->keyBy('role');
                 abort_unless($roles->count() === 2 && isset($roles['picking'], $roles['packing']), 409, 'Both verified worker roles are required.');
                 foreach (['picking', 'packing'] as $role) {
@@ -199,7 +200,7 @@ class WorkerIncentives
                     abort_unless($assignment && (int) $assignment->order_id === $o->order_id && (int) $assignment->store_id === $o->store_id
                         && (int) $assignment->worker_id === (int) $contribution->worker_id && in_array($assignment->task_type, [$role, 'picking_packing'], true)
                         && $contribution->verified_at <= $handover->handed_over_at, 409, 'Contribution attribution requires review.');
-                    $amount = $role === 'picking' ? intdiv((int) $c->amount_centavos + 1, 2) : intdiv((int) $c->amount_centavos, 2);
+                    $amount = IncentiveMath::split((int)$c->amount_centavos)[$role];
                     DB::table('worker_incentive_earnings')->insertOrIgnore(['commitment_id' => $c->id, 'contribution_id' => $contribution->id,
                         'order_id' => $o->order_id, 'worker_id' => $contribution->worker_id, 'store_id' => $o->store_id, 'mode' => $c->mode,
                         'role' => $role, 'credit_units' => 500, 'amount_centavos' => $amount, 'handover_id' => $handover->id, 'earned_at' => $handover->handed_over_at]);

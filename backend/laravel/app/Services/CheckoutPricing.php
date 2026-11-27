@@ -24,6 +24,7 @@ class CheckoutPricing
             'subtotal' => ['prohibited'], 'total' => ['prohibited'], 'price' => ['prohibited'],
             'subtotal_centavos' => ['prohibited'], 'total_centavos' => ['prohibited'],
             'service_fee_centavos' => ['prohibited'], 'service_fee_policy' => ['prohibited'],
+            ...array_fill_keys(['tax_snapshot','tax','vat_centavos','taxable_base_centavos','tax_profile','price_basis','tax_version','accounting_context','mode'], ['prohibited']),
             'payment_status' => ['prohibited'], 'payment_method' => ['sometimes', Rule::in(['cash_on_pickup', 'digital'])],
             'payment_channel' => ['sometimes', Rule::in(['wallet', 'card'])],
             'provider_reference' => ['prohibited'], 'provider' => ['prohibited'], 'amount' => ['prohibited'],
@@ -139,6 +140,7 @@ class CheckoutPricing
         }
         return [
             'store' => $pricing['store']->only(['store_id', 'store_name', 'address']), 'items' => $items,
+            'accounting_context' => app(AccountingContext::class)->current(),
             'subtotal_centavos' => $pricing['subtotal_centavos'], 'service_fee_centavos' => $pricing['service_fee_centavos'],
             'total_centavos' => $pricing['total_centavos'], 'currency' => 'PHP',
             'service_fee_policy' => $pricing['service_fee_policy'],

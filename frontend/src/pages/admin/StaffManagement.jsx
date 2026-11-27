@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import CashierRoster from '../../components/personnel/CashierRoster';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
 import StaffActionDialog from '../../components/admin/StaffActionDialog';
 import useAdminStaff from '../../hooks/useAdminStaff';
@@ -8,6 +9,8 @@ import { approveAdminStaff, assignAdminStaffStore, createAdminStaff } from '../.
 const roleLabels = { inventory_worker: 'Inventory Worker', supervisor: 'Supervisor' };
 
 export default function StaffManagement() {
+  const [params,setParams]=useSearchParams();
+  const [cashierOpen,setCashierOpen]=useState(0);
   const { staff, stores, loading, error, errorStatus, reload } = useAdminStaff();
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('');
@@ -50,11 +53,13 @@ export default function StaffManagement() {
           <h1 className="text-2xl font-bold text-slate-900">Staff Management</h1>
           <p className="mt-1 text-sm text-slate-500">Create and approve staff login accounts, then assign Supervisors and Inventory Workers to their stores.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={()=>{const next=new URLSearchParams(params);next.set("cashiers","1");setParams(next);setCashierOpen(v=>v+1);}} className="rounded-xl bg-green-700 px-4 py-2.5 text-sm font-semibold text-white">+ Add Cashier</button>
           <button type="button" disabled={loading || Boolean(action)} onClick={() => { setSuccess(''); reload(); }} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium disabled:opacity-50"><RefreshCw size={16} /> Refresh</button>
           <button type="button" disabled={loading || Boolean(error) || Boolean(action)} onClick={() => openAction('create')} className="flex items-center gap-2 rounded-xl bg-[#0E5C2F] px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50"><Plus size={16} /> Create Staff Account</button>
         </div>
       </div>
+      {params.get("cashiers")==="1" && <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4"><button type="button" onClick={()=>{const next=new URLSearchParams(params);next.delete("cashiers");setParams(next);}} className="text-sm text-green-800 underline">Close cashier management</button><CashierRoster key={cashierOpen} role="admin" embedded startWithCreate /></section>}
       {success && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{success}</p>}
       {loading && <p role="status" className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Loading staff and store assignments...</p>}
       {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"><p>{error}</p>{errorStatus === 401 ? <Link to="/login" className="mt-2 inline-block underline">Sign in again</Link> : <button type="button" onClick={reload} className="mt-2 font-semibold underline">Retry</button>}</div>}

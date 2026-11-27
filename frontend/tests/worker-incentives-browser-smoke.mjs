@@ -98,8 +98,8 @@ try {
     }
     failRead = true; await page.getByRole('button', { name: 'Incentive Records', exact: true }).click(); await page.getByRole('alert').last().waitFor();
     failRead = false; await page.getByRole('button', { name: 'Retry', exact: true }).last().click(); await page.getByText('WIP-00000001', { exact: true }).waitFor();
-    await Promise.all([page.waitForResponse(response => response.url().includes('worker-incentives') && response.url().includes('mode=actual') && response.url().includes('section=records')), page.getByLabel('Record mode', { exact: true }).selectOption('actual')]);
-    await page.getByText('WIP-00000001', { exact: true }).waitFor(); assert.ok(reads.some(query => query.includes('mode=actual')));
+    assert.equal(await page.getByLabel('Record mode', { exact: true }).count(),0);
+    await page.getByText('WIP-00000001', { exact: true }).waitFor(); assert.ok(reads.every(query => !query.includes('mode=')));
     await page.getByRole('button', { name: 'View Details', exact: true }).click(); await page.getByRole('heading', { name: 'Incentive record details', exact: true }).waitFor();
     await page.getByText(/^Payment record #1/).waitFor();
     assert.equal(await page.getByRole('button', { name: 'View private payment reference', exact: true }).count(), admin ? 1 : 0);

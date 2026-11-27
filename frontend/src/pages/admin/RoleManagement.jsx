@@ -1,207 +1,25 @@
-import { 
-  Users, 
-  Shield, 
-  Clock, 
-  Plus, 
-  Edit2, 
-  Eye, 
-  MoreVertical 
-} from 'lucide-react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import useIncentiveResource from '../../hooks/useIncentiveResource';
+import { saveRoleAssignment } from '../../services/api';
+import ReportStorePicker from '../../components/reports/ReportStorePicker';
 
+const field='mt-1 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm';
+const button='rounded-lg bg-green-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50';
 export default function RoleManagement() {
-  const roles = [
-    {
-      role: 'Shopper',
-      desc: 'Place orders and track deliveries',
-      count: '864 Users',
-      access: 'Limited',
-      accessDesc: 'Placing Orders',
-      permissions: ['View Orders', 'Place Orders', 'Track Orders'],
-      status: 'Active',
-    },
-    {
-      role: 'Supervisor',
-      desc: 'Approve orders and monitor operations',
-      count: '48 Users',
-      access: 'Limited',
-      accessDesc: 'Approval & Oversight',
-      permissions: ['View Orders', 'Approve Orders', 'Monitor COP'],
-      status: 'Active',
-    },
-    {
-      role: 'Inventory Worker',
-      desc: 'Manage inventory and stock levels',
-      count: '24 Users',
-      access: 'Limited',
-      accessDesc: 'Inventory & Stock',
-      permissions: ['Manage Stock', 'Update Inventory', 'View Orders'],
-      status: 'Active',
-    },
-    {
-      role: 'Admin',
-      desc: 'Full system access and configuration',
-      count: '6 Users',
-      access: 'Full',
-      accessDesc: 'All Dashboards',
-      permissions: ['Full Access', 'Manage Users', 'Generate Reports'],
-      status: 'Active',
-    },
-  ];
-
-  const matrix = [
-    { module: 'Dashboard', shoppers: true, supervisors: true, inventory: true, admins: true },
-    { module: 'Stock Management', shoppers: false, supervisors: true, inventory: true, admins: true },
-    { module: 'Financial Setup', shoppers: false, supervisors: false, inventory: false, admins: true },
-    { module: 'COP Management', shoppers: true, supervisors: true, inventory: true, admins: true },
-    { module: 'Reports', shoppers: false, supervisors: true, inventory: true, admins: true },
-    { module: 'Settings', shoppers: false, supervisors: false, inventory: false, admins: true },
-  ];
-
-  return (
-    <div className="space-y-6 max-w-7xl mx-auto">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Role Management</h1>
-        <p className="text-xs text-slate-500">Manage user roles, dashboards, views, and permissions across the GrocerEase system.</p>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><Users size={22} /></div>
-          <div>
-            <p className="text-xs text-slate-400 font-medium">Total Roles</p>
-            <h3 className="text-2xl font-bold text-slate-800">4</h3>
-            <p className="text-[10px] text-emerald-600 font-medium">● All roles in the system</p>
-          </div>
-        </div>
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><Users size={22} /></div>
-          <div>
-            <p className="text-xs text-slate-400 font-medium">Total Users</p>
-            <h3 className="text-2xl font-bold text-slate-800">942</h3>
-            <p className="text-[10px] text-emerald-600 font-medium">● Across all roles</p>
-          </div>
-        </div>
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center"><Clock size={22} /></div>
-          <div>
-            <p className="text-xs text-slate-400 font-medium">Pending Access Requests</p>
-            <h3 className="text-2xl font-bold text-slate-800">12</h3>
-            <p className="text-[10px] text-amber-600 font-medium">● Require review</p>
-          </div>
-        </div>
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><Shield size={22} /></div>
-          <div>
-            <p className="text-xs text-slate-400 font-medium">Active Permissions</p>
-            <h3 className="text-2xl font-bold text-slate-800">28</h3>
-            <p className="text-[10px] text-emerald-600 font-medium">● System permissions</p>
-          </div>
-        </div>
-      </div>
-
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="font-bold text-slate-800">Roles Overview</h2>
-          <button className="bg-[#0E5C2F] text-white px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:bg-emerald-900 transition-all">
-            <Plus size={16} /> Add New Role
-          </button>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="text-slate-400 border-b border-slate-100">
-                <th className="pb-3 font-semibold">Role</th>
-                <th className="pb-3 font-semibold">User Count</th>
-                <th className="pb-3 font-semibold">Dashboard Access</th>
-                <th className="pb-3 font-semibold">Key Permissions</th>
-                <th className="pb-3 font-semibold">Status</th>
-                <th className="pb-3 font-semibold text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {roles.map((r, i) => (
-                <tr key={i} className="hover:bg-slate-50/50">
-                  <td className="py-4">
-                    <p className="font-bold text-slate-800">{r.role}</p>
-                    <p className="text-[11px] text-slate-400">{r.desc}</p>
-                  </td>
-                  <td className="py-4 font-semibold text-slate-700">{r.count}</td>
-                  <td className="py-4">
-                    <span className="font-bold text-slate-800 block">{r.access}</span>
-                    <span className="text-[11px] text-slate-400">{r.accessDesc}</span>
-                  </td>
-                  <td className="py-4">
-                    <div className="flex gap-1.5 flex-wrap">
-                      {r.permissions.map((p, idx) => (
-                        <span key={idx} className="bg-emerald-50 text-emerald-700 border border-emerald-100 px-2 py-0.5 rounded-md text-[10px] font-semibold">
-                          {p}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="py-4">
-                    <span className="text-emerald-600 font-semibold flex items-center gap-1 text-[11px]">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span> Active
-                    </span>
-                  </td>
-                  <td className="py-4 text-right">
-                    <div className="flex items-center justify-end gap-3 text-slate-600">
-                      <button className="flex items-center gap-1 hover:text-emerald-700 font-medium"><Edit2 size={13} /> Edit</button>
-                      <button className="flex items-center gap-1 hover:text-emerald-700 font-medium"><Eye size={13} /> View Permissions</button>
-                      <button className="text-slate-400 hover:text-slate-600"><MoreVertical size={16} /></button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
-        <div className="flex justify-between items-center mb-6">
-          <div>
-            <h2 className="font-bold text-slate-800">Permission Matrix Preview</h2>
-            <p className="text-xs text-slate-400">Overview of module access by role</p>
-          </div>
-          <div className="flex items-center gap-4 text-xs font-semibold text-slate-500">
-            <span className="flex items-center gap-1"><span className="w-3.5 h-3.5 bg-emerald-600 text-white rounded-full flex items-center justify-center text-[9px]">✓</span> Full Access</span>
-            <span className="flex items-center gap-1"><span className="w-3.5 h-3.5 border border-emerald-600 text-emerald-600 rounded-full flex items-center justify-center text-[9px]">✓</span> Limited Access</span>
-            <span className="flex items-center gap-1"><span className="w-3.5 h-3.5 bg-slate-200 text-slate-500 rounded-full flex items-center justify-center text-[9px]">-</span> No Access</span>
-          </div>
-        </div>
-
-        <table className="w-full text-left text-xs">
-          <thead>
-            <tr className="text-slate-400 border-b border-slate-100">
-              <th className="pb-3 font-semibold">Module</th>
-              <th className="pb-3 font-semibold text-center">Shopper</th>
-              <th className="pb-3 font-semibold text-center">Supervisor</th>
-              <th className="pb-3 font-semibold text-center">Inventory Worker</th>
-              <th className="pb-3 font-semibold text-center">Admin</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {matrix.map((row, i) => (
-              <tr key={i} className="hover:bg-slate-50/50">
-                <td className="py-3.5 font-bold text-slate-700">{row.module}</td>
-                <td className="py-3.5 text-center">{renderIcon(row.shoppers)}</td>
-                <td className="py-3.5 text-center">{renderIcon(row.supervisors)}</td>
-                <td className="py-3.5 text-center">{renderIcon(row.inventory)}</td>
-                <td className="py-3.5 text-center">{renderIcon(row.admins)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-function renderIcon(val) {
-  if (val) {
-    return <span className="inline-flex w-4 h-4 bg-emerald-600 text-white rounded-full items-center justify-center text-[10px] font-bold">✓</span>;
-  }
-  return <span className="inline-flex w-4 h-4 bg-slate-200 text-slate-400 rounded-full items-center justify-center text-[10px] font-bold">-</span>;
+ const [role,setRole]=useState('shopper'),[q,setQ]=useState(''),[page,setPage]=useState(1),[status,setStatus]=useState('all'),[revision,setRevision]=useState(0);
+ const [form,setForm]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const result=useIncentiveResource('/admin/roles',{role,q,page,status},revision),data=result.data;
+ const change=(key,value)=>setForm(f=>({...f,[key]:value}));
+ async function save(e){e.preventDefault();if(busy)return;setBusy(true);setError('');try{const staff=['inventory_worker','supervisor'].includes(form.role);await saveRoleAssignment(form.id,{role:form.role,expected_version:form.role_version,reason:form.reason,...(staff?{store_id:Number(form.store_id),approve_staff:form.approve_staff}:{})});setForm(null);setNotice('Role updated. The changed account must sign in again.');setRevision(v=>v+1);}catch(f){setError(f.message);setRevision(v=>v+1);}finally{setBusy(false);}}
+ return <main className="max-w-7xl space-y-5"><h1 className="text-2xl font-bold">Role Management</h1>
+  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{data?.roles.map(r=><button key={r.slug} onClick={()=>{setRole(r.slug);setPage(1);setForm(null);}} className={'rounded-xl border bg-white p-4 text-left '+(role===r.slug?'border-green-700':'border-gray-200')}><span className="block font-semibold">{r.name}</span><span>{r.count} accounts · {r.active_count} active</span></button>)}</div>
+  <p className="text-sm text-gray-600">Four built-in login roles. Cashiers, pickers and packers are separate personnel records.</p>
+  <div className="flex gap-4 text-sm"><Link to="/admin/staff" className="text-green-800 underline">Staff approval and store placement</Link><Link to="/admin/accounts" className="text-green-800 underline">Account activation</Link></div>
+  <div className="flex flex-wrap gap-3"><label className="min-w-56 flex-1 text-sm">Search account<input type="search" maxLength={80} value={q} onChange={e=>{setQ(e.target.value);setPage(1);}} className={field}/></label><label className="text-sm">Status<select value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}} className={field}>{['all','active','inactive'].map(v=><option key={v}>{v}</option>)}</select></label></div>
+  {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}{result.loading&&<p role="status">Loading accounts...</p>}{result.error&&<p role="alert">{result.error} <button onClick={()=>setRevision(v=>v+1)}>Retry</button></p>}
+  {form&&<form onSubmit={save} className="space-y-3 rounded-xl border border-gray-200 bg-white p-4"><h2 className="font-semibold">Assign role: {form.email}</h2><fieldset disabled={busy} className="space-y-3"><label className="block text-sm">Role<select aria-label="Role" value={form.role} onChange={e=>{change('role',e.target.value);change('approve_staff',false);change('store_id','');}} className={field}>{data?.roles.map(r=><option key={r.slug} value={r.slug}>{r.name}</option>)}</select></label>{['inventory_worker','supervisor'].includes(form.role)&&<><ReportStorePicker value={String(form.store_id||'')} onChange={v=>change('store_id',v)}/><label className="flex gap-2 text-sm"><input required type="checkbox" checked={form.approve_staff} onChange={e=>change('approve_staff',e.target.checked)}/>Approve this staff role for the selected active store</label></>}<label className="block text-sm">Reason<input required minLength={3} maxLength={500} value={form.reason} onChange={e=>change('reason',e.target.value)} className={field}/></label><div className="flex gap-3"><button className={button}>Save assignment</button><button type="button" onClick={()=>setForm(null)}>Cancel</button></div></fieldset></form>}
+  {data&&<><div className="overflow-x-auto rounded-xl border border-gray-200 bg-white"><table className="w-full min-w-[650px] text-left text-sm"><thead><tr>{['Account','Role','Status','Staff approval','Store','Action'].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{data.records.data.map(u=><tr key={u.id} className="border-t border-gray-200"><td className="p-3">{u.name}<span className="block">{u.email}</span></td><td className="p-3">{u.role.replaceAll('_',' ')}</td><td className="p-3">{u.status}</td><td className="p-3">{['supervisor','inventory_worker'].includes(u.role)?u.staff_approved?'Approved':'Pending':'—'}</td><td className="p-3">{u.store_name||'—'}</td><td className="p-3"><button disabled={busy||u.id===data.actor_id} onClick={()=>{setError('');setForm({...u,reason:'',approve_staff:false});}} className="text-green-800 underline disabled:opacity-40">Assign role</button></td></tr>)}</tbody></table>{data.records.total===0&&<p className="p-4">No matching accounts.</p>}</div><div className="flex gap-4 text-sm"><button disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</button><span>Page {page} of {data.records.last_page} · {data.records.total} accounts</span><button disabled={page>=data.records.last_page} onClick={()=>setPage(p=>p+1)}>Next</button></div>
+  <section className="rounded-xl border border-gray-200 bg-white p-4"><h2 className="font-semibold">Capabilities (read only)</h2>{data.roles.map(r=><div key={r.slug} className="mt-3"><h3 className="font-semibold">{r.name}</h3><ul className="ml-5 list-disc">{r.capabilities.map(c=><li key={c}>{c}</li>)}</ul></div>)}</section></>}
+ </main>;
 }

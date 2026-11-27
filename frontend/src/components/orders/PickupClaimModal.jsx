@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { claimOrderPickup, confirmOrderCash, getStoreWorkers, lookupOrderReference, resolvePickup } from '../../services/api';
 import { createPickupCamera, isPickupQr } from '../../services/pickup-camera';
+import CashierPicker from '../personnel/CashierPicker';
 
 const input = 'mt-1 w-full rounded-lg border border-gray-300 bg-white p-2 text-sm';
 const button = 'rounded-lg bg-green-700 px-4 py-2 text-sm text-white disabled:opacity-50';
@@ -139,10 +140,10 @@ function PickupClaimDialog({ storeId, orderContext = null, onClose, onClaimed, o
 
   async function cash(event) {
     event.preventDefault();
-    if (busy.current || !preview || !cashCollected) return;
+    if (busy.current || !preview || !cashCollected || !cashier) return;
     busy.current = true; setPending(true); setError('');
     try {
-      const result = await confirmOrderCash(preview.order_id, { cashier_name: cashier.trim(), evidence_reference: evidence.trim(), cash_collected: cashCollected });
+      const result = await confirmOrderCash(preview.order_id, { store_cashier_id: Number(cashier), evidence_reference: evidence.trim(), cash_collected: cashCollected });
       if (alive.current) { setPreview(result.order); setCashier(''); setEvidence(''); setCashCollected(false); setError('Cash payment saved. Confirm the claimant and physical handover to finish.'); }
     } catch (failure) { if (alive.current) { setUncertain(true); secret.current = null; setIdentity(false); setHandedOver(false); setError('Cash confirmation was not confirmed in this browser. Check the saved result before retrying. '+failure.message); } }
     finally { busy.current = false; if (alive.current) setPending(false); }
@@ -185,8 +186,9 @@ function PickupClaimDialog({ storeId, orderContext = null, onClose, onClaimed, o
       </div>}
       {preview && <div className="mt-4 space-y-4 text-sm">
         <div className="rounded-lg bg-green-50 p-3"><p className="font-bold">{preview.order_reference}</p><p>{preview.store_name} · {preview.shopper_name}</p><p>{time.format(new Date(preview.pickup_window_start_at))} to {time.format(new Date(preview.pickup_window_end_at))} (Philippine time)</p><p className="mt-2 font-semibold">{money.format(preview.total_centavos / 100)} · {paid ? 'Payment confirmed' : preview.payment_status}</p><details className="mt-2"><summary className="cursor-pointer">{preview.items.reduce((sum, item) => sum + item.quantity, 0)} items · Show details</summary><ul>{preview.items.map((item, index) => <li key={index}>{item.quantity} × {item.product_name} {item.size}</li>)}</ul></details></div>
-        {preview.payment_method === 'cash_on_pickup' && preview.payment_status === 'unpaid' && <form onSubmit={cash} className="space-y-3 rounded-lg border p-3"><h3 className="font-semibold">Cash collection</h3><fieldset disabled={pending} className="space-y-3"><label className="block">Cashier name<input required maxLength="150" value={cashier} onChange={event => setCashier(event.target.value)} className={input} /></label><label className="block">Receipt / cashier confirmation reference<input required maxLength="250" value={evidence} onChange={event => setEvidence(event.target.value)} className={input} /></label><label className="flex items-start gap-2"><input required type="checkbox" checked={cashCollected} onChange={event => setCashCollected(event.target.checked)} />The cashier collected the full total. I checked the evidence.</label><button className={button}>Save cash payment</button></fieldset></form>}
+        {preview.payment_method === 'cash_on_pickup' && preview.payment_status === 'unpaid' && <form onSubmit={cash} className="space-y-3 rounded-lg border p-3"><h3 className="font-semibold">Cash collection</h3><fieldset disabled={pending} className="space-y-3"><CashierPicker key={storeId+":"+preview.order_id} storeId={storeId} value={cashier} onChange={setCashier} disabled={pending} /><label className="block">Receipt / cashier confirmation reference<input required maxLength="250" value={evidence} onChange={event => setEvidence(event.target.value)} className={input} /></label><label className="flex items-start gap-2"><input required type="checkbox" checked={cashCollected} onChange={event => setCashCollected(event.target.checked)} />The cashier collected the full total. I checked the evidence.</label><button disabled={!cashier || pending} className={button}>Save cash payment</button></fieldset></form>}
         {!paid && preview.payment_method !== 'cash_on_pickup' && <p role="status">Trusted digital payment confirmation is required. Cash cannot override this payment method.</p>}
+        {paid && preview.pickup?.cashier_name && <p className="text-sm">Cashier: {preview.pickup.cashier_name} {preview.pickup.cashier_code ? '· '+preview.pickup.cashier_code : ''}</p>}
         <form onSubmit={claim} className="space-y-3"><fieldset disabled={pending} className="space-y-3">
           {legacy ? <p className="rounded-lg bg-gray-50 p-3">Existing claimant verification: <strong>{preview.pickup.claimant_name}</strong>. The original claimant and audit will be preserved. Recheck this person before handover.</p> : <><label className="block">Claiming as<select className={input} value={claimingAs} onChange={event => { setClaimingAs(event.target.value); setClaimant(''); setIdentity(false); setHandedOver(false); }}><option value="shopper">Shopper — {preview.shopper_name}</option><option value="representative">Authorized representative</option></select></label>{claimingAs === 'representative' && <label className="block">Actual claimant's full name<input required maxLength="150" value={claimant} onChange={event => { setClaimant(event.target.value); setIdentity(false); }} className={input} /></label>}<label className="block">Claimant check note (optional)<input maxLength="250" value={note} onChange={event => setNote(event.target.value)} className={input} /></label></>}
           <label className="flex items-start gap-2"><input required type="checkbox" checked={identity} onChange={event => setIdentity(event.target.checked)} />I checked the actual claimant in person under the store's identity procedure.</label>

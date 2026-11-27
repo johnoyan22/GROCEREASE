@@ -22,6 +22,7 @@ class WorkerIncentiveController extends Controller
 
     private function only(Request $r, array $rules): array
     {
+        if (isset($rules['mode'])) app(\App\Services\AccountingContext::class)->financialRequest($r);
         abort_if(array_diff(array_keys($r->all()), array_keys($rules)), 422, 'Unsupported incentive field. Refresh and submit only the displayed controls.');
         return $r->validate($rules);
     }
@@ -76,6 +77,7 @@ class WorkerIncentiveController extends Controller
                 'workers' => $queries->workers($store->store_id, $f['mode'], $f),
                 'records' => $queries->records($store->store_id, $f['mode'], $f),
             };
+            if (app(\App\Services\AccountingContext::class)->demo()) $result['legacy'] = app(\App\Services\AccountingContext::class)->legacy($store->store_id, (int)($f['page'] ?? 1));
             return $this->json($result + ['store' => $store->only(['store_id', 'store_name', 'status']), 'mode' => $f['mode'], 'today' => now('Asia/Manila')->format('Y-m-d')]);
         }, 3);
     }

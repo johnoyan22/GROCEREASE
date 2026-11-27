@@ -17,12 +17,12 @@ class WorkerIncentiveWorkflowTest extends TransactionTestCase
     private function base(): string { return '/api/admin/worker-incentives/stores/'.$this->store->store_id; }
     private function action(string $action, array $in, string $mode = 'test', ?string $key = null)
     {
-        return $this->postJson($this->base().'/'.$action, $in + ['mode' => $mode, 'reason' => 'Isolated workflow approval', 'idempotency_key' => $key ?? (string) Str::uuid()]);
+        return $this->postJson($this->base().'/'.$action, $in + (config('demo.enabled') ? [] : ['mode' => $mode]) + ['reason' => 'Isolated workflow approval', 'idempotency_key' => $key ?? (string) Str::uuid()]);
     }
     private function fund(string $mode = 'test', string $rate = '10.01', string $allocation = '100.00'): int
     {
         $this->signIn($this->admin); $base = '/api/admin/financial/'.$this->store->store_id.'/';
-        $post = fn ($action, $in) => $this->postJson($base.$action, $in + ['mode' => $mode, 'reason' => 'Isolated verified source', 'idempotency_key' => (string) Str::uuid()])->assertOk()->json('result');
+        $post = fn ($action, $in) => $this->postJson($base.$action, $in + (config('demo.enabled') ? [] : ['mode' => $mode]) + ['reason' => 'Isolated verified source', 'idempotency_key' => (string) Str::uuid()])->assertOk()->json('result');
         $post('agreement', ['amount' => '100.00', 'period' => 'monthly', 'starts_on' => '2026-10-01', 'status' => 'active', 'expected_version' => 0]);
         $bill = $post('bill', ['coverage_from' => '2026-10-01', 'due_on' => '2026-10-18', 'expected_version' => 1]);
         $p = $post('payment', ['id' => $bill['id'], 'amount' => '100.00', 'method' => 'cash', 'paid_on' => '2026-10-18', 'evidence' => 'Source receipt private '.$mode]);
@@ -113,6 +113,19 @@ class WorkerIncentiveWorkflowTest extends TransactionTestCase
         $this->getJson($this->base().'?mode=test&section=workers')->assertOk()->assertJsonPath('summary.unpaid_centavos', 1001)->assertJsonPath('summary.paid_centavos', 0);
         $this->assertDatabaseCount('worker_incentive_payments', 1);
         $this->assertSame(8999, app(WorkerIncentives::class)->capacity($plan));
+    }
+
+    public function test_demo_cop_and_verified_test_digital_share_one_funded_plan_without_mode_payloads(): void
+    {
+        config(['demo.enabled'=>true]);$plan=$this->fund();$id=$this->placeOrder();$this->orderId=$id;
+        $credential=$this->ready();$this->travelTo(Order::findOrFail($id)->pickup_window_start_at->copy()->addMinutes(5));$this->cash();
+        $this->signIn($this->supervisor)->postJson($this->path('pickup-verification'),$this->identity($credential))->assertOk();$this->putJson($this->path('handover'),['physically_handed_over'=>true])->assertOk();
+        $digital=$this->digitalOrder();$worker=$this->personnel();$this->finish($digital,$worker);
+        $this->assertSame(4,DB::table('worker_incentive_earnings')->count());$this->assertSame(2002,(int)DB::table('worker_incentive_earnings')->sum('amount_centavos'));
+        $this->assertSame(2,DB::table('worker_incentive_commitments')->where(['plan_id'=>$plan,'mode'=>'test','status'=>'earned'])->count());
+        $this->assertSame(1,DB::table('order_payments')->where('method','cash_on_pickup')->count());$this->assertSame(1,DB::table('order_payments')->where('provider','xendit_test')->count());
+        config(['demo.enabled'=>false]);app(WorkerIncentives::class)->reconcile();$this->assertSame(4,DB::table('worker_incentive_earnings')->count());
+        $budget=DB::table('incentive_budgets')->where('mode','test')->first();$this->assertSame(10000,(int)$budget->available_centavos+(int)$budget->reserved_centavos+(int)$budget->disbursed_centavos);
     }
 
     public function test_separate_roles_preserve_completed_contributor_during_reassignment_and_split_odd_centavo(): void

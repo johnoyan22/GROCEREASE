@@ -61,4 +61,14 @@ class ReportsController extends Controller
     {
         return response()->json($data, $status)->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache');
     }
+
+    public function csv(Request $request, string $snapshot, ReportAccess $access, ReportSnapshots $snapshots)
+    {
+        abort_if($request->query(),422,'Export uses the saved report only; generate again to change filters.');
+        return DB::transaction(function()use($request,$snapshot,$access,$snapshots){
+            $record=$snapshots->get($snapshot,$access->context($request));
+            $name=$record['type']==='daily_sales'?'sales':$record['type'];
+            return response(app(\App\Services\Reports\ReportCsv::class)->render($record),200,['Content-Type'=>'text/csv; charset=UTF-8','Content-Disposition'=>'attachment; filename="GrocerEase-'.$name.'-'.substr($record['generated_at'],0,10).'.csv"','Cache-Control'=>'no-store, private','Pragma'=>'no-cache','X-Content-Type-Options'=>'nosniff']);
+        },3);
+    }
 }

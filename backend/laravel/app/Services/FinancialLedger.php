@@ -38,6 +38,7 @@ class FinancialLedger
                 return json_decode($previous->result, true, 512, JSON_THROW_ON_ERROR);
             }
             DB::table('financial_operations')->insert(['id' => $key, 'store_id' => $store, 'mode' => $mode, 'kind' => $kind,
+                'accounting_context' => app(AccountingContext::class)->current(),
                 'actor_id' => $actor, 'payload_hash' => $hash, 'created_at' => now()]);
             $result = match ($kind) {
                 'agreement' => $this->agreement($store, $mode, $input),

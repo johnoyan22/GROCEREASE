@@ -28,10 +28,10 @@ test('cash confirmation sends evidence without trusting client totals, paid stat
     if (url.endsWith('/sanctum/csrf-cookie')) return new Response(null, { status: 204 });
     assert.ok(url.endsWith('/supervisor/orders/5/cash-payment')); assert.equal(options.method, 'PUT');
     assert.equal(options.headers['X-XSRF-TOKEN'], 'pickup=token');
-    assert.deepEqual(JSON.parse(options.body), { cashier_name: 'Cashier', evidence_reference: '001', cash_collected: true });
+    assert.deepEqual(JSON.parse(options.body), { store_cashier_id: 17, evidence_reference: '001', cash_collected: true });
     return json({ message: 'Confirmed' });
   });
-  await confirmOrderCash(5, { cashier_name: 'Cashier', evidence_reference: '001', cash_collected: true, payment_status: 'paid', amount_centavos: 1, store_id: 2, confirmed_by_user_id: 999 });
+  await confirmOrderCash(5, { store_cashier_id: 17, evidence_reference: '001', cash_collected: true, payment_status: 'paid', amount_centavos: 1, store_id: 2, confirmed_by_user_id: 999 });
 });
 
 test('claimant verification records the in-person check without advance representative registration or images', async function (t) {

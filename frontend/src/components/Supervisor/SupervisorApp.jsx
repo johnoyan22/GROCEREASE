@@ -44,6 +44,8 @@ export default function SupervisorApp({ basePath = '/supervisor', loginPath = '/
           <Route path="low-stock" element={<AutomaticLowStock supervisor />} />
           <Route path="stock-approvals" element={<SupervisorStockApprovals />} />
           <Route path="orders" element={<SupervisorOrders />} />
+          <Route path="tax" element={<Navigate to={`${basePath}/sales-reports`} replace />} />
+          <Route path="cashiers" element={<Navigate to={`${basePath}/workers?cashiers=1`} replace />} />
           <Route path="workers" element={<SupervisorStoreWorkers />} />
           <Route path="worker-incentives" element={<WorkerIncentiveWorkspace role="supervisor" />} />
           <Route path="digital-payments" element={<SupervisorDigitalPayments />} />

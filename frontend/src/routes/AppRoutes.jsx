@@ -67,6 +67,8 @@ function AppRoutes() {
         <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
         <Route path="/admin/dashboard" element={<AdminLayout><AdminDashboard /></AdminLayout>} />
         <Route path="/admin/accounts" element={<AdminLayout><AccountManagement /></AdminLayout>} />
+        <Route path="/admin/tax" element={<Navigate to="/admin/reports" replace />} />
+        <Route path="/admin/cashiers" element={<Navigate to="/admin/staff?cashiers=1" replace />} />
         <Route path="/admin/staff" element={<AdminLayout><StaffManagement /></AdminLayout>} />
         <Route path="/admin/stores" element={<AdminLayout><StoreManagement /></AdminLayout>} />
         <Route path="/admin/roles" element={<AdminLayout><RoleManagement /></AdminLayout>} />

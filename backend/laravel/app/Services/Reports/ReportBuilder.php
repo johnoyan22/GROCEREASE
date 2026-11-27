@@ -31,6 +31,8 @@ class ReportBuilder
             'payments' => $this->payments(), 'order_operations', 'store_operations' => $this->operations(),
             'cop' => $this->cop(), 'financial' => $this->financial(), 'worker_incentives' => $this->workerIncentives(),
             'daily_sales' => $this->dailySales(),
+            'top_products' => $this->topProducts(),
+            'tax_sales' => $this->taxSales(),
         };
         abort_if(array_sum(array_column($this->sections, 'row_count')) > config('reports.max_report_rows'), 422,
             'This report is too large. Narrow the period, store, search or status filters. No rows were truncated.');
@@ -46,6 +48,18 @@ class ReportBuilder
     {
         $report = app(DailySales::class)->build($this->filters);
         $this->metrics = $report['metrics']; $this->sections = $report['sections']; $this->notes = $report['notes'];
+    }
+
+    private function topProducts(): void
+    {
+        $r=app(TopProducts::class)->build($this->filters);
+        $this->metrics=$r['metrics'];$this->sections=$r['sections'];$this->notes=$r['notes'];
+    }
+
+    private function taxSales(): void
+    {
+        $r=app(TaxSales::class)->build($this->filters);
+        $this->metrics=$r['metrics'];$this->sections=$r['sections'];$this->notes=$r['notes'];
     }
 
     private function scope($query, string $column = 'store_id')

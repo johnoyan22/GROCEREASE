@@ -27,6 +27,7 @@ tr { page-break-inside: avoid; }
 <div class="metadata">
   <div class="brand-name">GrocerEase</div>
   <h1>{{ $report['title'] }}</h1>
+  @if(($report['accounting_context'] ?? null) === 'demo')<p>Demo - simulated data</p>@endif
   <table class="meta"><tbody><tr>
     <td><strong>Store:</strong> {{ $report['store_label'] }}</td>
     <td><strong>{{ isset($report['filters']['from']) ? 'Date range' : 'Current as of' }}:</strong>
@@ -38,7 +39,7 @@ tr { page-break-inside: avoid; }
     <td>@if(isset($report['filters']['from']))<strong>Generated:</strong> {{ \Carbon\CarbonImmutable::parse($report['generated_at'])->setTimezone('Asia/Manila')->format('Y-m-d h:i A') }} (PH)@endif</td>
   </tr></tbody></table>
   @foreach($report['filters'] as $key => $value)
-    @if(in_array($key, ['search', 'status', 'mode']) && !($report['type'] === 'daily_sales' && $key === 'mode') && $value !== '' && $value !== 'all')
+    @if(in_array($key, ['search', 'status', 'mode']) && !($key === 'mode' && (($report['accounting_context'] ?? null) === 'demo' || $report['type'] === 'daily_sales')) && $value !== '' && $value !== 'all')
       <p class="basis"><strong>{{ ucfirst($key) }}:</strong> {{ $key === 'mode' ? (['actual' => $report['type'] === 'daily_sales' ? 'Actual completed sales' : 'Actual collections', 'test' => 'Test / Sandbox', 'legacy' => 'Legacy / unclassified'][$value] ?? $value) : str_replace('_', ' ', $value) }}</p>
     @endif
   @endforeach

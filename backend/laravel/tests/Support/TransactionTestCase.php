@@ -127,8 +127,10 @@ abstract class TransactionTestCase extends TestCase
 
     protected function cash(): void
     {
+        $personId = DB::table('cashier_people')->insertGetId(['code'=>'FIXTURE-CASHIER-'.Str::uuid(),'full_name'=>'Test Cashier','created_at'=>now(),'updated_at'=>now()]);
+        $cashierId = DB::table('store_cashiers')->insertGetId(['person_id'=>$personId,'store_id'=>$this->store->store_id,'status'=>'active','active_person_key'=>$personId,'created_by_user_id'=>$this->admin->id,'updated_by_user_id'=>$this->admin->id,'created_at'=>now(),'updated_at'=>now()]);
         $this->signIn($this->supervisor)->putJson($this->path('cash-payment'), [
-            'cashier_name' => 'Test Cashier', 'evidence_reference' => 'Fixture receipt 001', 'cash_collected' => true,
+            'store_cashier_id' => $cashierId, 'evidence_reference' => 'Fixture receipt 001', 'cash_collected' => true,
         ])->assertOk();
     }
 

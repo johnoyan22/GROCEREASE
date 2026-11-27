@@ -20,7 +20,7 @@ const navItems = [
   { key: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
   { key: 'inventory', label: 'Store Products', icon: ClipboardList },
   { key: 'categories', label: 'Category Management', icon: Tags },
-  { key: 'workers', label: 'Store Workers', hint: 'Inventory, Pickers & Packers', icon: Users },
+  { key: 'workers', label: 'Store Workers', hint: 'Inventory, Pickers, Packers & Cashiers', icon: Users },
   { key: 'worker-incentives', label: 'Worker Tip Incentives', icon: CreditCard },
   { key: 'stock-approvals', label: 'Stock Approvals', icon: ClipboardList },
   { key: 'orders', label: 'Orders', hint: 'Active & History', icon: ShoppingCart },

@@ -9,6 +9,13 @@ function ProtectedRoute({ allowedRoles, requireVerifiedEmail = false }) {
   const [checkVersion, setCheckVersion] = useState(0);
 
   useEffect(() => {
+    const refresh = () => setCheckVersion(v => v+1);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('grocerease-auth-changed', refresh);
+    return () => { window.removeEventListener('focus', refresh); window.removeEventListener('grocerease-auth-changed', refresh); };
+  }, []);
+
+  useEffect(() => {
     let active = true;
 
     getCurrentUser()

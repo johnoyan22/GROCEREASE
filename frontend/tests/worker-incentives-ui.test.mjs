@@ -71,8 +71,8 @@ test('Supervisor sees the two read-only tabs, distinct orders and credits withou
   const cells = [...document.querySelector('tbody tr').children].map(el => el.textContent);
   assert.equal(cells[2], '1'); assert.equal(cells[3], '1');
   await click('Next'); assert.ok(calls.some(c => new URL(c.url, 'http://localhost:5173').searchParams.get('page') === '2'));
-  await fill('Record mode', 'actual');
-  assert.ok(calls.some(c => c.url.includes('mode=actual'))); assert.equal(calls.filter(c => c.options.method === 'POST').length, 0);
+  assert.equal(control('Record mode'), undefined);
+  assert.ok(calls.every(c => !c.url.includes('mode='))); assert.equal(calls.filter(c => c.options.method === 'POST').length, 0);
 });
 
 test('stale worker searches cannot overwrite a newer result and network errors remain retryable', async () => {

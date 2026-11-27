@@ -8,6 +8,15 @@ use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\PaymentCheckoutController;
 use App\Http\Controllers\Api\AdminAccountController;
 
+Route::get('/deployment-context', fn () => response()->json(['demo' => app(\App\Services\AccountingContext::class)->demo()])->header('Cache-Control','no-store'));
+
+
+foreach (['admin','supervisor'] as $cashierRole) Route::prefix($cashierRole.'/cashiers')->middleware(['auth:sanctum','role:'.$cashierRole])->controller(\App\Http\Controllers\Api\CashierController::class)->group(function () {
+    Route::get('', 'index');
+    Route::post('', 'store')->middleware('throttle:30,1,cashier-write:');
+    Route::put('{cashier}', 'update')->whereNumber('cashier')->middleware('throttle:30,1,cashier-write:');
+});
+
 Route::get('/dashboard/summary', [DashboardController::class, 'summary'])
     ->middleware(['auth:sanctum', 'role:shopper,inventory_worker,supervisor,admin']);
 
@@ -96,6 +105,8 @@ Route::put('/admin/password', [ShopperProfileController::class, 'updatePassword'
     ->name('admin.password.update');
 
 Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
+    Route::get('/admin/roles', [\App\Http\Controllers\Api\RoleManagementController::class,'index']);
+    Route::put('/admin/roles/accounts/{user}', [\App\Http\Controllers\Api\RoleManagementController::class,'update'])->whereNumber('user')->middleware('throttle:20,1,role-assignment:');
     Route::prefix('admin/worker-incentives')->controller(\App\Http\Controllers\Api\WorkerIncentiveController::class)->middleware('throttle:90,1,worker-incentive-read:')->group(function () {
         Route::get('options', 'options');
         Route::get('stores/{store}', 'adminWorkspace')->whereNumber('store');
@@ -339,4 +350,5 @@ Route::middleware(['auth:sanctum', 'role:admin,supervisor,inventory_worker'])->p
     Route::post('/', [\App\Http\Controllers\Api\ReportsController::class, 'generate'])->middleware('throttle:5,1,reports-generate:');
     Route::get('/{snapshot}', [\App\Http\Controllers\Api\ReportsController::class, 'show'])->where('snapshot', '[a-f0-9]{64}')->middleware('throttle:60,1,reports-preview:');
     Route::get('/{snapshot}/pdf', [\App\Http\Controllers\Api\ReportsController::class, 'pdf'])->where('snapshot', '[a-f0-9]{64}')->middleware('throttle:10,1,reports-pdf:');
+    Route::get('/{snapshot}/csv', [\App\Http\Controllers\Api\ReportsController::class, 'csv'])->where('snapshot', '[a-f0-9]{64}')->middleware('throttle:10,1,reports-csv:');
 });

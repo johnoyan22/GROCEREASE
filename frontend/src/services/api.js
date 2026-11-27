@@ -1,5 +1,9 @@
 const API_URL = import.meta.env?.VITE_API_URL || 'http://localhost:8000/api';
 const BACKEND_URL = API_URL.replace('/api', '');
+const accountingFields = input => Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'mode'));
+export const getDeploymentContext = () => sendRequest('/deployment-context', { cache: 'no-store' });
+export const saveCashier = (role, id, body) => writeAction('/'+role+'/cashiers'+(id ? '/'+id : ''), id ? 'PUT' : 'POST', body);
+export const saveRoleAssignment = (id, body) => writeAction('/admin/roles/accounts/'+id, 'PUT', body);
 
 export async function getXsrfToken() {
   const response = await fetch(`${BACKEND_URL}/sanctum/csrf-cookie`, {
@@ -35,6 +39,7 @@ async function sendRequest(path, options = {}) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
+    if ([401,403].includes(response.status) && path !== '/user' && typeof window !== 'undefined') window.dispatchEvent(new Event('grocerease-auth-changed'));
     const error = new Error(data.message || 'The request failed.');
     error.status = response.status;
     error.errors = data.errors || {};
@@ -507,7 +512,7 @@ export async function confirmOrderCash(id, details) {
   const xsrfToken = await getXsrfToken();
   return sendRequest(`/supervisor/orders/${encodeURIComponent(id)}/cash-payment`, {
     method: 'PUT', headers: { 'X-XSRF-TOKEN': xsrfToken },
-    body: JSON.stringify({ cashier_name: details.cashier_name, evidence_reference: details.evidence_reference, cash_collected: details.cash_collected }),
+    body: JSON.stringify({ store_cashier_id: details.store_cashier_id, evidence_reference: details.evidence_reference, cash_collected: details.cash_collected }),
   });
 }
 
@@ -534,12 +539,12 @@ async function writeAction(path, method, body) {
 
 export function getFinancialOptions({ signal } = {}) { return sendRequest('/admin/financial/options', { signal, cache: 'no-store' }); }
 export function getFinancialWorkspace(store, filters, { signal } = {}) {
-  return sendRequest(`/admin/financial/${encodeURIComponent(store)}?${new URLSearchParams(filters)}`, { signal, cache: 'no-store' });
+  return sendRequest(`/admin/financial/${encodeURIComponent(store)}?${new URLSearchParams(accountingFields(filters))}`, { signal, cache: 'no-store' });
 }
-export function getFinancialBill(store, bill, mode, page = 1, { signal } = {}) {
-  return sendRequest(`/admin/financial/${encodeURIComponent(store)}/bills/${encodeURIComponent(bill)}?${new URLSearchParams({ mode, page })}`, { signal, cache: 'no-store' });
+export function getFinancialBill(store, bill, _mode, page = 1, { signal } = {}) {
+  return sendRequest(`/admin/financial/${encodeURIComponent(store)}/bills/${encodeURIComponent(bill)}?${new URLSearchParams({ page })}`, { signal, cache: 'no-store' });
 }
-export function postFinancial(store, action, body) { return writeAction(`/admin/financial/${encodeURIComponent(store)}/${encodeURIComponent(action)}`, 'POST', body); }
+export function postFinancial(store, action, body) { return writeAction(`/admin/financial/${encodeURIComponent(store)}/${encodeURIComponent(action)}`, 'POST', accountingFields(body)); }
 
 export function getStorePickupSettings(id, { signal } = {}) {
   return sendRequest(`/admin/stores/${encodeURIComponent(id)}/pickup-settings`, { signal, cache: 'no-store' });
@@ -571,11 +576,11 @@ export function completeOrderPreparation(id, note, role = 'picking', packingConf
 
 export function getIncentiveResource(path, query = {}, { signal } = {}) {
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) if (value !== '' && value !== null && value !== undefined) params.set(key, value);
+  for (const [key, value] of Object.entries(accountingFields(query))) if (value !== '' && value !== null && value !== undefined) params.set(key, value);
   return sendRequest(path + (params.size ? '?'+params : ''), { signal, cache: 'no-store' });
 }
 export function postWorkerIncentive(store, action, payload) {
-  return writeAction(`/admin/worker-incentives/stores/${encodeURIComponent(store)}/${encodeURIComponent(action)}`, 'POST', payload);
+  return writeAction(`/admin/worker-incentives/stores/${encodeURIComponent(store)}/${encodeURIComponent(action)}`, 'POST', accountingFields(payload));
 }
 export function rescheduleOrder(id, selection, reason) {
   return writeAction(`/supervisor/orders/${encodeURIComponent(id)}/pickup-schedule`, 'PUT', { pickup_date: selection.pickup_date, pickup_start: selection.pickup_start, pickup_end: selection.pickup_end, reason });
@@ -634,7 +639,7 @@ export function claimOrderPickup(id, details) {
 
 export function getReportOptions({ signal } = {}) { return sendRequest('/reports/options', { signal, cache: 'no-store' }); }
 export function generateReport(filters, { signal } = {}) {
-  return getXsrfToken().then(token => sendRequest('/reports', { method: 'POST', signal, cache: 'no-store', headers: { 'X-XSRF-TOKEN': token }, body: JSON.stringify(filters) }));
+  return getXsrfToken().then(token => sendRequest('/reports', { method: 'POST', signal, cache: 'no-store', headers: { 'X-XSRF-TOKEN': token }, body: JSON.stringify(accountingFields(filters)) }));
 }
 export function getReportPreview(id, pages = {}, { signal } = {}) {
   const query = new URLSearchParams(); Object.entries(pages).forEach(([section, page]) => query.set(`pages[${section}]`, page));
@@ -650,6 +655,13 @@ export async function downloadReportPdf(id, { signal } = {}) {
   const disposition = response.headers.get('Content-Disposition') || '';
   const filename = disposition.match(/filename="([A-Za-z0-9_.-]+\.pdf)"/)?.[1] || 'GrocerEase-report.pdf';
   return { blob: await response.blob(), filename };
+}
+
+export async function downloadReportCsv(id, { signal } = {}) {
+  const response=await fetch(`${API_URL}/reports/${encodeURIComponent(id)}/csv`,{signal,credentials:'include',cache:'no-store',headers:{Accept:'text/csv'}});
+  if(!response.ok){const data=await response.json().catch(()=>({}));const error=new Error(data.message||'CSV export failed. Regenerate an expired report.');error.status=response.status;throw error;}
+  if(!(response.headers.get('Content-Type')||'').includes('text/csv'))throw new Error('The server did not return a CSV.');
+  return {blob:await response.blob(),filename:(response.headers.get('Content-Disposition')||'').match(/filename="([A-Za-z0-9_.-]+\.csv)"/)?.[1]||'GrocerEase-report.csv'};
 }
 
 export function getCategories({ signal, ...query } = {}) {

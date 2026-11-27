@@ -22,12 +22,13 @@ class Order extends Model
         'financial_policy_snapshot', 'service_fee_centavos', 'total_centavos', 'service_fee_policy', 'currency',
         'idempotency_key', 'request_hash', 'canceled_at', 'completed_at',
         'pickup_window_start_at', 'pickup_window_end_at', 'scheduled_store_closes_at',
-        'cop_policy_version_id', 'cop_policy_snapshot',
+        'cop_policy_version_id', 'cop_policy_snapshot', 'accounting_context', 'tax_snapshot',
     ];
 
     protected function casts(): array
     {
         return [
+            'tax_snapshot' => 'array',
             'financial_policy_snapshot' => 'array', 'subtotal_centavos' => 'integer', 'service_fee_centavos' => 'integer', 'total_centavos' => 'integer',
             'canceled_at' => 'datetime', 'completed_at' => 'datetime',
             'pickup_window_start_at' => 'datetime', 'pickup_window_end_at' => 'datetime', 'scheduled_store_closes_at' => 'datetime',
