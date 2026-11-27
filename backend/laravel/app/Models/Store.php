@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Store extends Model
 {
     public const STATUS_ACTIVE = 'active';
+
     public const STATUS_INACTIVE = 'inactive';
 
     protected $primaryKey = 'store_id';
@@ -17,6 +18,7 @@ class Store extends Model
         'store_name',
         'address',
         'status',
+        'latitude', 'longitude', 'is_demo',
     ];
 
     protected $attributes = [
@@ -25,7 +27,7 @@ class Store extends Model
 
     protected function casts(): array
     {
-        return ['operating_hours' => 'array', 'pickup_service_hours' => 'array', 'paid_order_holding_hours' => 'integer', 'pickup_preparation_minutes' => 'integer', 'pickup_window_minutes' => 'integer'];
+        return ['latitude' => 'decimal:7', 'longitude' => 'decimal:7', 'location_confirmed_at' => 'datetime', 'is_demo' => 'boolean', 'operating_hours' => 'array', 'pickup_service_hours' => 'array', 'paid_order_holding_hours' => 'integer', 'pickup_preparation_minutes' => 'integer', 'pickup_window_minutes' => 'integer'];
     }
 
     public function scopeActive(Builder $query): Builder
@@ -43,7 +45,7 @@ class Store extends Model
         return $this->hasMany(Product::class, 'store_id', 'store_id');
     }
 
-        public function staffStoreAssignments(): HasMany
+    public function staffStoreAssignments(): HasMany
     {
         return $this->hasMany(StaffStoreAssignment::class, 'store_id', 'store_id');
     }

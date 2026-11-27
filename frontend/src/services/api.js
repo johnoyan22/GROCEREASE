@@ -1,7 +1,6 @@
 const API_URL = import.meta.env?.VITE_API_URL || 'http://localhost:8000/api';
 const BACKEND_URL = API_URL.replace('/api', '');
 const accountingFields = input => Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'mode'));
-export const getDeploymentContext = () => sendRequest('/deployment-context', { cache: 'no-store' });
 export const saveCashier = (role, id, body) => writeAction('/'+role+'/cashiers'+(id ? '/'+id : ''), id ? 'PUT' : 'POST', body);
 export const saveRoleAssignment = (id, body) => writeAction('/admin/roles/accounts/'+id, 'PUT', body);
 
@@ -289,12 +288,16 @@ export function getAdminStores({ signal } = {}) {
   return sendRequest('/admin/stores', { signal });
 }
 
+function storeDetails(details) {
+  return { store_name: details.store_name, address: details.address, ...Object.fromEntries(['latitude','longitude','location_confirmed','is_demo'].filter(key => Object.hasOwn(details,key)).map(key => [key,details[key]])) };
+}
+
 export async function createAdminStore(details) {
   const xsrfToken = await getXsrfToken();
   return sendRequest('/admin/stores', {
     method: 'POST',
     headers: { 'X-XSRF-TOKEN': xsrfToken },
-    body: JSON.stringify({ store_name: details.store_name, address: details.address }),
+    body: JSON.stringify(storeDetails(details)),
   });
 }
 
@@ -303,7 +306,7 @@ export async function updateAdminStore(id, details) {
   return sendRequest(`/admin/stores/${encodeURIComponent(id)}`, {
     method: 'PUT',
     headers: { 'X-XSRF-TOKEN': xsrfToken },
-    body: JSON.stringify({ store_name: details.store_name, address: details.address }),
+    body: JSON.stringify(storeDetails(details)),
   });
 }
 
@@ -417,6 +420,21 @@ export async function updateInventoryPolicy(id, details) {
 
 export function getShopperStores({ signal } = {}) {
   return sendRequest('/shopper/stores', { signal });
+}
+
+export function searchPublicStores({ q = '', page = 1, signal } = {}) {
+  return sendRequest('/public/stores?' + new URLSearchParams({ q, page }), { signal, cache: 'no-store' });
+}
+export function getPublicCategories({ signal } = {}) {
+  return sendRequest('/public/categories', { signal, cache: 'no-store' });
+}
+export function getPublicStore(id, { signal } = {}) {
+  return sendRequest('/public/stores/' + encodeURIComponent(id), { signal, cache: 'no-store' });
+}
+export async function findNearbyStores(point, { signal } = {}) {
+  const token = await getXsrfToken();
+  if (signal?.aborted) throw new DOMException('Request cancelled', 'AbortError');
+  return sendRequest('/public/stores/nearby', { method: 'POST', headers: { 'X-XSRF-TOKEN': token }, signal, cache: 'no-store', body: JSON.stringify({ latitude: point.latitude, longitude: point.longitude }) });
 }
 
 export function getShopperProducts(storeId, { signal } = {}) {

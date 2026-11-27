@@ -10,6 +10,15 @@ use App\Http\Controllers\Api\AdminAccountController;
 
 Route::get('/deployment-context', fn () => response()->json(['demo' => app(\App\Services\AccountingContext::class)->demo()])->header('Cache-Control','no-store'));
 
+Route::get('/public/categories', [\App\Http\Controllers\Api\PublicCatalogController::class, 'categories'])->middleware('throttle:60,1,public-catalog:');
+
+Route::prefix('public/stores')->middleware('throttle:60,1,store-discovery:')->controller(\App\Http\Controllers\Api\StoreDiscoveryController::class)->group(function () {
+    Route::get('', 'index');
+    // POST keeps chosen shopper coordinates out of URL/access logs; it never changes store/cart state.
+    Route::post('nearby', 'nearby');
+    Route::get('{store}', 'show')->whereNumber('store');
+});
+
 
 foreach (['admin','supervisor'] as $cashierRole) Route::prefix($cashierRole.'/cashiers')->middleware(['auth:sanctum','role:'.$cashierRole])->controller(\App\Http\Controllers\Api\CashierController::class)->group(function () {
     Route::get('', 'index');

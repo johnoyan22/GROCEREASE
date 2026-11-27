@@ -1,11 +1,13 @@
 // Actual public/auth/Shopper routes. HTTP is mocked; no working accounts or orders are changed.
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 const output=fileURLToPath(new URL('../../tmp/shopper-responsive/',import.meta.url));await mkdir(output,{recursive:true});
 const server=await createServer({logLevel:'error',cacheDir:output+'vite-cache',server:{host:'127.0.0.1',port:0,hmr:false}});await server.listen();const origin=server.resolvedUrls.local[0].replace(/\/$/,'');
+const catalogItems=JSON.parse(await readFile(new URL('../../backend/laravel/database/data/initial-products.json',import.meta.url),'utf8')).items;
+const categories=[...new Map(catalogItems.map(p=>[p.category,{name:p.category,product_name:p.name,image_path:p.image_path}])).values()];
 const day='2032-05-12', now='2032-05-11T01:00:00Z';
 const policy={version:1,enabled:true,maximum_centavos:150000,temporary_threshold:2,temporary_days:30,permanent_threshold:3};
 const baseUser={id:5,email:'shopper.'+'longname'.repeat(8)+'@example.test',email_verified_at:now,role:{slug:'shopper'},profile:{first_name:'Alexandra'+ 'Long'.repeat(8),last_name:'Shopper'+ 'Name'.repeat(8),phone_number:'09123456789',address:'A long address in Cebu City '+ 'Address'.repeat(12)}};
@@ -26,12 +28,15 @@ try {
   let user=structuredClone(baseUser),unverified=false,loginFail=true,empty=false,failCatalog=false;
   const errors=[],writes=[];activeErrors=errors;
   await context.addInitScript(()=>sessionStorage.setItem('grocerease-cart-5',JSON.stringify({store_id:1,items:[]})));
+  await context.route('https://tiles.openfreemap.org/**',route=>route.abort());
   await context.route(/\/(?:api|sanctum)\//,async route=>{
    const req=route.request(),url=new URL(req.url()),path=url.pathname,method=req.method();const respond=(data,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
    if(path==='/sanctum/csrf-cookie')return respond({});
    if(method!=='GET')writes.push({path,body:req.postDataJSON()});
    if(path==='/api/login')return loginFail?respond({message:'Check your email and password.'},422):respond({user});
    if(path==='/api/register')return respond({user:{...user,email:'new@example.test'},verification_email_sent:true});
+   if(path==='/api/public/categories')return respond({categories});
+   if(path==='/api/public/stores')return respond({stores:[store],has_more:false,page:1});
    if(path==='/api/user')return respond({...user,email_verified_at:unverified?null:now});
    if(path==='/api/email/verification-notification')return respond({email_verified:false});
    if(path==='/api/shopper/profile') {user={...user,profile:{...user.profile,...req.postDataJSON()}};return respond({user,message:'Profile saved.'});}
@@ -77,7 +82,7 @@ try {
   empty=false;failCatalog=true;await page.getByRole('button',{name:'Refresh products',exact:true}).click();await page.getByText('Catalog unavailable. Please retry.',{exact:true}).waitFor();await noOverflow(page,'Catalog error');failCatalog=false;await page.getByRole('button',{name:'Refresh products',exact:true}).click();await page.getByRole('button',{name:'Add to cart',exact:true}).first().waitFor();await page.getByRole('button',{name:'Add to cart',exact:true}).first().click();await page.getByRole('button',{name:'Open My Cart, 1 items',exact:true}).waitFor();
   await page.getByRole('button',{name:'Open My Cart, 1 items',exact:true}).click();await page.getByRole('heading',{name:'My Cart',exact:true}).waitFor();await noOverflow(page,'Cart');await screenshot('cart');
   await page.getByRole('button',{name:'Proceed to Checkout',exact:true}).click();await page.getByLabel('Pickup window',{exact:true}).selectOption('10:00/11:00');await page.getByRole('button',{name:'Review current prices and pickup schedule',exact:true}).click();await page.getByRole('button',{name:'Confirm / Place Order',exact:true}).waitFor({state:'visible'});await noOverflow(page,'Checkout');await screenshot('checkout');await page.getByRole('button',{name:'Back to cart',exact:true}).click();
-  await tab('AI Recommendations');await page.getByRole('heading',{name:'AI Recommendations',exact:true}).waitFor();await page.getByRole('button',{name:'Add to Cart',exact:true}).first().waitFor();await noOverflow(page,'AI recommendations');await page.getByRole('textbox',{name:'What are you looking for today?'}).fill('Breakfast under 500');await page.getByRole('button',{name:'Get recommendations',exact:true}).click();await page.getByText('Estimated total:',{exact:false}).waitFor();await noOverflow(page,'AI result');await screenshot('ai-results');await page.getByRole('button',{name:'Upload image',exact:true}).click();await noOverflow(page,'AI upload');
+  await tab('AI Recommendations');await page.getByRole('heading',{name:'AI Recommendations',exact:true}).waitFor();await page.getByRole('button',{name:'Add to Cart',exact:true}).first().waitFor();await noOverflow(page,'AI recommendations');await page.getByRole('textbox',{name:'What are you looking for today?'}).fill('Breakfast under 500');await page.getByRole('button',{name:'Get recommendations',exact:true}).click();await page.getByText('Grocery subtotal:',{exact:false}).waitFor();await noOverflow(page,'AI result');await screenshot('ai-results');await page.getByRole('button',{name:'Upload image',exact:true}).click();await noOverflow(page,'AI upload');
   await tab('My Orders');await page.getByRole('button',{name:'Show QR / pickup PIN',exact:true}).waitFor();await noOverflow(page,'Orders');await page.getByRole('button',{name:'Show QR / pickup PIN',exact:true}).click();await page.getByText('12345678',{exact:true}).waitFor();await noOverflow(page,'Pickup QR');await screenshot('orders');await page.getByRole('button',{name:'View / Print Order Summary',exact:true}).click();await page.getByRole('heading',{name:'GrocerEase Order Summary'}).waitFor();await noOverflow(page,'Order summary');await screenshot('order-summary');await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
   for(const [name,heading] of [['Pick up Information','Pickup Information'],['History','Order History'],['Payment Methods','Payment Methods'],['Notifications','Notifications']]) {await tab(name);await page.getByRole('heading',{name:heading,exact:true}).waitFor();await noOverflow(page,name);}
   await page.getByRole('button',{name:'Open your profile',exact:true}).click();await page.getByRole('heading',{name:'My Profile',exact:true}).waitFor();await noOverflow(page,'Profile');await page.getByRole('button',{name:'Edit Profile',exact:true}).click();await noOverflow(page,'Profile edit');await screenshot('profile');await page.getByRole('button',{name:'Cancel',exact:true}).click();

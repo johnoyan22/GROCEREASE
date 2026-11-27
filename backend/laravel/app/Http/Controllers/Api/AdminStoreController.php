@@ -4,10 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Store;
+use App\Services\LowStockMonitor;
+use App\Services\StoreCoordinates;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class AdminStoreController extends Controller
 {
@@ -24,11 +27,12 @@ class AdminStoreController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate($this->detailRules());
-        $store = Store::create([
+        $store = new Store([
             'store_name' => $validated['store_name'],
             'address' => $validated['address'],
             'status' => Store::STATUS_ACTIVE,
         ]);
+        $store->forceFill($this->locationChanges($validated))->save();
 
         return response()->json([
             'message' => 'Store created. It is available for staff assignment.',
@@ -44,6 +48,7 @@ class AdminStoreController extends Controller
         $store = $this->saveChanges($store, [
             'store_name' => $validated['store_name'],
             'address' => $validated['address'],
+            ...$this->locationChanges($validated),
         ]);
 
         return response()->json([
@@ -61,6 +66,7 @@ class AdminStoreController extends Controller
             ])],
             'store_name' => ['prohibited'],
             'address' => ['prohibited'],
+            'latitude' => ['prohibited'], 'longitude' => ['prohibited'], 'location_confirmed' => ['prohibited'], 'is_demo' => ['prohibited'],
         ]);
         $store = $this->saveChanges($store, ['status' => $validated['status']]);
 
@@ -79,6 +85,9 @@ class AdminStoreController extends Controller
             'store_name' => ['required', 'string', 'max:100'],
             'address' => ['required', 'string', 'max:255'],
             'status' => ['prohibited'],
+            ...StoreCoordinates::rules(),
+            'location_confirmed' => ['required_with:latitude,longitude', 'boolean'],
+            'is_demo' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -88,6 +97,7 @@ class AdminStoreController extends Controller
             'id', 'store_id', 'owner_id', 'user_id', 'role', 'role_id',
             'assigned_by_user_id', 'assigned_staff_count', 'staff_ids',
             'created_at', 'updated_at',
+            'location_confirmed_at',
         ], ['prohibited']);
     }
 
@@ -96,11 +106,13 @@ class AdminStoreController extends Controller
         return DB::transaction(function () use ($store, $changes) {
             // Inventory writes and staff placements lock this same store row.
             $current = Store::query()->lockForUpdate()->findOrFail($store->store_id);
-            $current->fill($changes);
+            $current->forceFill($changes);
 
             if ($current->isDirty()) {
                 $current->save();
-                if (array_key_exists('status', $changes)) app(\App\Services\LowStockMonitor::class)->evaluateStore($current, 'store_status');
+                if (array_key_exists('status', $changes)) {
+                    app(LowStockMonitor::class)->evaluateStore($current, 'store_status');
+                }
             }
 
             return $current->loadCount(['staffStoreAssignments as assigned_staff_count']);
@@ -114,9 +126,32 @@ class AdminStoreController extends Controller
             'store_name' => $store->store_name,
             'address' => $store->address,
             'status' => $store->status,
+            'latitude' => $store->latitude, 'longitude' => $store->longitude, 'is_demo' => $store->is_demo ?? true,
+            'location_ready' => $store->location_confirmed_at !== null && StoreCoordinates::valid($store->latitude, $store->longitude),
             'assigned_staff_count' => (int) $store->assigned_staff_count,
             'created_at' => $store->created_at?->toIso8601String(),
             'updated_at' => $store->updated_at?->toIso8601String(),
         ];
+    }
+
+    private function locationChanges(array $input): array
+    {
+        $changes = [];
+        if (array_key_exists('latitude', $input) || array_key_exists('longitude', $input)) {
+            if (! array_key_exists('latitude', $input) || ! array_key_exists('longitude', $input)) {
+                throw ValidationException::withMessages(['latitude' => 'Supply both latitude and longitude, or clear both.', 'longitude' => 'Supply both latitude and longitude, or clear both.']);
+            }
+            $lat = $input['latitude'] ?? null;
+            $lng = $input['longitude'] ?? null;
+            if ($lat !== null && $lng !== null && ! ($input['location_confirmed'] ?? false)) {
+                throw ValidationException::withMessages(['location_confirmed' => 'Confirm the store location before saving coordinates.']);
+            }
+            $changes = ['latitude' => $lat, 'longitude' => $lng, 'location_confirmed_at' => $lat !== null && $lng !== null ? now() : null];
+        }
+        if (array_key_exists('is_demo', $input)) {
+            $changes['is_demo'] = $input['is_demo'];
+        }
+
+        return $changes;
     }
 }

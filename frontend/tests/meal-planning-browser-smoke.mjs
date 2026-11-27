@@ -85,7 +85,9 @@ try {
     await page.getByRole('button', { name: 'Add to Cart', exact: true }).nth(1).click();
     await page.getByText('This recommendation changed. Refresh and review.', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('grocerease-cart-5')).items.length), 2);
+    const contextCleared = page.waitForResponse(response => response.url().endsWith('/context') && response.request().method() === 'DELETE');
     await page.getByRole('button', { name: 'Start new request', exact: true }).click();
+    await contextCleared;
     await page.getByText(/For 5 people, I suggest tuna/).waitFor({ state: 'detached' });
     assert.ok(writes.some(w => w.path.endsWith('/context') && w.method === 'DELETE'));
     await query.fill('Pantry only');

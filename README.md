@@ -1,5 +1,115 @@
 # GrocerEase
 
+## Nearby store discovery (capstone prototype)
+
+The landing page displays its map immediately. **Use my location**, or tap the map
+and confirm **Use this location**, to find a clear nearest store for the initial
+choice after sign-in. Device location is requested only after the button is pressed.
+The signed-in Shopper dashboard keeps **Choose location / Change store**, including
+store-name search for stores without map coordinates. A chosen discovery point is
+not proof of physical presence. Checkout still checks pickup hours, availability
+and prices; location is not a shopping geofence.
+
+Landing category cards use actual photos from active registered stores' catalogs,
+with short descriptions. The read-only `/api/public/categories` response includes
+only category names and representative product display fields (up to 24 categories).
+
+Apply the additive location migration from `backend/laravel`:
+
+```powershell
+php artisan migrate --path=database/migrations/2026_11_27_000001_add_store_locations.php
+```
+
+In **Admin → Store Management → Edit details**, enter both coordinates or choose
+a map pin, confirm the location, and save. Zero coordinates are valid. Leaving
+both blank preserves manual selection but excludes the store from nearby results.
+Existing stores are preserved without invented coordinates. The demonstration
+flag defaults to true for this capstone; demo registrations do not imply retailer
+endorsement. An Admin can change that flag when registering an actual participant.
+
+Backend setting in `backend/laravel/.env`:
+
+```dotenv
+GROCEREASE_NEARBY_RADIUS_METERS=100
+```
+
+Only `50` and `100` are supported; invalid settings disable discovery rather than
+widening the radius. Run `php artisan config:clear` after changing a cached setting.
+Distances are Haversine straight-line estimates using a 6,371,008.8 m Earth radius.
+Boundary comparisons allow one micrometre of floating-point tolerance. Equal
+distances at that precision sort by store ID. Responses contain at most 20 stores.
+Chosen shopper coordinates are sent in an uncached POST body, not in URLs, and are
+not persisted by this feature or passed to the AI. Only a guest's store ID is kept
+in session storage, then revalidated after login. Existing account carts take
+priority. Changing stores with a cart requires explicit confirmation.
+
+Automatic selection runs only for a first choice without a cart or stored store
+preference. GPS accuracy must be finite, nonnegative, and no worse than the smaller
+of 30 m or one-third of the configured radius. The nearest distance plus twice the
+accuracy must fit inside the radius, and its gap to the next candidate must exceed
+twice the accuracy (and 1 m). This conservative heuristic accounts for candidates
+just outside the search radius; it is not a GPS guarantee. A manually confirmed
+point can choose a unique nearest store, with ties within 1 m left for the shopper.
+In the signed-in workspace, movement, refresh and repeated lookups do not replace
+an existing choice. Updating or clearing the landing location replaces or clears
+its pending preference; it never overwrites an account's saved store or cart.
+
+### OpenFreeMap rendering without billing setup
+
+The landing map loads immediately; staff and signed-in selection maps load when
+**Choose on map** is opened. MapLibre GL JS renders the map
+using [OpenFreeMap's public style](https://openfreemap.org/quick_start/), with custom
+registered-store markers and a draggable location pin. No API key, Google Cloud
+project, credit card or billing setup is needed. OpenFreeMap uses OpenStreetMap
+data and currently offers its public instance without registration or request
+limits; see its [official service information](https://openfreemap.org/).
+
+Install frontend dependencies with `npm install`, then run Vite as usual. The
+default style works without adding anything to `frontend/.env`. An optional
+override supports another compatible style or self-hosted map data:
+
+```dotenv
+VITE_MAP_STYLE_URL=https://tiles.openfreemap.org/styles/liberty
+```
+
+Restart Vite after changing this optional setting. The old Google Maps key and
+map-ID variables are no longer used. Keep the map's OpenFreeMap/OpenMapTiles/
+OpenStreetMap attribution visible. Map rendering requires internet access and
+WebGL; coordinate entry and registered-store search remain usable when either is
+unavailable. GrocerEase performs its own nearby-store lookup; no external place
+search or geocoding service is called.
+
+The **100 m** default is intentionally kept for the defense demo, with **50 m**
+available as a configuration option. These are close-range demonstration settings,
+not a universal recommendation for a real grocery service. A larger discovery
+radius could be considered later; manual store selection is available regardless.
+
+### Optional local defense fixtures and checklist
+
+```powershell
+# Local/testing environments only; intentionally creates clearly named DEMO stores.
+php artisan db:seed --class=NearbyStoreDemoSeeder
+```
+
+The fixture point is **10.3157000, 123.8854000**. It has stores approximately 30 m,
+32 m, 80 m and 120 m north. At 100 m the first three appear; at 50 m only the first
+two appear. The close pair demonstrates why uncertain GPS does not auto-select.
+Fixtures contain no inventory, staff appointments or payment configuration.
+
+1. Confirm an existing store's real coordinates as Admin; leave another unlocated.
+2. On the landing page, confirm a map point or use device location over HTTPS
+   (localhost is also a secure development context). Check the nearby-store result.
+3. Sign in as Shopper and verify that a clear nearest active store is selected.
+   Repeat with an existing cart and with a deactivated preferred store.
+4. Add an item, try another store, cancel the confirmation, then explicitly confirm
+   a switch. Check the cart and AI context reset only after the confirmed switch.
+5. Test denied/timed-out GPS, no registered store within the radius, failed map
+   loading, map click/drag, zero coordinates and mobile keyboard access.
+
+Automated tests use controlled GPS and map-style fixtures. They do not establish
+that a physical device's GPS has been tested. Live public-map checks, when run,
+are reported separately from fixture checks.
+
 GrocerEase is a capstone project with:
 
 - a React 19 frontend built with Vite and Tailwind CSS;
@@ -28,7 +138,7 @@ Install the following before setting up the project:
 - PHP 8.2 or newer in the Laravel 12 supported range
 - Composer
 - MySQL (XAMPP's MySQL is supported)
-- Node.js and npm
+- Node.js 22.12 or newer (Node.js 24 LTS recommended) and npm
 
 Verify that the command-line tools are available:
 

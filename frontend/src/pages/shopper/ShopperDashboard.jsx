@@ -4,6 +4,7 @@ import { getCurrentUser } from '../../services/api';
 import useShopperCart from '../../hooks/useShopperCart';
 import useDashboardSummary from '../../hooks/useDashboardSummary';
 import StoreSwitchConfirmation from '../../components/Shoppers/StoreSwitchConfirmation';
+import StoreLocationPicker from '../../components/location/StoreLocationPicker';
 import ShopperMyCart from '../../components/Shoppers/ShopperMyCart';
 import ShopperSidebar from '../../components/Shoppers/ShopperSidebar';
 import ShopperHeader from '../../components/Shoppers/ShopperHeader';
@@ -84,8 +85,10 @@ function ShopperWorkspace({ user, setUser }) {
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const shopping = useShopperCart(user.id);
   const summary = useDashboardSummary('shopper', activeTab);
+  const selectedStore = shopping.catalog.store ?? shopping.stores.find(store => store.store_id === shopping.storeId) ?? (shopping.storeId ? { store_id: shopping.storeId, store_name: 'Store #' + shopping.storeId + ' (availability unconfirmed)' } : null);
   useEffect(() => { document.scrollingElement?.scrollTo?.({ top: 0, left: 0, behavior: 'auto' }); }, [activeTab]);
-  function requestAiStore(id){if(shopping.locked||!Number.isSafeInteger(id)||id===shopping.storeId)return;if(shopping.cart.items.length){setPendingAiStore(id);return;}shopping.switchStore(id);setActiveTab('Browse');}
+  useEffect(() => { if (pendingAiStore) document.getElementById('store-switch-prompt')?.scrollIntoView?.({ block: 'start' }); }, [pendingAiStore]);
+  function requestAiStore(id, automatic = false){const current=shopping.getCurrentCart();if(shopping.locked||!Number.isSafeInteger(id)||id===current.store_id)return false;if(automatic&&(current.store_id||current.items.length))return false;if(current.items.length){setPendingAiStore(id);return false;}shopping.switchStore(id);setActiveTab('Browse');return true;}
   function confirmAiStore(){if(shopping.locked)return;shopping.switchStore(pendingAiStore);setPendingAiStore(null);setActiveTab('Browse');}
   function searchProducts(value) { setSearch(value); setActiveTab('Browse'); }
   function navigateTab(tab) { setActiveTab(tab); setMenuOpen(false); }
@@ -96,7 +99,8 @@ function ShopperWorkspace({ user, setUser }) {
     <div className="flex min-w-0 flex-1 flex-col">
       <ShopperHeader user={user} quantity={shopping.quantity} unreadCount={summary.data?.unread_notifications} onCart={() => navigateTab('Cart')} onNotifications={() => navigateTab('Notifications')} onProfile={() => navigateTab('Profile')} onSearch={searchProducts} onMenu={() => setMenuOpen(true)} menuOpen={menuOpen} />
       <div id="shopper-content" tabIndex="-1" className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 outline-none">
-        {pendingAiStore && <StoreSwitchConfirmation onConfirm={confirmAiStore} onCancel={()=>setPendingAiStore(null)} />}
+        {pendingAiStore && <div id="store-switch-prompt" className="mx-4 sm:mx-6"><StoreSwitchConfirmation onConfirm={confirmAiStore} onCancel={()=>setPendingAiStore(null)} /></div>}
+        <div className="mx-4 mt-4 sm:mx-6">{shopping.storeNotice && <p role="status" className="mb-3 text-sm text-amber-900">{shopping.storeNotice}</p>}{shopping.storeId && shopping.catalog.error && <p role="alert" className="mb-3 text-sm text-red-700">Selected store availability could not be confirmed: {shopping.catalog.error}. Refresh products or choose another store. Your cart is kept.</p>}<StoreLocationPicker selectedStore={selectedStore} disabled={shopping.locked} canAutoSelect={!shopping.storeId && shopping.cart.items.length === 0 && !shopping.hadStorePreference && shopping.preferenceReady !== false} onSelect={(store, options) => requestAiStore(store.store_id, options?.automatic)} /></div>
         {activeTab === 'Dashboard' && <ShopperMainContent setActiveTab={setActiveTab} shopping={shopping} summary={summary} />}
         {activeTab === 'Browse' && <ShopperBrowseProducts shopping={shopping} search={search} setSearch={setSearch} onViewCart={() => setActiveTab('Cart')} />}
         {activeTab === 'Cart' && <ShopperMyCart shopping={shopping} userId={user.id} onContinue={() => setActiveTab('Browse')} />}

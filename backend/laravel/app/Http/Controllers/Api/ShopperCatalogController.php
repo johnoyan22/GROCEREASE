@@ -13,7 +13,7 @@ class ShopperCatalogController extends Controller
     {
         return response()->json([
             'stores' => Store::active()->orderBy('store_name')->orderBy('store_id')
-                ->get(['store_id', 'store_name', 'address']),
+                ->get(['store_id', 'store_name', 'address', 'is_demo']),
         ]);
     }
 
@@ -36,6 +36,7 @@ class ShopperCatalogController extends Controller
                 'barcode' => $item->product->barcode,
                 'category' => $item->product->category,
                 'size' => $item->product->size,
+                'size_amount' => $item->product->size_amount, 'size_unit' => $item->product->size_unit, 'stock_version' => $item->stock_version,
                 'selling_unit' => $item->product->selling_unit,
                 'image_path' => $item->product->image_path,
                 'selling_price' => $item->selling_price,
@@ -44,8 +45,9 @@ class ShopperCatalogController extends Controller
                 'is_low_stock' => $item->isLowStock(),
             ];
         }
+
         return response()->json([
-            'store' => $selectedStore->only(['store_id', 'store_name', 'address']),
+            'store' => $selectedStore->only(['store_id', 'store_name', 'address', 'is_demo']),
             'products' => $products,
         ]);
     }

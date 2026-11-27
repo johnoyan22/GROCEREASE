@@ -11,6 +11,11 @@ export default function ShopperBrowseProducts({ shopping, search, setSearch, onV
   const [category, setCategory] = useState('');
   const [sort, setSort] = useState('name');
   const [pendingStoreId, setPendingStoreId] = useState(null);
+  const [storeSearch, setStoreSearch] = useState('');
+  const matchingStores = stores.filter(store => (store.store_name + ' ' + store.address).toLowerCase().includes(storeSearch.trim().toLowerCase()));
+  const visibleStores = matchingStores.slice(0, 20);
+  const selectedStore = stores.find(store => store.store_id === storeId);
+  if (selectedStore && !visibleStores.some(store => store.store_id === storeId)) visibleStores.unshift(selectedStore);
   const categories = [...new Set(catalog.products.map(function (item) { return item.category; }))].sort();
   const products = catalog.products.filter(function (item) {
     return [item.product_name, item.category, item.sku, item.barcode, item.size].join(' ').toLowerCase().includes(search.toLowerCase())
@@ -41,7 +46,9 @@ export default function ShopperBrowseProducts({ shopping, search, setSearch, onV
         <div><h1 className="text-2xl font-bold">Browse Store Products</h1><p className="mt-1 text-sm text-gray-600">Choose one store for your cart. Items are reserved only when an order is successfully placed.</p></div>
         <button type="button" onClick={refresh} className="rounded-lg border border-green-700 bg-white px-4 py-2 text-sm text-green-800">Refresh products</button>
       </div>
-      <label className="block text-sm font-semibold">Shop at<select value={storeId ?? ''} onChange={selectStore} disabled={storesLoading || locked} className="mt-2 w-full rounded-lg border border-gray-300 bg-white p-3"><option value="">Choose an active store</option>{stores.map(function (store) { return <option key={store.store_id} value={store.store_id}>{store.store_name} - {store.address}</option>; })}</select></label>
+      <label className="mb-3 block text-sm font-semibold">Find a supermarket<input type="search" value={storeSearch} onChange={e => setStoreSearch(e.target.value)} placeholder="Store name or address" className="mt-2 w-full rounded-lg border border-gray-300 bg-white p-3 text-base" /></label>
+      <label className="block text-sm font-semibold">Shop at<select aria-label="Shop at" value={storeId ?? ''} onChange={selectStore} disabled={storesLoading || locked} className="mt-2 w-full rounded-lg border border-gray-300 bg-white p-3"><option value="">Choose an active store</option>{visibleStores.map(function (store) { return <option key={store.store_id} value={store.store_id}>{store.store_name} - {store.address}</option>; })}</select></label>
+      {matchingStores.length > 20 && <p className="mt-2 text-xs text-gray-600">Showing up to 20 matches plus your selected store. Refine the search to find another supermarket.</p>}
       {storesLoading && <p role="status" className="mt-3 text-sm">Loading stores...</p>}
       {storesError && <p role="alert" className="mt-3 text-sm text-red-700">{storesError}</p>}
       {!storesLoading && !storesError && stores.length === 0 && <p className="mt-3 text-sm">No active stores are available.</p>}

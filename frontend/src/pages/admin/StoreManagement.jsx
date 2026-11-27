@@ -66,7 +66,7 @@ export default function StoreManagement() {
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((store) => <tr key={store.store_id}>
                   <td className="py-4 pr-4"><p className="max-w-64 break-words font-semibold">{store.store_name}</p><p className="mt-1 text-xs text-slate-400">Store #{store.store_id}</p></td>
-                  <td className="max-w-72 break-words py-4 pr-4 text-slate-600">{store.address}</td>
+                  <td className="max-w-72 break-words py-4 pr-4 text-slate-600">{store.address}<p className="mt-1 text-xs">{store.location_ready ? 'Map location confirmed' : 'Location needed for nearby discovery'}{store.is_demo ? ' · Demo store' : ''}</p></td>
                   <td className="py-4 pr-4"><span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${store.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{store.status === 'active' ? 'Active' : 'Inactive'}</span></td>
                   <td className="py-4 pr-4 text-slate-600">{store.assigned_staff_count}</td>
                   <td className="py-4"><button type="button" onClick={function () { setPickupStore(store); }} className="rounded-lg border border-green-700 px-3 py-2 text-xs text-green-800">View pickup settings</button></td>

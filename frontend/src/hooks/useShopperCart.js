@@ -3,6 +3,7 @@ import { findCheckoutAttempt, getShopperProducts, getShopperStores } from '../se
 import { cartFingerprint, cartSummary, changeCartQuantity, readSavedCart } from '../services/cart';
 import { clearCheckoutAttempt, readCheckoutAttempt } from '../services/checkout';
 import { checkAiCartItem, selectShopperStore } from '../services/habelApi';
+import { PREFERRED_STORE_KEY, readPreferredStore } from '../services/storeLocation';
 
 // Mounted once inside the account-keyed Shopper workspace. Every cart surface uses this instance.
 export default function useShopperCart(userId) {
@@ -18,6 +19,10 @@ export default function useShopperCart(userId) {
   const [version, setVersion] = useState(0);
   const [recovery, setRecovery] = useState({ loading: true, error: '' });
   const [message, setMessage] = useState('');
+  const [storeNotice, setStoreNotice] = useState('');
+  const [preferenceReady, setPreferenceReady] = useState(() => readPreferredStore(sessionStorage) === null);
+  const [hadStorePreference] = useState(() => readPreferredStore(sessionStorage) !== null);
+  const preferenceHandled = useRef(false);
   const storeId = cart.store_id;
 
   const orderPlaced = useCallback(function (order, key, submittedCart) {
@@ -70,6 +75,24 @@ export default function useShopperCart(userId) {
     return () => { active = false; controller.abort(); };
   }, [version]);
 
+  useEffect(() => {
+    if (preferenceHandled.current || recovery.loading || recovery.error || storesLoading || storesError) return;
+    preferenceHandled.current = true;
+    const preferred = readPreferredStore(sessionStorage);
+    try { sessionStorage.removeItem(PREFERRED_STORE_KEY); } catch { /* No authorization is derived from browser storage. */ }
+    if (latestCart.current.store_id && preferred && latestCart.current.store_id !== preferred) {
+      setStoreNotice('Your account’s saved store choice and cart were kept. Use Change store to choose another supermarket.');
+    } else if (!latestCart.current.store_id && preferred) {
+      if (stores.some(store => store.store_id === preferred)) {
+        // This ID is only a preference. The existing selected-store API revalidates it before catalog/cart access.
+        latestCart.current = { store_id: preferred, items: [] };
+        setCart(latestCart.current);
+        setCatalog({ store: null, products: [], loading: true, error: '' });
+      } else setStoreNotice('Your previously selected store is unavailable. Choose another registered supermarket.');
+    }
+    setPreferenceReady(true);
+  }, [stores, storesLoading, storesError, recovery.loading, recovery.error]);
+
   useEffect(function () {
     if (!storeId) return;
     const controller = new AbortController();
@@ -98,12 +121,14 @@ export default function useShopperCart(userId) {
   }, [storeId]);
 
   const locked = recovery.loading || Boolean(recovery.error);
+  const getCurrentCart = useCallback(() => latestCart.current, []);
   function switchStore(nextId) {
     if (locked) return;
     latestCart.current = { store_id: nextId, items: [] };
     setCart(latestCart.current);
     setCatalog({ store: null, products: [], loading: true, error: '' });
     setMessage('');
+    setStoreNotice('');
   }
   function changeQuantity(product, quantity) {
     if (locked || catalog.loading || catalog.error) return;
@@ -145,5 +170,5 @@ export default function useShopperCart(userId) {
   const quantity = cart.items.reduce((total, item) => total + item.quantity, 0);
   const pricesAvailable = !catalog.loading && !catalog.error && summary.rows.every(row => row.product && !row.priceError);
   return { cart, storeId, stores, storesError, storesLoading, catalog, summary, quantity, pricesAvailable,
-    message, recovery, locked, refresh, switchStore, changeQuantity, removeItem, orderPlaced, addRecommendation };
+    message, storeNotice, preferenceReady, hadStorePreference, recovery, locked, refresh, getCurrentCart, switchStore, changeQuantity, removeItem, orderPlaced, addRecommendation };
 }

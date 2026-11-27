@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { X } from 'lucide-react';
+import LocationFields from '../location/LocationFields';
 
 export default function StoreActionDialog({ action, onClose, onSave }) {
   const dialogRef = useRef(null);
@@ -9,7 +10,7 @@ export default function StoreActionDialog({ action, onClose, onSave }) {
   const store = action.store;
   const changingStatus = action.mode === 'status';
   const deactivating = changingStatus && store.status === 'active';
-  const [form, setForm] = useState({ store_name: store?.store_name ?? '', address: store?.address ?? '' });
+  const [form, setForm] = useState({ store_name: store?.store_name ?? '', address: store?.address ?? '', latitude: store?.latitude ?? '', longitude: store?.longitude ?? '', location_confirmed: store?.location_ready === true, is_demo: store?.is_demo ?? true });
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState('');
   const [errors, setErrors] = useState({});
@@ -32,7 +33,7 @@ export default function StoreActionDialog({ action, onClose, onSave }) {
     try {
       await onSave(changingStatus
         ? { status: deactivating ? 'inactive' : 'active' }
-        : { store_name: form.store_name.trim(), address: form.address.trim() });
+        : { store_name: form.store_name.trim(), address: form.address.trim(), latitude: form.latitude === '' ? null : form.latitude, longitude: form.longitude === '' ? null : form.longitude, location_confirmed: form.location_confirmed, is_demo: form.is_demo });
     } catch (error) {
       setErrorStatus(error.status);
       setErrors(error.errors || {});
@@ -84,7 +85,13 @@ export default function StoreActionDialog({ action, onClose, onSave }) {
             <textarea name="address" required maxLength={255} rows={3} value={form.address} onChange={(event) => setForm((current) => ({ ...current, address: event.target.value }))} disabled={saving} aria-invalid={Boolean(errors.address)} aria-describedby={errors.address ? `${id}-address-error` : undefined} className={inputClass} />
             {errors.address && <span id={`${id}-address-error`} className="mt-1 block text-xs text-red-700">{errors.address[0]}</span>}
           </label>
-          <p className="text-xs text-slate-500">{action.mode === 'create' ? 'New stores start Active and become available in Staff Management assignment choices.' : 'These changes update the store name and address. Use the separate status action to deactivate or reactivate the store.'}</p>
+          <section aria-label="Store map location" className="space-y-3 rounded-lg border border-slate-200 p-3"><h3 className="font-semibold">Store location</h3><p className="text-xs text-slate-500">Confirm a pin or enter coordinates for nearby discovery. Leave both empty if the location is not yet known.</p>
+            <LocationFields value={{ latitude: form.latitude, longitude: form.longitude }} disabled={saving} onChange={point => setForm(current => ({ ...current, ...point, location_confirmed: false }))} />
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={saving} checked={form.location_confirmed} onChange={e => setForm(current => ({ ...current, location_confirmed: e.target.checked }))} />I confirm this store location</label>
+            {['latitude','longitude','location_confirmed'].map(key => errors[key] && <p key={key} className="text-xs text-red-700">{errors[key][0]}</p>)}
+          </section>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={saving} checked={form.is_demo} onChange={e => setForm(current => ({ ...current, is_demo: e.target.checked }))} />Demonstration store</label>
+          <p className="text-xs text-slate-500">Unlocated stores remain available for manual selection. Nearby discovery includes only confirmed store locations.</p>
         </>}
         <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
           <button type="button" onClick={onClose} disabled={saving} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm disabled:opacity-50">Cancel</button>

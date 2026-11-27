@@ -228,6 +228,28 @@ test('AI requires a selected supermarket and opens the existing store selector',
   assert.ok(text().includes('Browse Store Products'));
 });
 
+test('a guest store preference is revalidated through the server and restored only to an empty account workspace', async () => {
+  sessionStorage.setItem('grocerease-preferred-store',JSON.stringify({store_id:2,latitude:10,longitude:123}));
+  await mount(); await settle();
+  assert.equal(JSON.parse(sessionStorage.getItem('grocerease-cart-5')).store_id,2);
+  assert.ok(calls.some(call=>call.url.endsWith('/shopper/selected-store')&&JSON.parse(call.options.body).store_id===2));
+  assert.equal(sessionStorage.getItem('grocerease-preferred-store'),null);
+});
+
+test('a guest preference cannot replace an existing account cart or restore an inactive store', async () => {
+  sessionStorage.setItem('grocerease-cart-5',JSON.stringify({store_id:1,items:[{store_inventory_id:7,quantity:2}]}));
+  sessionStorage.setItem('grocerease-preferred-store',JSON.stringify({store_id:2}));
+  await mount();
+  assert.deepEqual(JSON.parse(sessionStorage.getItem('grocerease-cart-5')),{store_id:1,items:[{store_inventory_id:7,quantity:2}]});
+  assert.ok(text().includes('Your account’s saved store choice and cart were kept.'));
+  await act(async()=>root.unmount());root=null;sessionStorage.clear();
+  sessionStorage.setItem('grocerease-preferred-store',JSON.stringify({store_id:999}));
+  await mount();
+  assert.ok(text().includes('Your previously selected store is unavailable.'));
+  assert.equal(JSON.parse(sessionStorage.getItem('grocerease-cart-5')).store_id,null);
+  assert.equal(calls.some(call=>call.url.endsWith('/shopper/selected-store')&&JSON.parse(call.options.body).store_id===999),false);
+});
+
 test('AI Add to Cart updates My Cart, header and account persistence without duplicate rows', async () => {
   sessionStorage.setItem('grocerease-cart-5', JSON.stringify({ store_id: 1, items: [] }));
   await mount(); await click(aiButton()); await click(button('Add to Cart'));

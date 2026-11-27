@@ -1,0 +1,9 @@
+{
+  "description": "Demonstration coordinates only; no retailer endorsement. Selected point: 10.3157000, 123.8854000.",
+  "stores": [
+    {"store_name": "DEMO Nearby - 80m", "latitude": 10.3164195, "longitude": 123.8854000},
+    {"store_name": "DEMO Close A - 30m", "latitude": 10.3159698, "longitude": 123.8854000},
+    {"store_name": "DEMO Close B - 32m", "latitude": 10.3159878, "longitude": 123.8854000},
+    {"store_name": "DEMO Outside - 120m", "latitude": 10.3167792, "longitude": 123.8854000}
+  ]
+}
