@@ -95,11 +95,12 @@ class QueryUnderstanding
         if ($intent['budget'] !== null) {
             $intent['budget_centavos'] = (int) round($intent['budget'] * 100);
         }
-        foreach (['preferences', 'exclusions', 'composition'] as $field) {
+        foreach (['preferences', 'composition'] as $field) {
             if (! $intent[$field]) {
                 $intent[$field] = $ai['intent'][$field];
             }
         }
+        $intent = app(IngredientRestrictions::class)->reconcile($intent, $ai['intent']['exclusions']);
         if ($intent['composition'] && $intent['headcount'] === null) {
             $intent['headcount'] = array_sum($intent['composition']);
         }

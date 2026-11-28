@@ -75,16 +75,7 @@ class RecommendationEngine
         if ($affordable && $ids === [] && $keywords === []) {
             $matches = $this->catalog($settings);
         }
-        $matches = $matches->reject(function ($p) use ($parsed) {
-            foreach ($parsed['intent']['exclusions'] ?? [] as $ingredient) {
-                $pattern = MealIntent::INGREDIENTS[$ingredient] ?? null;
-                if ($pattern && preg_match('/\b('.$pattern.')\b/iu', $p->product_name)) {
-                    return true;
-                }
-            }
-
-return false;
-        });
+        $matches = $matches->reject(fn ($p) => app(IngredientRestrictions::class)->excludes($parsed['intent'] ?? [], $p));
         $signals = $this->signals($userId, $settings->store_id, []);
         $matches = $matches->sortBy(function ($p) use ($affordable, $ids, $signals, $settings) {
             if ($affordable) {

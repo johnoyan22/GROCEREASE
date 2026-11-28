@@ -15,8 +15,9 @@ const products = [
   { store_inventory_id: 7, product_name: 'Fixture Rice', selling_price: '67.00', size: '1 kg' },
   { store_inventory_id: 8, product_name: 'Royal Spaghetti', selling_price: '65.00', size: '400 g' },
   { store_inventory_id: 9, product_name: 'Century Tuna', selling_price: '45.00', size: '155 g' },
+  { store_inventory_id: 10, product_name: 'Chicken Breast Fillet', selling_price: '240.00', size: '1 kg' },
 ].map(p => ({ ...p, name: p.product_name, store_id: 1, product_id: p.store_inventory_id, category: 'Groceries', sku: 'FIX-' + p.store_inventory_id, selling_unit: 'pack', stock_version: 1, available_stock: 20, max_per_order: 10 }));
-const mealItems = products.slice(1).map((p, i) => ({ ...p, ingredient: i ? 'tuna' : 'pasta', quantity: i ? 3 : 2, used_grams: i ? 375 : 500, purchased_grams: i ? 465 : 800, line_total: i ? 135 : 130 }));
+const mealItems = products.slice(1, 3).map((p, i) => ({ ...p, ingredient: i ? 'tuna' : 'pasta', quantity: i ? 3 : 2, used_grams: i ? 375 : 500, purchased_grams: i ? 465 : 800, line_total: i ? 135 : 130 }));
 function answer(photo = false) {
   return { store_id: 1, meta: { enabled: true, understanding: photo ? 'gemini-image' : 'keyword', source: 'partial_plan', quantity_policy: 'Whole packages estimated from a recipe template.' }, data: {
     intent: { composition: { adults: 3, children: 2 } }, parsed: { headcount: 5, budget: 500 }, items: mealItems, total: 265, detected: photo ? ['Spaghetti'] : [], needs_confirmation: photo,
@@ -43,6 +44,15 @@ try {
         if (path.endsWith('/cart-check')) return stale ? json({ message: 'This recommendation changed. Refresh and review.' }, 409) : json({ store_id: 1, product: products.find(p => path.includes('/items/' + p.store_inventory_id + '/')) });
         if (path.endsWith('/ask')) {
           const response=answer();
+          if(req.postDataJSON().query==='Restriction clarification'){
+            response.data.items=[];response.data.total=0;response.data.other_store_options=[];
+            Object.assign(response.data.plan,{kind:'clarification',fits_all:false,answer:'Which ingredients should I exclude, and which are allowed? Please state the updated restrictions.'});
+          }
+          if(req.postDataJSON().query==='Chicken substitution'){
+            response.data.items=[{...products[3],ingredient:'chicken',quantity:1,used_grams:1000,purchased_grams:1000,line_total:240}];
+            response.data.total=240;response.data.other_store_options=[];
+            Object.assign(response.data.plan,{kind:'complete',fits_all:true,answer:'For 4 people, I suggest tomato chicken. Using chicken breast fillet instead of drumsticks.',servings_estimate:4,limitations:[],subtotal_centavos:24000,checkout_estimate_centavos:24000,remaining_budget_centavos:26000});
+          }
           if(req.postDataJSON().query==='Pantry only'){
             response.data.items=[];response.data.total=0;response.data.other_store_options=[];
             Object.assign(response.data.plan,{kind:'complete',answer:'Your meal uses the amounts you said you have at home.',subtotal_centavos:0,service_fee_centavos:0,checkout_estimate_centavos:0,remaining_budget_centavos:50000,limitations:[]});
@@ -90,6 +100,14 @@ try {
     await contextCleared;
     await page.getByText(/For 5 people, I suggest tuna/).waitFor({ state: 'detached' });
     assert.ok(writes.some(w => w.path.endsWith('/context') && w.method === 'DELETE'));
+    await query.fill('Restriction clarification');
+    await page.getByRole('button',{name:'Get recommendations',exact:true}).click();
+    await page.getByText('Which ingredients should I exclude, and which are allowed? Please state the updated restrictions.',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Add to Cart',exact:true}).count(),0);
+    await query.fill('Chicken substitution');
+    await page.getByRole('button',{name:'Get recommendations',exact:true}).click();
+    await page.getByText(/Using chicken breast fillet instead of drumsticks/).waitFor();
+    assert.equal(await page.evaluate(() => JSON.parse(sessionStorage.getItem('grocerease-cart-5')).items.length),2);
     await query.fill('Pantry only');
     await page.getByRole('button',{name:'Get recommendations',exact:true}).click();
     await page.getByText('Your stated pantry quantities cover this meal. No purchases are needed for this list.',{exact:true}).waitFor();

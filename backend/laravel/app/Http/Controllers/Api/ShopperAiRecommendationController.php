@@ -7,12 +7,14 @@ use App\Models\AiRecommendationSetting;
 use App\Models\StoreInventory;
 use App\Services\AiRecommendation\ConversationContext;
 use App\Services\AiRecommendation\ImageUnderstanding;
+use App\Services\AiRecommendation\IngredientRestrictions;
 use App\Services\AiRecommendation\MealIntent;
 use App\Services\AiRecommendation\MealPlanner;
 use App\Services\AiRecommendation\OtherStoreOptions;
 use App\Services\AiRecommendation\QueryParser;
 use App\Services\AiRecommendation\QueryUnderstanding;
 use App\Services\AiRecommendation\RecommendationEngine;
+use App\Services\AiRecommendation\RecipeBook;
 use App\Services\AiRecommendation\SelectedStore;
 use App\Services\FinancialPolicy;
 use Illuminate\Http\JsonResponse;
@@ -91,6 +93,8 @@ class ShopperAiRecommendationController extends Controller
         $parsed = $this->images->understand($request->file('image'), $input['note'] ?? null, $this->engine->catalog($settings));
         abort_if($parsed === null, 503, 'The AI provider could not read that photo. Try again or use Ask anything.');
         $previous = app(ConversationContext::class)->get($request, $store);
+        // A photo belongs to the active conversation until Start new request clears it.
+        if ($previous) $parsed['intent']['followup'] = true;
         $parsed['intent'] = app(MealIntent::class)->merge($parsed['intent'], $previous['intent'] ?? null);
         foreach (['budget', 'headcount', 'affordable'] as $field) {
             $parsed[$field] = $parsed['intent'][$field];
@@ -149,10 +153,10 @@ class ShopperAiRecommendationController extends Controller
             if ($plan['kind'] === 'partial' && ! $plan['items'] && $plan['missing_ingredients'] && $result['items'] && $intent['ingredients']) {
                 // Keep explicitly matched products useful while clearly rejecting a complete serving claim.
                 $allowedIngredients = array_unique([...$intent['ingredients'], ...$plan['missing_ingredients']]);
-                $plan['items'] = array_values(array_filter($result['items'], function ($item) use ($allowedIngredients) {
+                $plan['items'] = array_values(array_filter($result['items'], function ($item) use ($allowedIngredients, $intent) {
+                    if (app(IngredientRestrictions::class)->excludes($intent, $item)) return false;
                     foreach ($allowedIngredients as $ingredient) {
-                        $pattern = MealIntent::INGREDIENTS[$ingredient] ?? null;
-                        if ($pattern && preg_match('/\b('.$pattern.')\b/iu', $item['product_name'])) {
+                        if (app(RecipeBook::class)->matches($ingredient, (object) $item)) {
                             return true;
                         }
                     }
@@ -176,7 +180,7 @@ class ShopperAiRecommendationController extends Controller
             $plan['needs_confirmation'] = true;
             $plan['fits_all'] = false;
         }
-        $otherOptions = $settings->enabled && $settings->include_alternatives && $plan ? app(OtherStoreOptions::class)->find($store, $plan['missing_ingredients']) : [];
+        $otherOptions = $settings->enabled && $settings->include_alternatives && $plan ? app(OtherStoreOptions::class)->find($store, $plan['missing_ingredients'], $intent) : [];
         $this->selection->require($request, $store);
         if ($token !== null) {
             app(ConversationContext::class)->requireCurrent($request, $store, $token);

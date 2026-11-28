@@ -53,6 +53,140 @@ class MealPlanningTest extends TransactionTestCase
         });
     }
 
+    public function test_connected_exclusions_never_return_pork_as_a_complete_plan(): void
+    {
+        $r = $this->ask('Dinner for 4 people, no tuna or pork, budget 3000');
+        $this->assertEqualsCanonicalizing(['tuna', 'pork'], $r['data']['intent']['exclusions']);
+        $this->assertTrue($r['data']['plan']['fits_all']);
+        $this->assertSame('tomato_chicken', $r['data']['plan']['recipe_id']);
+        foreach ($r['data']['items'] as $item) $this->assertDoesNotMatchRegularExpression('/tuna|pork/i', $item['product_name']);
+    }
+
+    public function test_chicken_breast_is_a_labeled_recipe_compatible_cut(): void
+    {
+        $this->inventory('chicken-drumsticks-1kg')->product->update(['product_name' => 'Chicken Breast Fillet']);
+        $r = $this->ask('Tomato chicken dinner for 4 people, budget 3000');
+        $this->assertTrue($r['data']['plan']['fits_all']);
+        $this->assertSame('tomato_chicken', $r['data']['plan']['recipe_id']);
+        $chicken = collect($r['data']['items'])->firstWhere('ingredient', 'chicken');
+        $this->assertNotNull($chicken);
+        $this->assertSame(1, $chicken['quantity']);
+        $this->assertSame(1000, $chicken['used_grams']);
+        $this->assertStringContainsString('breast', strtolower($r['data']['plan']['answer']));
+        $partial = $this->ask('Tomato chicken dinner for 4 under 25');
+        $this->assertFalse($partial['data']['plan']['fits_all']);
+        $this->assertStringNotContainsString('instead of drumsticks', $partial['data']['plan']['answer']);
+    }
+
+    public function test_provider_exclusions_extend_local_restrictions_and_cannot_restore_explicitly_lifted_ones(): void
+    {
+        $this->provider(['product_ids' => [$this->inventory('ground-pork-1kg')->product_id], 'exclusions' => ['tuna', 'pork']]);
+        $r = $this->ask('Dinner for 4 under 3000, no tuna');
+        $this->assertEqualsCanonicalizing(['tuna', 'pork'], $r['data']['intent']['exclusions']);
+        $this->assertSame('tomato_chicken', $r['data']['plan']['recipe_id']);
+        $r = $this->ask('Pork is okay now');
+        $this->assertSame(['tuna'], $r['data']['intent']['exclusions']);
+        $this->assertSame(4, $r['data']['intent']['headcount']);
+        $this->assertSame(300000, $r['data']['intent']['budget_centavos']);
+        $this->assertNull($r['data']['clarification']);
+    }
+
+    public function test_contradictions_do_not_offer_cart_items_and_a_clear_update_recovers(): void
+    {
+        $r = $this->ask('Dinner for 4 under 3000, no pork, use pork');
+        $this->assertSame('clarification', $r['data']['plan']['kind']);
+        $this->assertFalse($r['data']['plan']['fits_all']);
+        $this->assertSame([], $r['data']['items']);
+        $r = $this->ask('Pork is okay now');
+        $this->assertNull($r['data']['clarification']);
+        $this->assertNotContains('pork', $r['data']['intent']['exclusions']);
+        $this->assertSame(4, $r['data']['intent']['headcount']);
+        $this->assertTrue($r['data']['plan']['fits_all']);
+        $this->assertDatabaseCount('orders', 1);
+    }
+
+    public function test_provider_failures_and_malformed_output_keep_connected_local_exclusions(): void
+    {
+        $this->provider([]);
+        $malformed = ['candidates' => [
+            ['content' => [
+                'parts' => [
+                    ['text' => '{bad json'],
+                ],
+            ]],
+        ]];
+        foreach ([Http::response([], 503), Http::response(['candidates' => []]), Http::response($malformed)] as $response) {
+            Http::swap(new Factory); Http::preventStrayRequests(); Http::fake(fn () => $response);
+            $r = $this->ask('Dinner for 4 under 3000, no tuna or pork');
+            $this->assertSame('keyword', $r['meta']['understanding']);
+            $this->assertEqualsCanonicalizing(['tuna', 'pork'], $r['data']['intent']['exclusions']);
+            $this->assertSame('tomato_chicken', $r['data']['plan']['recipe_id']);
+            $this->assertTrue($r['data']['plan']['fits_all']);
+        }
+    }
+
+    public function test_provider_cannot_silently_conflict_with_an_explicit_ingredient_request(): void
+    {
+        $this->provider(['product_ids' => [], 'exclusions' => ['chicken']]);
+        $r = $this->ask('Tomato chicken dinner for 4 under 3000');
+        $this->assertSame('clarification', $r['data']['plan']['kind']);
+        $this->assertFalse($r['data']['plan']['fits_all']);
+        $this->assertSame([], $r['data']['items']);
+    }
+
+    public function test_renamed_cuts_use_current_prices_weights_and_stock_after_provider_latency(): void
+    {
+        $inventory = $this->inventory('chicken-drumsticks-1kg');
+        $inventory->product->update(['product_name' => 'Chicken Breast Fillet']);
+        $this->provider(['product_ids' => [$inventory->product_id]], fn () => $inventory->update(['selling_price' => '199.95']));
+        $r = $this->ask('Tomato chicken dinner for 4 under 3000');
+        $this->assertSame(22495, $r['data']['plan']['subtotal_centavos']);
+        $this->assertSame(19995, collect($r['data']['items'])->firstWhere('ingredient', 'chicken')['unit_price_centavos']);
+        $this->provider(['product_ids' => [$inventory->product_id]], fn () => $inventory->product->update(['size_unit' => 'piece', 'size_amount' => 1]));
+        $r = $this->ask('Tomato chicken dinner for 4 under 3000');
+        $this->assertFalse($r['data']['plan']['fits_all']);
+        $this->assertStringContainsString('Package weight', implode(' ', $r['data']['plan']['limitations']));
+        $inventory->product->update(['size_unit' => 'kg', 'size_amount' => 1]);
+        $this->provider(['product_ids' => [$inventory->product_id]], fn () => $inventory->update(['soft_stock_qty' => 20]));
+        $r = $this->ask('Tomato chicken dinner for 4 under 3000');
+        $this->assertFalse($r['data']['plan']['fits_all']);
+        $this->assertNotContains($inventory->product_id, array_column($r['data']['items'], 'product_id'));
+    }
+
+    public function test_approved_cuts_at_another_store_are_separate_and_do_not_fill_the_selected_plan(): void
+    {
+        app(InitialCatalog::class)->install($this->otherStore->store_id, $this->admin->id, 20);
+        $other = StoreInventory::where('store_id', $this->otherStore->store_id)->whereHas('product', fn ($q) => $q->where('initial_catalog_key', 'chicken-drumsticks-1kg'))->firstOrFail();
+        $other->product->update(['product_name' => 'Other Brand Chicken Breast Fillet']);
+        $this->inventory('chicken-drumsticks-1kg')->update(['status' => 'inactive']);
+        $r = $this->ask('Tomato chicken dinner for 4 under 3000, no tuna or pork');
+        $this->assertFalse($r['data']['plan']['fits_all']);
+        $this->assertContains($other->store_inventory_id, array_column($r['data']['other_store_options'], 'store_inventory_id'));
+        foreach ($r['data']['items'] as $item) $this->assertSame($this->store->store_id, $item['store_id']);
+        $this->assertSame(2500, $r['data']['plan']['subtotal_centavos']);
+    }
+
+    public function test_excluded_ingredients_hidden_in_product_forms_are_filtered_from_all_options(): void
+    {
+        app(InitialCatalog::class)->install($this->otherStore->store_id, $this->admin->id, 20);
+        foreach (StoreInventory::whereHas('product', fn ($q) => $q->where('initial_catalog_key', 'ufc-tomato-200g'))->with('product')->get() as $row) {
+            $row->product->update(['product_name' => 'Tomato Sauce with Pork']);
+        }
+        $r = $this->ask('Dinner for 4 under 3000, no tuna or pork');
+        $this->assertFalse($r['data']['plan']['fits_all']);
+        foreach ([...$r['data']['items'], ...$r['data']['other_store_options']] as $item) $this->assertDoesNotMatchRegularExpression('/tuna|pork/i', $item['product_name']);
+    }
+
+    public function test_partial_product_fallback_cannot_reintroduce_a_toiletry_name_collision(): void
+    {
+        $inventory = $this->inventory('chicken-drumsticks-1kg');
+        $inventory->product->update(['product_name' => 'Chicken Breast Shampoo']);
+        $this->inventory('ufc-tomato-200g')->update(['status' => 'inactive']);
+        $r = $this->ask('Tomato chicken dinner for 4 under 3000');
+        $this->assertFalse($r['data']['plan']['fits_all']);
+        $this->assertNotContains($inventory->product_id, array_column($r['data']['items'], 'product_id'));
+    }
+
     public function test_exact_household_example_produces_a_real_under_budget_dinner(): void
     {
         $r = $this->ask('In our house we are total of 4, 2 adults, 1 teen and 1 child. Our budget is 3000 pesos and we want something high in protein. What can we buy tonight for dinner?');
@@ -175,6 +309,18 @@ class MealPlanningTest extends TransactionTestCase
         $r = $this->ask('Yes, spaghetti for 4 people');
         $this->assertFalse($r['data']['needs_confirmation']);
         $this->assertSame('complete', $r['data']['plan']['kind']);
+    }
+
+    public function test_photo_updates_keep_existing_restrictions_even_when_the_note_repeats_household_size(): void
+    {
+        $this->ask('Dinner for 4 under 3000, no tuna or pork');
+        $image = UploadedFile::fake()->createWithContent('meal.png', base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='));
+        $this->provider(['product_ids' => [$this->inventory('ground-pork-1kg')->product_id], 'detected' => ['Spaghetti']]);
+        $r = $this->postJson($this->path.'/image', ['image' => $image, 'note' => 'for 4 under 3000 pesos', 'provider_consent' => true])->assertOk()->json();
+        $this->assertTrue($r['data']['needs_confirmation']);
+        $this->assertFalse($r['data']['plan']['fits_all']);
+        $this->assertEqualsCanonicalizing(['tuna', 'pork'], $r['data']['intent']['exclusions']);
+        foreach ($r['data']['items'] as $item) $this->assertDoesNotMatchRegularExpression('/tuna|pork/i', $item['product_name']);
     }
 
     public function test_combined_package_allowances_and_fee_inclusive_budgets_are_honest(): void

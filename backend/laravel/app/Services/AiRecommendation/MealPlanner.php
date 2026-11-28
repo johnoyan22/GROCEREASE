@@ -30,6 +30,7 @@ class MealPlanner
             $items = [];
             $total = 0;
             $missing = [];
+            $notes = [];
             if ($intent['allergen_unknown']) {
                 $issues[] = 'Allergen-related restrictions cannot be verified from current product data. Check every product label before buying.';
             }
@@ -58,7 +59,9 @@ class MealPlanner
                 if ($needed === 0) {
                     continue;
                 }
-                $matches = $catalog->filter(fn ($p) => $this->book->matches($ingredient, $p) && ! ($ingredient === 'pasta' && $intent['dish'] === 'spaghetti' && ! preg_match('/\bspaghetti\b/iu', $p->product_name)));
+                $matches = $catalog->filter(fn ($p) => $this->book->matches($ingredient, $p)
+                    && ! app(IngredientRestrictions::class)->excludes($intent, $p)
+                    && ! ($ingredient === 'pasta' && $intent['dish'] === 'spaghetti' && ! preg_match('/\bspaghetti\b/iu', $p->product_name)));
                 $usable = $matches->filter(fn ($p) => $this->book->grams($p) !== null);
                 $choices = $usable->map(function ($p) use ($needed) {
                     $grams = $this->book->grams($p);
@@ -79,13 +82,15 @@ class MealPlanner
                 $remaining = $needed;
                 foreach ($purchases as $purchase) {
                     $p = $purchase['product'];
+                    $note = app(IngredientCatalog::class)->match($ingredient, $p)['note'] ?? null;
+                    if ($note) $notes[$p->store_inventory_id] = $note;
                     $price = FinancialMoney::parse($p->selling_price, 'price', true);
                     $qty = $purchase['quantity'];
                     $cost = StockCost::multiply($qty, $price);
                     $purchased = $qty * $purchase['grams'];
                     $used = min($remaining, $purchased);
                     $remaining -= $used;
-                    $items[] = (array) $p + ['quantity' => $qty, 'line_total' => $cost / 100, 'line_total_centavos' => $cost, 'unit_price_centavos' => $price, 'ingredient' => $ingredient, 'used_grams' => $used, 'purchased_grams' => $purchased, 'reason' => 'Estimated recipe ingredient; whole packages to buy'];
+                    $items[] = (array) $p + ['quantity' => $qty, 'line_total' => $cost / 100, 'line_total_centavos' => $cost, 'unit_price_centavos' => $price, 'ingredient' => $ingredient, 'used_grams' => $used, 'purchased_grams' => $purchased, 'reason' => $note ?? 'Estimated recipe ingredient; whole packages to buy'];
                     $total = StockCost::add($total, $cost);
                 }
             }
@@ -113,7 +118,8 @@ class MealPlanner
                 $total = $running;
             }
             $fee = app(FinancialPolicy::class)->fee($policy, $total);
-            $candidates[] = ['id' => $id, 'recipe' => $recipe, 'items' => $items, 'subtotal' => $total, 'fee' => $fee, 'required' => $required, 'issues' => $issues, 'missing' => array_values(array_unique($missing)), 'dish_mismatch' => (int) $dishMismatch, 'unmet' => count($unmetIngredients)];
+            $notes = array_intersect_key($notes, array_flip(array_column($items, 'store_inventory_id')));
+            $candidates[] = ['id' => $id, 'recipe' => $recipe, 'items' => $items, 'notes' => array_values(array_unique($notes)), 'subtotal' => $total, 'fee' => $fee, 'required' => $required, 'issues' => $issues, 'missing' => array_values(array_unique($missing)), 'dish_mismatch' => (int) $dishMismatch, 'unmet' => count($unmetIngredients)];
         }
         usort($candidates, fn ($a, $b) => [$a['dish_mismatch'], $a['unmet'], count($a['issues']), $a['required'], $a['id']] <=> [$b['dish_mismatch'], $b['unmet'], count($b['issues']), $b['required'], $b['id']]);
         $best = $candidates[0] ?? null;
@@ -138,6 +144,10 @@ class MealPlanner
             $assumptions[] = $used !== null ? 'Using '.$used.' g of '.$name.' you said you have at home; purchases cover the remaining recipe amount.' : 'You mentioned '.$name.' at home. Its usable amount has not been established, so the purchase list still covers the recipe; check your pantry before buying.';
         }
         $result = $this->result($intent, $best['items'], $best['subtotal'], $assumptions, $best['issues'], $best['recipe'], $best['issues'] ? 'partial' : 'complete');
+        if ($best['notes']) {
+            $result['answer'] .= ' '.implode(' ', $best['notes']);
+            $result['assumptions'] = [...$result['assumptions'], ...$best['notes']];
+        }
         $result['recipe_id'] = $best['id'];
         if (array_intersect($intent['exclusions'], $best['recipe']['optional_keys'])) {
             $result['optional_ingredients'] = [];

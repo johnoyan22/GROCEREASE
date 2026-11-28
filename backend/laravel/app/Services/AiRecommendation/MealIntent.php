@@ -5,7 +5,7 @@ namespace App\Services\AiRecommendation;
 /** Bounded constraints; provider interpretations never establish prices, stock or nutrition facts. */
 class MealIntent
 {
-    public const INGREDIENTS = ['chicken' => 'chicken|manok', 'pork' => 'pork|baboy|groundpork', 'tuna' => 'tuna|atun|fish|isda|seafood', 'pasta' => 'pasta|spaghetti|espageti|macaroni', 'tomato_sauce' => 'tomato sauce|sarsa ng kamatis', 'spaghetti_sauce' => 'spaghetti sauce', 'rice' => 'rice|bigas|kanin|bugas', 'oil' => 'oil|mantika', 'salt' => 'salt|asin'];
+    public const INGREDIENTS = ['chicken' => 'chicken|manok', 'pork' => 'ground\s*pork|minced\s+pork|pork|baboy', 'tuna' => 'tuna|atun|fish|isda|seafood', 'pasta' => 'pasta|spaghetti|espageti|macaroni', 'tomato_sauce' => 'tomato sauce|sarsa ng kamatis', 'spaghetti_sauce' => 'spaghetti sauce', 'rice' => 'rice|bigas|kanin|bugas', 'oil' => 'oil|mantika', 'salt' => 'salt|asin'];
 
     public function parse(string $text, array $basic): array
     {
@@ -36,36 +36,23 @@ class MealIntent
                 break;
             }
         }
+        $language = preg_match('/\b(unsa|paliton|panihapon|pamahaw|paniudto|tawo|barato|walay|naa|ug|among)\b/u', $s) ? 'ceb' : (preg_match('/\b(ano|magkano|hapunan|almusal|tanghalian|kami|namin|walang|meron|mayroon|pamilya)\b/u', $s) ? 'fil' : 'en');
+        $restrictions = app(IngredientRestrictions::class)->parse($s);
+        $positive = $restrictions['positive_text'];
+        unset($restrictions['positive_text']);
+        // Pantry ownership is not an instruction to include an ingredient.
+        $positive = preg_replace('/(?:already\s+have|we\s+have|i\s+have|naa\s+(?:na\s+)?(?:mi|nami|koy)|meron\s+(?:na\s+)?(?:kami|akong)|mayroon\s+(?:na\s+)?kaming)\s+[^.!?;]+/u', '', $positive);
         $dish = null;
         foreach (['spaghetti' => 'spaghetti|espageti', 'tuna_pasta' => 'tuna pasta|tuna macaroni', 'tomato_chicken' => 'tomato chicken|chicken in tomato', 'adobo' => 'adobo', 'sinigang' => 'sinigang', 'tinola' => 'tinola'] as $key => $words) {
-            if (preg_match('/\b('.$words.')\b/u', $s)) {
+            if (preg_match('/\b('.$words.')\b/u', $positive)) {
                 $dish = $key;
-            }
-        }
-        $language = preg_match('/\b(unsa|paliton|panihapon|pamahaw|paniudto|tawo|barato|walay|naa|ug|among)\b/u', $s) ? 'ceb' : (preg_match('/\b(ano|magkano|hapunan|almusal|tanghalian|kami|namin|walang|meron|mayroon|pamilya)\b/u', $s) ? 'fil' : 'en');
-        $exclusions = [];
-        foreach (self::INGREDIENTS as $key => $words) {
-            if (preg_match('/\b(?:no|without|exclude|avoid|walay|walang|ayaw(?:\s+ng)?|dili)\s+(?:any\s+)?(?:'.$words.')\b/u', $s)) {
-                $exclusions[] = $key;
-            }
-        }
-        if (preg_match('/\b(vegetarian|vegan|no meat|without meat|walay karne|walang karne)\b/u', $s)) {
-            $exclusions = array_values(array_unique([...$exclusions, 'chicken', 'pork', 'tuna']));
-        }
-        // Keep unsupported restrictions explicit rather than silently claiming they were met.
-        $unverifiedExclusion = false;
-        preg_match_all('/\b(?:no|without|exclude|avoid|walay|walang)\s+(?:any\s+)?([\p{L}-]+(?:\s+sauce)?)/u', $s, $clauses);
-        foreach ($clauses[1] as $clause) {
-            if (! preg_match('/^(?:'.implode('|', self::INGREDIENTS).'|meat|karne)$/u', $clause)) {
-                $unverifiedExclusion = true;
             }
         }
         $ingredients = [];
         foreach (self::INGREDIENTS as $key => $words) {
-            if (! in_array($key, $exclusions, true) && preg_match('/\b('.$words.')\b/u', $s)) {
-                $ingredients[] = $key;
-            }
+            if (preg_match('/\b('.$words.')\b/u', $positive)) $ingredients[] = $key;
         }
+        $restrictions['restriction_conflicts'] = array_values(array_unique([...$restrictions['restriction_conflicts'], ...array_intersect($ingredients, $restrictions['exclusions'])]));
         $pantry = [];
         $pantryGrams = [];
         if (preg_match('/(?:already\s+have|we\s+have|i\s+have|naa\s+(?:na\s+)?(?:mi|nami|koy)|meron\s+(?:na\s+)?(?:kami|akong)|mayroon\s+(?:na\s+)?kaming)\s+((?:[^.!?;]|\.(?=\d)){1,180})/u', $s, $m)) {
@@ -88,12 +75,12 @@ class MealIntent
             $clarification = 'The household total and adult/teen/child counts differ. How many people should the meal serve?';
         }
 
-        return ['budget' => $basic['budget'], 'budget_centavos' => $basic['budget'] !== null ? (int) round($basic['budget'] * 100) : null, 'headcount' => $total, 'composition' => $composition, 'meal' => $meal, 'dish' => $dish,
+        return app(IngredientRestrictions::class)->finish($restrictions + ['budget' => $basic['budget'], 'budget_centavos' => $basic['budget'] !== null ? (int) round($basic['budget'] * 100) : null, 'headcount' => $total, 'composition' => $composition, 'meal' => $meal, 'dish' => $dish,
             'preferences' => array_values(array_filter([preg_match('/\b(high\s+(?:in\s+)?protein|high-protein|protein.rich|daghang\s+protina|mataas\s+(?:sa\s+)?protina)\b/u', $s) ? 'high_protein' : null, preg_match('/\b(sweet|matamis|tam.is)\b/u', $s) ? 'sweet' : null])),
-            'exclusions' => $exclusions, 'unverified_exclusion' => $unverifiedExclusion, 'ingredients' => $ingredients, 'pantry' => $pantry, 'pantry_grams' => $pantryGrams, 'language' => $language, 'affordable' => $basic['affordable'] || preg_match('/\b(barato|mura|cheaper)\b/u', $s) === 1,
+            'explicit_ingredients' => $ingredients, 'ingredients' => $ingredients, 'pantry' => $pantry, 'pantry_grams' => $pantryGrams, 'language' => $language, 'affordable' => $basic['affordable'] || preg_match('/\b(barato|mura|cheaper)\b/u', $s) === 1,
             'cheaper' => preg_match('/\b(cheaper|mas barato|mas mura)\b/u', $s) === 1,
-            'followup' => preg_match('/\b(cheaper|instead|change|make it|same|no|without|exclude|avoid|walay|walang|barato|na lang|oo|yes|sakto|correct)\b/u', $s) === 1, 'clarification' => $clarification,
-            'planning' => $meal !== null || $dish !== null || $total !== null || ($basic['budget'] !== null && count($basic['keywords']) === 0), 'allergen_unknown' => preg_match('/\b(allerg|allergen|peanut|gluten|dairy)/u', $s) === 1];
+            'followup' => $restrictions['exclusions'] !== [] || $restrictions['allowed_ingredients'] !== [] || $restrictions['unresolved_exclusions'] !== [] || preg_match('/\b(cheaper|instead|change|make it|same|no|without|exclude|avoid|walay|walang|barato|na lang|oo|yes|sakto|correct)\b/u', $s) === 1, 'clarification' => $clarification,
+            'planning' => $meal !== null || $dish !== null || $total !== null || ($basic['budget'] !== null && count($basic['keywords']) === 0), 'allergen_unknown' => preg_match('/\b(allerg|allergen|peanut|gluten|dairy)/u', $s) === 1]);
     }
 
     public function merge(array $current, ?array $previous): array
@@ -103,6 +90,9 @@ class MealIntent
             $current['clarification'] = 'Which meal or grocery item should I make cheaper?';
         }
         if ($previous && $current['budget'] !== null && $current['meal'] === null && $current['dish'] === null && $current['headcount'] === null && ! $current['ingredients']) {
+            $current['followup'] = true;
+        }
+        if ($previous && $current['meal'] === null && $current['headcount'] === null && $current['ingredients']) {
             $current['followup'] = true;
         }
         if (! $previous || ! $current['followup']) {
@@ -124,10 +114,9 @@ class MealIntent
                 $current[$key] = $previous[$key] ?? [];
             }
         }
-        $current['exclusions'] = array_values(array_unique([...($previous['exclusions'] ?? []), ...$current['exclusions']]));
+        $current = app(IngredientRestrictions::class)->merge($current, $previous);
         $current['planning'] = $current['planning'] || ($previous['planning'] ?? false);
         $current['allergen_unknown'] = $current['allergen_unknown'] || ($previous['allergen_unknown'] ?? false);
-        $current['unverified_exclusion'] = $current['unverified_exclusion'] || ($previous['unverified_exclusion'] ?? false);
         $current['ingredients'] = array_values(array_diff($current['ingredients'], $current['exclusions']));
         if (($previous['clarification'] ?? null) && $current['composition'] && $current['headcount'] !== array_sum($current['composition'])) {
             $current['composition'] = [];

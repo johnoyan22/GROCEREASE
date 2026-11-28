@@ -19,20 +19,7 @@ class RecipeBook
 
     public function matches(string $ingredient, object $p): bool
     {
-        $name = mb_strtolower($p->product_name);
-        if (preg_match('/\b(flavo[u]?r(?:ed)?|crackers?|chips?|shampoo|soap)\b/u', $name)) {
-            return false;
-        }
-
-        return match ($ingredient) {
-            'chicken' => preg_match('/\bchicken drumsticks?\b/u', $name) === 1,
-            'pork' => preg_match('/\bground\s*pork\b/u', $name) === 1,
-            'pasta' => preg_match('/\b(spaghetti|macaroni|pasta)\b/u', $name) === 1 && ! preg_match('/\b(sauce|seasoning|flavo[u]?r)\b/u', $name),
-            'tuna' => str_contains($name, 'tuna') && preg_match('/\b(oil|flakes|chunk|spicy)\b/u', $name) === 1,
-            'tomato_sauce' => str_contains($name, 'tomato') && str_contains($name, 'sauce') && ! str_contains($name, 'spaghetti'),
-            'spaghetti_sauce' => str_contains($name, 'spaghetti') && str_contains($name, 'sauce'),
-            default => false,
-        };
+        return app(IngredientCatalog::class)->match($ingredient, $p) !== null;
     }
 
     public function grams(object $p): ?int
