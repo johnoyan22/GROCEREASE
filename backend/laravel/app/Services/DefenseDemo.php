@@ -15,6 +15,7 @@ class DefenseDemo
 {
     private string $scope;
     private string $label;
+    private int $rate = 200;
 
     private function key(string $operation): string
     {
@@ -37,9 +38,10 @@ class DefenseDemo
     public function run(int $id, string $scenario, bool $preview = false): array
     {
         abort_unless(app(AccountingContext::class)->demo(), 403, 'Demo operation is disabled. GROCEREASE_DEMO must be true.');
-        abort_unless(preg_match('/^(?:practice-\d{4}-\d{2}-\d{2}|defense-2026-12-07)$/D', $scenario), 422, 'Use practice-YYYY-MM-DD or defense-2026-12-07.');
+        abort_unless(preg_match('/^(?:credits-)?(?:practice-\d{4}-\d{2}-\d{2}|defense-2026-12-07)$/D', $scenario), 422, 'Use credits-practice-YYYY-MM-DD or credits-defense-2026-12-07. Legacy scenario names remain supported.');
         abort_unless(Schema::hasTable('demo_scenarios'), 503, 'Apply the additive 2026_11_28_000001_create_demo_scenarios_table migration first.');
         $realNow = CarbonImmutable::now('Asia/Manila');
+        $this->rate = str_starts_with($scenario, 'credits-') ? 50 : 200;
         $this->scope = $id.'/'.$scenario; $this->label = 'DEMO '.$scenario;
         $oldCarbon = Carbon::getTestNow(); $oldImmutable = CarbonImmutable::getTestNow();
         try {
@@ -68,9 +70,9 @@ class DefenseDemo
                 $start = CarbonImmutable::parse($realNow->format('Y-m-d').' '.$window['pickup_start'], 'Asia/Manila');
                 abort_unless($realNow->startOfDay()->lessThan(CarbonImmutable::parse('2027-01-31', 'Asia/Manila')), 422, 'The requested fixture expiry range has ended.');
                 $spec = ['store_id' => $id, 'store_name' => $store->store_name, 'scenario' => $scenario, 'synthetic' => true,
-                    'scenario_date' => $realNow->format('Y-m-d'), 'pickup_window' => $window,
+                    'rate_centavos' => $this->rate, 'scenario_date' => $realNow->format('Y-m-d'), 'pickup_window' => $window,
                     'planned_records' => ['login_accounts' => 4, 'cashier_personnel' => 1, 'worker_personnel' => 1, 'products' => 3, 'approved_receipts' => 4, 'completed_orders' => 3],
-                    'expected_delta_centavos' => ['verified_subscription' => 100000, 'contribution' => 20000, 'available' => 19400, 'reserved' => 600, 'disbursed' => 0, 'worker_earned_unpaid' => 600, 'unallocated_receipt' => 80000],
+                    'expected_delta_centavos' => ['verified_subscription' => 100000, 'contribution' => 20000, 'available' => 20000 - 3 * $this->rate, 'reserved' => 3 * $this->rate, 'disbursed' => 0, 'worker_earned_unpaid' => 3 * $this->rate, 'unallocated_receipt' => 80000],
                     'note' => 'Synthetic, same-day historical timeline; no actual payment, email, or worker transfer. Existing records are preserved.'];
                 if ($preview) return $spec + ['dry_run' => true];
                 Http::preventStrayRequests(); Mail::fake();
@@ -91,12 +93,12 @@ class DefenseDemo
                 $after = app(WorkerIncentiveQueries::class)->budget($id, 'test');
                 $delta = array_map(fn ($key) => $after[$key] - $before[$key], array_keys($before));
                 $delta = array_combine(array_keys($before), $delta);
-                abort_unless($delta === ['available_centavos' => 19400, 'reserved_centavos' => 600, 'disbursed_centavos' => 0, 'net_funded_centavos' => 20000], 409, 'Scenario funding did not reconcile. All scenario changes were rolled back.');
+                abort_unless($delta === ['available_centavos' => 20000 - 3 * $this->rate, 'reserved_centavos' => 3 * $this->rate, 'disbursed_centavos' => 0, 'net_funded_centavos' => 20000], 409, 'Scenario funding did not reconcile. All scenario changes were rolled back.');
                 $manifest = $spec + ['id' => $scenarioId, 'actors' => array_map(fn ($u) => $u->id, $actors),
                     'worker_id' => $worker['worker_id'], 'cashier_id' => $cashier['id'], 'inventory_ids' => array_column($products, 'id'),
                     'order_ids' => $orders, 'funding' => $funding, 'milestones' => $milestones, 'scenario_delta_at_creation' => $delta];
                 $result = $this->inspect($manifest);
-                abort_unless($result['worker_summary']['distinct_orders'] === 3 && $result['worker_summary']['credit_units'] === 3000 && $result['worker_summary']['unpaid_centavos'] === 600, 409, 'Three-order worker outcome did not reconcile. All scenario changes were rolled back.');
+                abort_unless($result['worker_summary']['distinct_orders'] === 3 && $result['worker_summary']['credit_units'] === 3000 && $result['worker_summary']['unpaid_centavos'] === 3 * $this->rate, 409, 'Three-order worker outcome did not reconcile. All scenario changes were rolled back.');
                 DB::table('demo_scenarios')->where('id', $scenarioId)->update(['manifest' => json_encode($manifest, JSON_THROW_ON_ERROR), 'updated_at' => now()]);
                 return $result + ['already_exists' => false, 'dry_run' => false];
             }, 3);
@@ -169,9 +171,10 @@ class DefenseDemo
         $ledger('verify', ['id' => $receipt['id'], 'expected_version' => 1]);
         $contribution = $ledger('contribute', ['id' => $receipt['id'], 'amount' => '200.00']);
         $incentive = fn ($action, $in) => app(WorkerIncentives::class)->execute($admin->id, $store, 'test', $action, $this->key('incentive/'.$action), $in + ['reason' => $reason]);
-        $plan = $incentive('plan', ['name' => $this->label.' illustrative PHP 2 per order', 'rate' => '2.00', 'effective_on' => $date]);
-        $allocation = $incentive('allocate', ['id' => $plan['id'], 'expected_version' => 1, 'amount' => '6.00']);
-        $incentive('rules', ['id' => $plan['id'], 'expected_version' => 2, 'rate' => '2.00', 'effective_on' => $date, 'status' => 'active']);
+        $rate = number_format($this->rate / 100, 2, '.', '');
+        $plan = $incentive('plan', ['name' => $this->label.' PHP '.$rate.' per credit', 'rate' => $rate, 'effective_on' => $date]);
+        $allocation = $incentive('allocate', ['id' => $plan['id'], 'expected_version' => 1, 'amount' => number_format(3 * $this->rate / 100, 2, '.', '')]);
+        $incentive('rules', ['id' => $plan['id'], 'expected_version' => 2, 'rate' => $rate, 'effective_on' => $date, 'status' => 'active']);
         return ['bill_id' => $bill['id'], 'receipt_id' => $receipt['id'], 'contribution_id' => $contribution['id'], 'plan_id' => $plan['id'], 'allocation_id' => $allocation['id']];
     }
 

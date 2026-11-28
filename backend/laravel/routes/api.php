@@ -123,7 +123,7 @@ Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
         Route::get('stores/{store}/plans/{plan}', 'plan')->whereNumber(['store', 'plan']);
         Route::get('stores/{store}/records/{type}/{record}', 'adminRecord')->whereNumber(['store', 'record'])->whereIn('type', ['commitment', 'earning', 'payment']);
         Route::get('stores/{store}/payments/{payment}/evidence', 'evidence')->whereNumber(['store', 'payment']);
-        Route::post('stores/{store}/{action}', 'write')->whereNumber('store')->whereIn('action', ['plan', 'rules', 'allocate', 'return_unused', 'payment', 'correct_payment'])->middleware('throttle:20,1,worker-incentive-write:');
+        Route::post('stores/{store}/{action}', 'write')->whereNumber('store')->whereIn('action', ['configure', 'plan', 'rules', 'allocate', 'return_unused', 'payment', 'correct_payment'])->middleware('throttle:20,1,worker-incentive-write:');
     });
     Route::prefix('admin/financial')->controller(\App\Http\Controllers\Api\FinancialManagementController::class)->group(function () {
         Route::get('options', 'options');
@@ -272,6 +272,8 @@ Route::put('/supervisor/inventory/items/{item}/policy', [StockAdjustmentControll
     ->whereNumber('item')
     ->middleware(['auth:sanctum', 'role:supervisor', 'throttle:30,1,stock-policy-update:'])
     ->name('supervisor.inventory.policy');
+Route::put('/supervisor/inventory/items/{item}/price', [StoreInventoryController::class, 'supervisorPrice'])
+    ->whereNumber('item')->middleware(['auth:sanctum', 'role:supervisor', 'throttle:30,1,selling-price:']);
 
 Route::middleware(['auth:sanctum', 'verified', 'role:shopper'])->group(function () {
     Route::get('/shopper/stores/{store}/payment-options', [PaymentCheckoutController::class, 'options'])->whereNumber('store');

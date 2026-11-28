@@ -9,7 +9,7 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class PrepareDefenseDemo extends Command
 {
-    protected $signature = 'grocerease:demo {--store= : Explicit demo store ID} {--scenario= : practice-YYYY-MM-DD or defense-2026-12-07} {--dry-run : Preview without writes}';
+    protected $signature = 'grocerease:demo {--store= : Explicit demo store ID} {--scenario= : credits-practice-YYYY-MM-DD or credits-defense-2026-12-07 (legacy names supported)} {--dry-run : Preview without writes}';
     protected $description = 'Prepare one additive synthetic COP/subscription/worker demonstration; never calls payment or email providers';
 
     public function handle(DefenseDemo $demo): int

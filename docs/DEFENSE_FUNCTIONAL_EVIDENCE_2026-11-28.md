@@ -116,3 +116,63 @@ The manuscript was not edited. Alpha Testing and Unit Testing narrative sections
 - [Payment Request retrieval](https://docs.xendit.co/apidocs/get-payment-request): v3 requests use `api-version: 2024-11-11`.
 - [PH payment methods](https://docs.xendit.co/docs/available-payment-methods): CARDS supports PHP 20–700,000; quote validation now enforces this range.
 - [Official card simulation instructions](https://docs.xendit.co/docs/cards-simulate-card-scenarios): processor-specific sandbox cards and authentication failure choices. Card credentials must be entered only on the hosted page; do not copy them into evidence/logs.
+
+## November 29 follow-up: Worker Incentives and Financial Setup
+
+Reviewed `b37ee9b3298577250f6b1986907331b4092a0dfd` (`test data and card payment implemented`) on `FINAL-CHANGES`; GitHub's branch head matched that commit before this work. This section supplements the historical November 28 results above.
+
+Implemented:
+
+- One Supervisor **Worker Earnings** table and Admin **Earnings / Allocation Rules** tabs. Daily grouping uses store, personnel worker and Manila handover date, distinct participated orders, summed saved earnings, and settlement items for that day. Search, date/status filters, 20-row server pagination and scoped details are supported. The store-wide distinct order total does not double-count split workers.
+- One **Amount per credit** input and effective date, with live three-credit preview. Rules remain versioned and prospective. Existing funded assignments keep their saved rates; odd-centavo rounding stays unchanged. Unfunded orders continue fulfillment without an incentive promise. Admin payout recording, private evidence and corrections remain inside details.
+- **Record Paid Subscription** wraps bill creation/selection, full receipt recording, Admin verification, contribution, reservation and activation in one idempotent transaction. Zero allocation needs no rule. **Allocate funds** uses only remaining verified/unreversed receipt funds. Existing plans/budgets are reused, and failures roll back the whole operation.
+- Service-charge percentages convert typed percentages to integer basis points. Optional approved markup has store-specific history. Only approved received batch costs supply the suggestion; missing cost/rate leaves manual pricing. The new Supervisor selling-price control uses store access and an expected-price check. Markup changes never reprice inventory or accepted orders.
+- New explicit `credits-practice-YYYY-MM-DD` / `credits-defense-2026-12-07` scenarios use 50 centavos per full credit and produce 50/100/150-centavo milestones. Legacy scenario names retain their original 200-centavo behavior and recorded manifests. New scenarios still refuse active-plan replacement and future completed dates. See the [manual walkthrough and scenario commands](DEFENSE_MANUAL_CHECKLIST.md).
+
+Working-database verification:
+
+- Applied only `2026_11_29_000001_create_product_markup_settings.php`, adding markup-version and selling-price audit tables.
+- MariaDB read queries confirmed the original worker 2 row remains **3 orders, 3 credits, 600 centavos, Unpaid**, dated November 28. Both unfiltered and settlement-filtered distinct totals reconcile.
+- Exercised combined receipt verification/allocation, same-key retry, prospective rule changes, approved-cost suggestion and Supervisor price override in an explicit MariaDB transaction, then rolled it back. No provider requests were made. Before/after comparison hashes match existing orders, stock, batches, personnel, plans, rules, earnings, budgets, movements, allocations, subscription bills/payments/verifications and scenario manifests.
+- The new 150-centavo scenario was exercised in isolated SQLite tests, not persisted over the existing 600-centavo practice scenario. No existing working rule was silently changed to 0.50.
+
+Commands executed from `backend/laravel` using `C:\xampp\php\php.exe` (PHP 8.2.12):
+
+```powershell
+php vendor/bin/phpunit --filter 'DefenseDemoTest|FinancialManagementTest|WorkerIncentiveFoundationTest|WorkerIncentiveWorkflowTest'
+php vendor/bin/phpunit --filter IncentiveSimplificationTest
+php vendor/bin/phpunit --filter ProductMarkupTest
+php vendor/bin/phpunit --filter 'IncentiveSimplificationTest|ProductMarkupTest'
+php vendor/bin/phpunit
+```
+
+Commands executed from `frontend`:
+
+```powershell
+npm.cmd test
+node --test tests/worker-incentives-ui.test.mjs
+npm.cmd run lint
+npm.cmd run build
+node tests/financial-browser-smoke.mjs
+node tests/worker-incentives-browser-smoke.mjs
+```
+
+Final follow-up results: **759 backend tests / 15,962 assertions passed** (isolated SQLite, 11m37s); **199 frontend tests passed**, plus the final targeted six-test Worker Incentives UI run. ESLint and the production build passed; the pre-existing large-chunk build warning remains. Financial/price browser checks passed at 1440px and 390px; Worker Incentives real-route checks passed for Admin, Supervisor and the existing staff route alias at both widths. `git diff --check` passed.
+
+Regression coverage includes 0.50 full / 0.25 split credits, immediate 0.50/1.00/1.50 posting, repeat handover processing, future rates and stale edits, insufficient funding, same-day and next-day grouping, Manila midnight boundaries, 21 daily rows over two pages, partial/paid/day-specific settlement, store isolation, zero/immediate/later allocation, duplicate submission, insufficient receipt balance, cross-store source rejection, full rollback, and approved 80.00 cost -> 96.00 suggestion -> 95.00 override through catalog and actual checkout APIs.
+
+Frontend/browser checks use production components with controlled HTTP fixtures, at 1440px and 390px. They cover navigation and role controls, search/pagination, date-scoped details, uncertain-response same-key retry, the live rate preview, funding preview, percentage conversion, searchable/direct-linked store selection, price override and horizontal overflow. They are not phone or hosted-provider observations.
+
+The existing one-store Xendit setup was preserved. Hosted card/GCash flows and physical phone/network checks were not rerun in this follow-up. No external payout, production money transfer or UAT was performed. The manuscript remains untouched.
+
+## Subsequent user-requested sample-data cleanup (November 29)
+
+After the implementation and tests above, the user requested removal of sample activity while keeping the products, and explicitly confirmed removal of both manually created Xendit test orders as well as the three generated orders. The earlier scenario balances and preservation checks above document the pre-cleanup state, not the current database.
+
+- Removed orders 1-5 and their local payment attempts/events, payments, preparation, pickup, handover, notifications and incentive records. No provider refund or external payment action was performed.
+- Removed generated accounts 9-12, the generated worker/cashier, sample subscription agreement/bill/receipt, incentive plan/rules/funding, generated receiving requests and the scenario manifest. The original four accounts and existing worker/cashier remain unchanged.
+- Preserved all **22 products**, **11 categories**, images, prices, store settings, batch dates and recorded unit costs. Restored **10 consumed units** from the deleted completed orders; canceled/released orders were not restocked twice. The four retained catalog batches formerly linked to generated receipts/accounts are now opening stock without those sample links; their generated cost-history rows were removed.
+- Rehearsed the entire deletion in a transaction and rolled it back, then saved a local ignored backup and applied the same cleanup with foreign-key enforcement enabled. Product/category/store/original-account/personnel fingerprints and physical-stock/batch totals passed the cleanup checks.
+- Post-cleanup application reads show **0 orders, 0 payments/attempts, 0 subscription records, 0 incentive plans/earnings/budgets**, four original accounts, one original worker and one original cashier. Admin and Supervisor financial/earnings reads passed. Old cached report snapshots were cleared inside this application's storage.
+
+No application functionality or manuscript content was removed. Optional demo commands are not automatic; invoking them later will create sample data again.

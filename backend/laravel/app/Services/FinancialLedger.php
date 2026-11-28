@@ -41,6 +41,8 @@ class FinancialLedger
                 'accounting_context' => app(AccountingContext::class)->current(),
                 'actor_id' => $actor, 'payload_hash' => $hash, 'created_at' => now()]);
             $result = match ($kind) {
+                'paid_subscription', 'allocate_receipt' => app(SubscriptionFunding::class)->save($actor, $store, $mode, $kind, $key, $input),
+                'markup' => app(ProductMarkup::class)->save($actor, $store, $input),
                 'agreement' => $this->agreement($store, $mode, $input),
                 'bill' => $this->bill($actor, $store, $mode, $input),
                 'void_bill' => $this->voidBill($actor, $store, $mode, $input),

@@ -21,7 +21,7 @@ test('Xendit hosted links accept documented TEST hosts and reject arbitrary/live
 });
 
 test('financial methods preserve default null versus an explicit empty allowlist', () => {
-  const form={expected_version:1,fee_enabled:false,rate_bps:0,digital_enabled:true,reason:'Reviewed methods'};
+  const form={expected_version:1,fee_enabled:false,rate_percent:'0',digital_enabled:true,reason:'Reviewed methods'};
   assert.equal(financialPayload('policy',{...form,digital_methods:null},'test','key').digital_methods,null);
   assert.deepEqual(financialPayload('policy',{...form,digital_methods:[]},'test','key').digital_methods,[]);
 });

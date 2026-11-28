@@ -5,6 +5,7 @@ import { StockPolicyForm } from '../stock-management/StockForms';
 import BatchCostEditor from './BatchCostEditor';
 import { formatCentavos } from '../../../services/money';
 import ProductImage from '../../ProductImage';
+import SellingPriceEditor from './SellingPriceEditor';
 
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
 const statusLabels = { active: 'Active', on_hold: 'On hold', expired: 'Expired', depleted: 'Empty' };
@@ -124,6 +125,7 @@ export default function ProductDetailsModal({ product, supervisor, onClose, onSa
           {pagination.total === 0 && <p className="py-6 text-sm text-gray-600">{request.includeEmpty ? 'No stock batches recorded.' : 'No batches with remaining stock. Include empty batches to see earlier receipts.'}</p>}
         </>}
         {supervisor && <StockPolicyForm item={product} onSaved={onSaved} onFailure={() => {}} />}
+        {supervisor && data && <SellingPriceEditor product={product} suggestion={data.pricing_suggestion} onSaved={onSaved} />}
       </div>
       <footer ref={pager} tabIndex={-1} className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-gray-200 bg-white px-5 py-3">
         <div aria-live="polite" className="text-xs text-gray-600">

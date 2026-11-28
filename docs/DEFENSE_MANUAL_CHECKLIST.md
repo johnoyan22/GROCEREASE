@@ -1,61 +1,63 @@
 # One-store practice and December 7 checklist
 
-Use Super Metro, **store 1**, for this one-store demonstration. Keep the current four login roles. Cashier and picker/packer records have no separate accounts.
+**Current database, November 29:** the user requested removal of all five test orders and generated sample accounts, personnel, subscriptions and incentives. That cleanup is complete. All 22 products, categories, images and stock were retained; 10 consumed units were restored. The original four accounts and existing worker/cashier remain. Scenario commands below are optional and will create sample activity again; run them only when that is explicitly wanted.
 
-## Safe setup and exact commands
+Use Super Metro, **store 1**. Cashiers, pickers and packers remain personnel; the four login roles are unchanged.
 
-From `backend/laravel` (use `C:\xampp\php\php.exe` instead of `php` if PHP is not on PATH):
+## Current workflow (November 29)
+
+- **Supervisor -> Worker Incentives** opens one **Worker Earnings** table: Name, Date, Orders Completed, Credits, Amount Earned, Status. Search and filter the Manila handover dates; View Details shows each saved earning and its settlement.
+- **Admin -> Worker Incentives** opens **Earnings**. Use the searchable store selector. **Allocation Rules -> Edit allocation rules** changes only future assignments. Enter **0.50** and an effective date; the preview shows **3 full credits = PHP 1.50**. Historical PHP 2 commitments/earnings are unchanged.
+- **Admin -> Financial Setup -> Subscriptions -> Record Paid Subscription** records and verifies a receipt, contributes the requested allocation, reserves it to the existing store plan and activates funded rules in one transaction. Choose an unpaid bill, or an uncovered coverage period under the current agreement. The amount follows the bill/agreement; Edit agreement controls future bill prices.
+- Set **Allocate to worker incentives** to **0.00** to record a receipt without funding. If no rule exists, a positive allocation requires the initial amount per credit. Receipt details offer **Allocate funds** for its remaining verified/unreversed balance.
+- **Available for new orders** is usable capacity under the effective active rule. **Earned but unpaid** is a separate liability, already covered by reserved funds. Financial Setup history, billing details, and Allocation Rules -> History and corrections retain the older controls. Payout recording/correction is available to Admin from earning details; GrocerEase does not transfer money.
+
+## Safe scenario commands
+
+From `backend/laravel` (use `C:\xampp\php\php.exe` if PHP is not on PATH):
 
 ```powershell
 php artisan migrate --path=database/migrations/2026_11_28_000001_create_demo_scenarios_table.php
+php artisan migrate --path=database/migrations/2026_11_29_000001_create_product_markup_settings.php
 php artisan config:clear
-php artisan grocerease:demo --store=1 --scenario=practice-2026-11-28 --dry-run
-php artisan grocerease:demo --store=1 --scenario=practice-2026-11-28
+# NEW PHP 0.50 scenario: use today's Manila date, after resolving the active-plan conflict below.
+php artisan grocerease:demo --store=1 --scenario=credits-practice-2026-11-29 --dry-run
+php artisan grocerease:demo --store=1 --scenario=credits-practice-2026-11-29
 ```
 
-The migration was already applied to the working database. It only adds `demo_scenarios`. Do not use `migrate:fresh`, truncate, delete existing orders, or rewrite historical batches/costs.
+Both additive migrations are applied to the working database. No database reset is needed. A new scenario requires `GROCEREASE_DEMO=true`, an active demo-marked store, fees OFF, compatible PHP 1,000 monthly agreement, and an eligible pickup window that started at least nine minutes ago. Never invent future completed orders. Change the practice date to today's Manila date when running on another day.
 
-Prerequisites: `GROCEREASE_DEMO=true`, an active demo-marked selected store, valid operating/pickup hours, existing checkout/tax-reference setup, optional service fees OFF, and no conflicting active incentive plan. A new scenario name must match **today in Asia/Manila**. A repeat returns the existing scenario and current inspection values without recreating it.
+The command refuses to overwrite or pause any active plan. For a separate synthetic scenario, review **Allocation Rules -> History and corrections -> Edit status** and explicitly pause only your clearly labeled practice plan, with a reason. Keep its earned-unpaid reservations. If the active plan is genuine, use an isolated demo environment instead. Normal manual subscription funding reuses the store's current plan and does not require pausing it.
 
-The command creates its own clearly named products, deliveries, personnel and synthetic accounts. It leaves original products, expiry dates, unknown costs and reorder levels alone. Its passwords are random, hashed and not supplied as shared logins. Inspect through existing authorized accounts. A disclosed synthetic timeline earlier today queues the three orders and fulfills them sequentially; it never creates a future completed transaction. Run after the first eligible pickup window starts plus nine minutes.
-
-The November 28 practice scenario already exists: orders **3, 4, 5**, worker **2**, cashier membership **2**, bill/receipt/contribution/plan/allocation **1**, manifest **2**. Repeating the command is safe. See the separate evidence document for exact balances and preservation checks.
-
-### Conflicts
-
-The command refuses to overwrite an active plan or a different/inactive subscription agreement. Do not deactivate genuine/non-fixture plans for convenience. For isolated COP-only practice, create a separately named demo store through Admin, configure its normal hours and checkout prerequisites, and pass its explicit store ID; leave its digital payments unavailable. This does not enable a second payment merchant. For a one-store hosted defense, keep the configured store and resolve only your own clearly labeled practice plan as described below, or use a separate demo database/environment without altering working records.
-
-Existing compatible PHP 1,000 monthly agreements are reused without changes. A new scenario bills the next uncovered period; a defense-day receipt may therefore prepay a later coverage period. Its actual payment-record date and completed orders remain on the current Manila date. No recurring charge is initiated.
+The November 28 scenario was cleared at the user's request. Its earlier references and PHP 6 outcome in the evidence notes describe the state before cleanup. There are currently no subscription agreements, incentive plans or earned balances. New `credits-...` scenarios, if intentionally created later, create their own worker and three completed COP orders, earning **PHP 0.50, PHP 1.00, PHP 1.50** cumulatively. Each contributes PHP 200: **PHP 198.50 outside plans, PHP 1.50 reserved/unpaid, zero paid out** initially; PHP 800 of the receipt remains unallocated, not profit. Store totals always include any later activity.
 
 ## Prepare on December 7, 2026
 
-1. Confirm the machine clock/date, MariaDB, Laravel, Vite and the intended network connection. Confirm Super Metro's December 7 hours and pickup exceptions in Supervisor settings. Do not invent future completions before the day.
-2. Run after the first valid pickup window starts plus nine minutes. If an early defense requires different demo hours, configure them explicitly through the normal Supervisor controls in advance; the command will not silently change store hours.
-3. In **Admin → Worker Tip Incentives → Super Metro → Allocation Rules**, review the `DEMO practice-2026-11-28` plan. Explicitly save it as **inactive**, with a reason, to permit a separate defense plan. Do not return its earned-unpaid reservation or record a payout that did not happen. This is an explicit Admin action through versioned rules, not a seeder overwrite.
-4. Run:
+1. Check MariaDB/Laravel/Vite, the Manila clock, and the store's operating/pickup settings. Run after the first eligible pickup window starts plus nine minutes.
+2. Explicitly pause only your own old synthetic plan through History and corrections as above; keep earned liabilities intact.
+3. Run **on December 7**:
 
 ```powershell
-php artisan grocerease:demo --store=1 --scenario=defense-2026-12-07 --dry-run
-php artisan grocerease:demo --store=1 --scenario=defense-2026-12-07
+php artisan grocerease:demo --store=1 --scenario=credits-defense-2026-12-07 --dry-run
+php artisan grocerease:demo --store=1 --scenario=credits-defense-2026-12-07
 ```
 
-5. Save the returned references. New completed orders and earnings must show December 7. November 28 practice records remain historical. Do not change their dates or delete them to make today's cards look populated.
+Save the returned worker/order references. The new worker's December 7 row must show **3 orders, 3 credits, PHP 1.50, Unpaid** in Admin and Supervisor. Existing scenarios are rerunnable; no stock, earnings or dates are rewritten. New scenarios bill the next uncovered subscription period, which can be a prepayment; completed orders and receipt-record dates stay on the current Manila date.
 
-Each scenario contributes PHP 200, with PHP 194 outside the plan, PHP 6 reserved, and zero disbursed initially. Its worker has three distinct orders, three credits, PHP 6 unpaid and zero paid. Existing store totals include earlier activity: if practice remains unpaid, both scenarios together reserve PHP 12, not PHP 6. Check **scenario deltas** separately from the cumulative store budget. The remaining PHP 800 per subscription receipt is unallocated receipt value, not net profit.
+## Short manual walkthrough
 
-## Inspect the functional results
+1. **Admin -> Worker Incentives -> Allocation Rules:** select Super Metro and verify/set **0.50**, effective today. Existing orders keep their saved rates.
+2. **Admin -> Financial Setup -> Subscriptions -> Record Paid Subscription:** choose an unpaid bill or uncovered coverage, enter the receipt reference, and allocate **1.50**. With the effective 0.50 rule, preview must show **3 full orders**. Confirm once. If starting with no rule, set the initial 0.50 rate in this same form.
+3. Complete three new funded COP orders through actual worker assignment, preparation reviews, confirmed cashier payment, pickup verification and handover. Use the same combined worker. **Admin -> Worker Incentives -> Earnings**, then **Supervisor -> Worker Incentives -> Worker Earnings**: select the handover date and find **3 / 3 / PHP 1.50 / Unpaid**. The first and second completions already earn 0.50 and 1.00; there is no three-order threshold. Two separate workers sharing one order earn 0.25 each.
+4. **Admin -> Financial Setup -> Settings -> Configure Product Markup:** save a supermarket-approved **20%** suggestion. For a product with a genuine approved received unit cost of **80.00**, **Supervisor -> Store Products -> View Details -> Selling Price** shows received date and **96.00** suggested price. Click **Use suggested price**, change it to **95.00**, then **Save selling price**. Shopper **Browse Products** and checkout must show/charge **95.00** for one unit (fees remain OFF). Missing cost/markup leaves manual pricing available.
+5. From an earning's **View Details**, Admin can record an externally made payout, inspect **Payment details**, and correct/review it. Never record a payout that did not happen. Settlement status belongs to that day's actual earning items, not the lifetime balance.
 
-- [ ] **Admin Dashboard:** database-backed user/role counts, completed-pickup Sales, verified collections, subscriptions and separate incentive balances. Refresh; do not compare collections with Sales unless their eligibility/period matches.
-- [ ] **Admin → Role Management:** four roles, search and pagination. Change a test staff account through the normal flow and verify stale/unauthorized access is denied. Do not remove the last active Admin or alter your own role unsafely.
-- [ ] **Admin / Supervisor → Store Workers → Cashier:** active personnel, correct store scope and search. Cashiers do not increase user counts. Existing transactions retain their cashier snapshot after personnel edits.
-- [ ] **Admin → Financial Management → select Super Metro:** subscription bill/receipt verification, PHP 200 approved contribution, available/reserved/disbursed values and private evidence clearly marked synthetic. Service charges remain OFF and separate.
-- [ ] **Admin → Worker Tip Incentives → select Super Metro:** separate demo plan, PHP 2 illustrative rate, PHP 6 allocation; capacity is used by three funded commitments. No actual transfer occurs.
-- [ ] **Supervisor → Worker Tip Incentives:** search the relevant `DEMO practice...` or `DEMO defense...` worker. Three orders and three credits, not six. First/second/third order earnings are PHP 2/PHP 4/PHP 6; three is a milestone, not a quota.
-- [ ] **Supervisor → completed orders:** correct synthetic shopper, all three distinct references, preparation reviews, cashier confirmation, pickup verification and handover history.
-- [ ] **Inventory / Supervisor stock pages:** scenario SKU/batch references, two tomato-sauce deliveries with different expiries, received dates, FEFO consumption, correct remaining stock and zero scenario reservations. The sponge has no expiry or invented mass metadata.
-- [ ] Submit one additional stock receipt and observe Pending Stock Approvals increase; approve/reject it and refresh. Repeat with a correction. Another store's request must not appear. Receipt approval must not inflate the correction-only Stock Updates Today.
-- [ ] **Sales report:** use the same Manila date/store/provenance as the Sales card. The practice scenario alone adds PHP 300 merchandise sales. Optional cost view uses only captured fixture costs (PHP 180); it does not infer old unknown costs.
-- [ ] Repeat the same scenario command: same references and no extra funding, orders, stock receipts or earnings. A new conflicting scenario must be refused.
+## Other inspection checks
+
+- [ ] Pending Stock Approvals counts own-store receipts and corrections; Stock Updates Today remains correction-only.
+- [ ] Old practice batches/costs/reorder levels and Sales report totals are unchanged. Food fixture expiries remain December 10-January 31, with two tomato deliveries and FEFO. Sponge expiry stays empty.
+- [ ] The new funding controls do not enable digital payments for another store or change service charges. **Settings -> Configure Payment Rules** shows store methods and links to **COP Management**; provider configuration is under details.
+- [ ] Repeat an existing scenario or the same request key: no extra receipts, contributions, orders or earnings. An uncertain form result locks its inputs and retries the same request.
 
 ## Hosted Xendit card test — separate from seeded COP orders
 
@@ -76,7 +78,7 @@ Existing development secret/business ID/callback token stay on the backend. Do n
 4. Open the hosted checkout. Use the appropriate Philippine/test-processor card from [Xendit's official card simulation table](https://docs.xendit.co/docs/cards-simulate-card-scenarios). Enter card data, test CVV and any challenge response **only on Xendit's page**. Do not put card numbers, CVV, PIN, OTP or unmasked forms into application inputs, logs, scripts, evidence or screenshots. Card/ACS behavior can vary by processor; follow the table for the account in use.
 5. **Success:** choose a published successful frictionless scenario, or complete the supported challenge successfully. Returning to GrocerEase alone is not success. Refresh and verify an authenticated callback/provider reconciliation establishes the matching full capture and one payment record. A paid waiting order can increase collections while remaining absent from completed-pickup Sales.
 6. **Failure:** use the documented challenge failure flow (for example, `UNAUTHENTICATED` or `CANCELLED_AUTHENTICATION` where the account's ACS simulator offers it). Verify the order remains unpaid without a verified payment or worker earnings. Cancel/release through normal application controls; do not manually write Paid or fabricate evidence.
-7. Check duplicate callback delivery, retries, safe expiry/cancellation and late-payment review. Duplicate notifications must not create a second payment, order, stock deduction or earning. Do not fulfill extra hosted test orders against the three-order fixture worker without a separately approved funding decision; the illustrative plan has already committed its PHP 6.
+7. Check duplicate callback delivery, retries, safe expiry/cancellation and late-payment review. Duplicate notifications must not create a second payment, order, stock deduction or earning. Do not fulfill extra hosted test orders against the three-order fixture worker without a separately approved funding decision; the illustrative plan has already committed its full scenario allocation (PHP 1.50 for the new credit scenarios).
 
 References: [Payment Session API](https://docs.xendit.co/apidocs/create-session), [v3 Payment Request/API version](https://docs.xendit.co/apidocs/get-payment-request), [PH channel limits](https://docs.xendit.co/docs/available-payment-methods), [test-mode channel setup](https://docs.xendit.co/docs/payments-integration-setup). Sessions use hosted `PAYMENT_LINK`; v3 reconciliation uses `api-version: 2024-11-11`. Card authentication alone is not captured payment evidence.
 

@@ -563,6 +563,7 @@ export function getFinancialBill(store, bill, _mode, page = 1, { signal } = {}) 
   return sendRequest(`/admin/financial/${encodeURIComponent(store)}/bills/${encodeURIComponent(bill)}?${new URLSearchParams({ page })}`, { signal, cache: 'no-store' });
 }
 export function postFinancial(store, action, body) { return writeAction(`/admin/financial/${encodeURIComponent(store)}/${encodeURIComponent(action)}`, 'POST', accountingFields(body)); }
+export function updateSupervisorPrice(item, body) { return writeAction(`/supervisor/inventory/items/${encodeURIComponent(item)}/price`, 'PUT', body); }
 
 export function getStorePickupSettings(id, { signal } = {}) {
   return sendRequest(`/admin/stores/${encodeURIComponent(id)}/pickup-settings`, { signal, cache: 'no-store' });

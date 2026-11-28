@@ -41,6 +41,7 @@ class WorkerIncentives
                 'accounting_context' => app(AccountingContext::class)->current(),
                 'actor_id' => $actor, 'payload_hash' => $hash, 'created_at' => now()]);
             $result = match ($action) {
+                'configure' => $this->configure($actor, $record, $mode, $in),
                 'plan', 'rules' => $this->rules($actor, $record, $mode, $action, $in),
                 'allocate', 'return_unused' => $this->allocation($actor, $store, $mode, $action, $key, $in),
                 'payment' => $this->payment($actor, $store, $mode, $in),
@@ -52,6 +53,23 @@ class WorkerIncentives
                 'entity' => 'worker_'.$action.':'.$result['id'], 'actor_id' => $actor, 'reason' => $in['reason'], 'after' => json_encode($result), 'created_at' => now()]);
             return $result;
         }, 3);
+    }
+
+    public function selectedPlan(int $store, string $mode): ?object
+    {
+        return DB::table('worker_incentive_plans')->where(['store_id' => $store, 'mode' => $mode])->whereIn('status', ['active', 'inactive'])
+            ->orderByRaw("CASE WHEN status = 'active' THEN 0 ELSE 1 END")->orderByDesc('id')->lockForUpdate()->first();
+    }
+
+    private function configure(int $actor, Store $store, string $mode, array $in): array
+    {
+        $plan = $this->selectedPlan($store->store_id, $mode);
+        abort_unless(($in['expected_plan_id'] ?? null) === ($plan ? (int)$plan->id : null), 409, 'The selected plan changed. Refresh before saving.');
+        abort_unless((int)($in['expected_version'] ?? -1) === (int)($plan?->version ?? 0), 409, 'The incentive rule changed. Refresh before saving.');
+        if (!$plan) return $this->rules($actor, $store, $mode, 'plan', $in + ['name' => 'Store worker incentives']);
+        $rate = FinancialMoney::parse($in['rate'], 'rate');
+        $status = $plan->status === 'active' || $this->capacity($plan->id) >= $rate ? 'active' : 'inactive';
+        return $this->rules($actor, $store, $mode, 'rules', $in + ['id' => $plan->id, 'status' => $status]);
     }
 
     private function rules(int $actor, Store $store, string $mode, string $action, array $in): array

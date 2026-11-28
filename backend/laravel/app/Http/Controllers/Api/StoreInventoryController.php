@@ -53,6 +53,7 @@ class StoreInventoryController extends Controller
                 ->offset(($page - 1) * 5)->limit(5)->get()->map->receivingData();
 
             return response()->json(['store' => $this->storeData($store),
+                'pricing_suggestion' => $request->user()->role?->slug === 'supervisor' ? app(\App\Services\ProductMarkup::class)->suggestion($inventory) : null,
                 'store_inventory_id' => $inventory->store_inventory_id, 'batches' => $batches,
                 'pagination' => ['current_page' => $page, 'last_page' => $lastPage, 'per_page' => 5, 'total' => $total,
                     'from' => $total ? ($page - 1) * 5 + 1 : null, 'to' => $total ? min($page * 5, $total) : null],
@@ -94,6 +95,25 @@ class StoreInventoryController extends Controller
                 'sku' => 'This SKU is already used by a product in your store.',
             ]);
         }
+    }
+
+    public function supervisorPrice(Request $request, int $item): JsonResponse
+    {
+        return DB::transaction(function () use ($request, $item) {
+            $context = app(\App\Services\StoreStaffAccess::class)->resolve($request->user(), ['supervisor']);
+            $inventory = app(\App\Services\StoreStaffAccess::class)->inventory($context['store'], $item);
+            abort_if(array_diff(array_keys($request->all()), ['selling_price', 'expected_price']), 422, 'Unsupported price field.');
+            $in = $request->validate(['selling_price' => ['required', 'string', 'regex:/^(0|[1-9][0-9]{0,7})(\.[0-9]{1,2})?$/D'], 'expected_price' => ['required', 'string']]);
+            abort_unless($in['expected_price'] === $inventory->selling_price, 409, 'The selling price changed. Refresh before saving.');
+            $toCents = fn ($value) => (int)explode('.', $value)[0] * 100 + (int)str_pad(explode('.', $value)[1] ?? '', 2, '0');
+            $cents = $toCents($in['selling_price']);
+            $previous = $toCents($inventory->selling_price);
+            if ($cents !== $previous) {
+                DB::table('selling_price_changes')->insert(['store_inventory_id' => $item, 'actor_id' => $context['user']->id, 'previous_centavos' => $previous, 'new_centavos' => $cents, 'created_at' => now()]);
+                $inventory->selling_price = $in['selling_price']; $inventory->save();
+            }
+            return response()->json(['message' => 'Selling price saved.', 'selling_price' => $inventory->selling_price]);
+        }, 3);
     }
 
     public function update(Request $request, string $item): JsonResponse

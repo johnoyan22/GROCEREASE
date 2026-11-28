@@ -5,6 +5,7 @@ export const workerRole = value => ({ picker: 'Picker', packer: 'Packer', picker
 export const creditLabel = units => { const value = Number(units); return String(Math.trunc(value / 1000)) + (value % 1000 ? '.'+String(value % 1000).padStart(3, '0').replace(/0+$/, '') : ''); };
 export function incentivePayload(action, form, mode, idempotencyKey) {
   const base = { mode, idempotency_key: idempotencyKey, reason: form.reason };
+  if (action === 'configure') return { ...base, rate: form.rate, effective_on: form.effective_on, expected_plan_id: form.expected_plan_id ?? null, expected_version: Number(form.expected_version) };
   if (action === 'plan') return { ...base, name: form.name, rate: form.rate, effective_on: form.effective_on };
   if (action === 'rules') return { ...base, id: Number(form.id), expected_version: Number(form.expected_version), rate: form.rate, effective_on: form.effective_on, status: form.status };
   if (['allocate', 'return_unused'].includes(action)) return { ...base, id: Number(form.id), expected_version: Number(form.expected_version), amount: form.amount };
@@ -12,4 +13,10 @@ export function incentivePayload(action, form, mode, idempotencyKey) {
     method: form.method, reference: form.reference, already_paid: Boolean(form.already_paid) };
   if (action === 'correct_payment') return { ...base, id: Number(form.id), kind: form.kind, ...(form.kind === 'record_error_no_payment' ? { confirm_no_payment_made: Boolean(form.confirm_no_payment_made) } : {}) };
   throw new Error('Unsupported incentive action.');
+}
+
+export function ratePreview(rate, credits = 3) {
+  if (!/^(0|[1-9][0-9]{0,7})(\.[0-9]{1,2})?$/.test(rate)) return 0;
+  const [whole, fraction = ''] = rate.split('.');
+  return (Number(whole) * 100 + Number(fraction.padEnd(2, '0'))) * credits;
 }

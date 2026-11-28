@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { createServer } from 'vite';
-import { incentivePayload, creditLabel } from '../src/services/worker-incentives.js';
+import { incentivePayload, creditLabel, ratePreview } from '../src/services/worker-incentives.js';
 
 const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost:5173/' });
 for (const name of ['window','document','sessionStorage','HTMLElement','HTMLInputElement','HTMLTextAreaElement','Event','MouseEvent']) Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] });
@@ -13,7 +13,7 @@ const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 let server, Workspace, MemoryRouter, root, calls, read, write;
 const paged = (data, page = 1, total = data.length, last = 1) => ({ data, current_page: page, total, last_page: last });
-const worker = { worker_id: 7, full_name: 'Casey Worker', work_type: 'picker_packer', status: 'active', orders_contributed: 1, credit_units: 1000, earned_centavos: 1001, unpaid_centavos: 1001, paid_centavos: 0 };
+const worker = { worker_id: 7, full_name: 'Casey Worker', work_type: 'picker_packer', status: 'active', handover_date: '2026-11-20', orders_completed: 1, settlement_status: 'Unpaid', orders_contributed: 1, credit_units: 1000, earned_centavos: 1001, unpaid_centavos: 1001, paid_centavos: 0 };
 const summary = { earned_centavos: 1001, unpaid_centavos: 1001, paid_centavos: 0, distinct_orders: 1, credit_units: 1000 };
 const plan = { id: 3, name: 'Funded plan', status: 'inactive', version: 1, latest_rate_centavos: 1001, latest_effective_on: '2026-11-20', current_rate_centavos: 1001, capacity_centavos: 0, allocated_centavos: 0, committed_centavos: 0, earned_centavos: 0, unpaid_centavos: 0 };
 const earnings = [{ id: 11, order_reference: 'GE-ORD-00000002', order_id: 2, role: 'picking', credit_units: 500, amount_centavos: 501, earned_at: '2026-11-20 07:20:00', payment_id: null }, { id: 12, order_reference: 'GE-ORD-00000002', order_id: 2, role: 'packing', credit_units: 500, amount_centavos: 500, earned_at: '2026-11-20 07:20:00', payment_id: null }];
@@ -48,6 +48,7 @@ beforeEach(t => {
     if (/\/workers\/7$/.test(url.pathname)) return json({ worker, records: paged(earnings) });
     if (/\/records\/payment\/1$/.test(url.pathname)) return json({ record: { id: 1, type: 'payment', status: 'payment_recorded', amount_centavos: 1001, worker_name: worker.full_name }, payment: { id: 1 }, records: paged([]), correction: null });
     const section = url.searchParams.get('section');
+    if (section === 'allocation_rules') return json({ store: {store_id:1,store_name:'Scoped store'}, today:'2026-11-20', rule:{ plan, latest:{rate_centavos:1001,effective_on:'2026-11-20'}, effective:{rate_centavos:1001} } });
     return json({ store: { store_id: 1, store_name: 'Scoped store' }, today: '2026-11-20', mode: url.searchParams.get('mode'), summary,
       records: section === 'plans' ? paged([plan]) : section === 'records' ? paged([{ type: 'payment', id: 1, reference: 'WIP-00000001', worker_name: worker.full_name, amount_centavos: 1001, status: 'payment_recorded', occurred_at: '2026-11-20 07:20:00' }]) : paged([worker], Number(url.searchParams.get('page') || 1), 25, 2) });
   };
@@ -61,10 +62,11 @@ beforeEach(t => {
 afterEach(async () => { if (root) await act(async () => root.unmount()); root = null; });
 after(async () => { await server.close(); dom.window.close(); });
 
-test('Supervisor sees the two read-only tabs, distinct orders and credits without privileged controls', async () => {
+test('Supervisor opens one daily earnings table with exact columns and no privileged controls', async () => {
   await mount();
-  assert.match(document.body.textContent, /Worker Tip Incentive Management/);
-  assert.ok(btn('Earned Incentives')); assert.ok(btn('Incentive Records'));
+  assert.match(document.body.textContent, /Worker Earnings/);
+  assert.equal(btn('Earned Incentives'),undefined); assert.equal(btn('Incentive Records'),undefined);
+  assert.deepEqual([...document.querySelectorAll('thead th')].map(el=>el.textContent), ['Name','Date','Orders Completed','Credits','Amount Earned','Status']);
   assert.equal(btn('Allocation Rules'), undefined); assert.equal(btn('Record payment already made'), undefined);
   assert.equal(control('Store'), undefined); assert.match(document.body.textContent, /Casey Worker/);
   assert.equal(document.querySelectorAll('tbody tr').length, 1);
@@ -87,13 +89,13 @@ test('stale worker searches cannot overwrite a newer result and network errors r
   read = original; await click('Retry'); assert.match(document.body.textContent, /Casey Worker/);
 });
 
-test('an uncertain Admin plan submission keeps its key and immutable fields for a safe same-request retry', async () => {
+test('an uncertain Admin rule submission keeps its key and immutable fields for a safe same-request retry', async () => {
   const posts = []; write = async (_url, body) => { posts.push(body); return posts.length === 1 ? json({ message: 'Outcome uncertain' }, 503) : json({ result: { id: 3 } }); };
-  await mount('admin', '?store=1'); await click('+ Create inactive plan');
-  await fill('Plan name', 'Inactive plan'); await fill('Incentive per full order credit (PHP)', '10.01'); await fill('Reason', 'Approved isolated test');
-  await click('Create inactive plan'); assert.match(document.body.textContent, /Outcome uncertain/);
-  assert.equal(document.querySelector('button[aria-label="Close dialog"]').disabled, true); assert.equal(control('Plan name').disabled, false);
-  assert.equal(control('Plan name').closest('fieldset').disabled, true);
+  await mount('admin', '?store=1'); assert.ok(btn('Earnings')); await click('Allocation Rules'); await click('Edit allocation rules');
+  await fill('Amount per credit (\u20b1)', '0.50'); assert.match(document.body.textContent,/3 full credits =.*1\.50/);
+  await click('Save allocation rules'); assert.match(document.body.textContent, /Outcome uncertain/);
+  assert.equal(document.querySelector('button[aria-label="Close dialog"]').disabled, true); assert.equal(control('Amount per credit (\u20b1)').disabled, false);
+  assert.equal(control('Amount per credit (\u20b1)').closest('fieldset').disabled, true);
   await click('Retry same request'); assert.equal(posts.length, 2); assert.deepEqual(posts[0], posts[1]);
   assert.match(posts[0].idempotency_key, /^[a-f0-9-]{36}$/); assert.equal(posts[0].status, undefined); assert.equal(posts[0].actor_id, undefined);
   assert.equal(document.querySelector('dialog'), null);
@@ -101,8 +103,7 @@ test('an uncertain Admin plan submission keeps its key and immutable fields for 
 
 test('selected unpaid entries determine the displayed amount and the payload contains only identities and attestation', async () => {
   const posts = []; write = async (_url, body) => { posts.push(body); return json({ result: { id: 1 } }); };
-  await mount('admin', '?store=1&tab=records'); await click('Record payment already made');
-  await fill('Worker', '7');
+  await mount('admin', '?store=1'); await click('View Details'); await click('Record payment already made');
   const dialog = document.querySelector('dialog');
   for (const el of dialog.querySelectorAll('input[type="checkbox"]')) await act(async () => el.click()); await settle();
   assert.match(dialog.textContent, /2 selected/); assert.match(dialog.textContent, /10.01/);
@@ -115,7 +116,7 @@ test('selected unpaid entries determine the displayed amount and the payload con
 
 test('direct worker details are store-scoped and Supervisor payment details never fetch private evidence', async () => {
   await mount('supervisor', '?worker=9'); assert.match(document.body.textContent, /Worker not found in your store/);
-  await click('Close'); await click('Incentive Records'); await click('View Details');
+  await click('Close'); await click('View Details');
   assert.equal(btn('View private payment reference'), undefined); assert.equal(btn('Correct / review record'), undefined);
   assert.equal(calls.filter(c => c.url.includes('/evidence')).length, 0); assert.doesNotMatch(document.body.textContent, /PRIVATE EVIDENCE/);
 });
@@ -124,5 +125,6 @@ test('payloads preserve exact money strings, omit invented balances and distingu
   const base = { id: 3, expected_version: 2, amount: '10.01', reason: 'Reason', earned_centavos: 9999 };
   assert.deepEqual(incentivePayload('allocate', base, 'test', 'key'), { mode: 'test', idempotency_key: 'key', reason: 'Reason', id: 3, expected_version: 2, amount: '10.01' });
   assert.equal(incentivePayload('correct_payment', { ...base, kind: 'review_external_payment' }, 'test', 'key').confirm_no_payment_made, undefined);
+  assert.equal(ratePreview('0.50'),150); assert.equal(ratePreview('0.75'),225);
   assert.equal(creditLabel(500), '0.5'); assert.equal(creditLabel(1000), '1'); assert.equal(creditLabel(1500), '1.5');
 });

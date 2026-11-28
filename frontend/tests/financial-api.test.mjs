@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { getFinancialBill, getFinancialWorkspace, postFinancial } from '../src/services/api.js';
-import { financialPayload, phpInput } from '../src/services/financial.js';
+import { financialPayload, phpInput, percentBps } from '../src/services/financial.js';
 import { formatCentavos } from '../src/services/money.js';
 const originalFetch = globalThis.fetch, originalDocument = globalThis.document;
 test('financial and report display retains exact cents at the supported large-integer boundary', () => {
@@ -27,4 +27,16 @@ test('financial posting preserves decimal strings and retry UUID, excludes forge
   globalThis.fetch=async (url,options) => { if(url.endsWith('csrf-cookie')) return Response.json({}); calls++; assert.match(url,/\/7\/contribute$/); assert.equal(options.headers['X-XSRF-TOKEN'],'qa=token'); assert.deepEqual(JSON.parse(options.body),Object.fromEntries(Object.entries(payload).filter(([key])=>key!=="mode"))); return Response.json({result:{id:4}}); };
   await postFinancial(7,'contribute',payload); await postFinancial(7,'contribute',payload); assert.equal(calls,2);
   assert.equal(phpInput(4294967295),'42949672.95');
+});
+
+test('combined receipt allocation preserves exact cents, source identity and retry key; percent controls convert once', () => {
+  const f={reason:'Approved receipt',bill_id:12,amount:'1000.00',paid_on:'2026-11-29',method:'cash',evidence:'Receipt 1',allocation:'1.50',initial_rate:'0.50',balance:999,actor_id:4};
+  const p=financialPayload('paid_subscription',f,'test','same-key');
+  assert.equal(p.id,12);assert.equal(p.allocation,'1.50');assert.equal(p.rate,'0.50');assert.equal(p.amount,'1000.00');assert.equal(p.expected_version,undefined);assert.equal(p.balance,undefined);assert.equal(p.actor_id,undefined);
+  assert.deepEqual(p,financialPayload('paid_subscription',f,'test','same-key'));
+  assert.equal(financialPayload('paid_subscription',{...f,bill_id:'',allocation:'0.00'},'test','key').allocation,'0.00');
+  assert.equal(percentBps('3'),300); assert.equal(percentBps('20'),2000);assert.equal(percentBps('3.25'),325);
+  assert.throws(()=>percentBps('3.001'));
+  assert.equal(financialPayload('markup',{expected_version:0,markup_percent:'20',approval_note:'Store approval',reason:'Approved'},'test','key').rate_bps,2000);
+  assert.equal(financialPayload('markup',{expected_version:1,markup_percent:'',reason:'Clear suggestion'},'test','key').rate_bps,null);
 });

@@ -8,6 +8,40 @@ use Illuminate\Support\Facades\DB;
 
 class WorkerIncentiveQueries
 {
+    /** UTC timestamps, explicit Manila date; independent of the database/session timezone. */
+    private function daySql(): string
+    {
+        return DB::getDriverName() === 'sqlite' ? "date(e.earned_at, '+8 hours')" : 'DATE(DATE_ADD(e.earned_at, INTERVAL 8 HOUR))';
+    }
+
+    public function daily(int $store, string $mode, array $f): array
+    {
+        $q = $this->period($this->earnings($store, $mode), 'e.earned_at', $f)
+            ->join('workers as w', 'w.worker_id', '=', 'e.worker_id')->where('w.store_id', $store);
+        if (!empty($f['q'])) $q->where('w.full_name', 'like', '%'.$f['q'].'%');
+        if (!empty($f['worker_id'])) $q->where('e.worker_id', $f['worker_id']);
+        $day = $this->daySql();
+        $grouped = (clone $q)->select('e.store_id', 'e.worker_id', 'w.full_name')->selectRaw($day.' as handover_date')
+            ->selectRaw('COUNT(DISTINCT e.order_id) as orders_completed, SUM(e.credit_units) as credit_units, SUM(e.amount_centavos) as earned_centavos, SUM(CASE WHEN i.id IS NULL THEN e.amount_centavos ELSE 0 END) as unpaid_centavos, SUM(CASE WHEN i.id IS NOT NULL THEN e.amount_centavos ELSE 0 END) as paid_centavos')
+            ->groupBy('e.store_id', 'e.worker_id', 'w.full_name')->groupByRaw($day);
+        $rows = DB::query()->fromSub($grouped, 'days')->select('days.*')->selectRaw("CASE WHEN unpaid_centavos = 0 THEN 'Paid' WHEN paid_centavos = 0 THEN 'Unpaid' ELSE 'Partially paid' END as settlement_status");
+        if (($f['settlement'] ?? 'all') !== 'all') $rows->whereRaw(match ($f['settlement']) {
+            'paid' => 'unpaid_centavos = 0', 'partial' => 'unpaid_centavos > 0 AND paid_centavos > 0', default => 'paid_centavos = 0 AND unpaid_centavos > 0',
+        });
+        // A split order is counted once across the store, even if two daily worker rows participate.
+        $orders = (clone $q)->whereIn('e.worker_id', (clone $rows)->select('worker_id')->whereColumn('days.handover_date', DB::raw($day)))->distinct()->count('e.order_id');
+        return ['records' => $rows->orderByDesc('handover_date')->orderBy('full_name')->orderBy('worker_id')->paginate(20), 'distinct_orders' => $orders];
+    }
+
+    public function allocationRule(int $store, string $mode): array
+    {
+        $plan = app(WorkerIncentives::class)->selectedPlan($store, $mode);
+        $latest = $plan ? DB::table('worker_incentive_rules')->where('plan_id', $plan->id)->orderByDesc('id')->first() : null;
+        $effective = $plan ? DB::table('worker_incentive_rules')->where('plan_id', $plan->id)->where('effective_on', '<=', now('Asia/Manila')->format('Y-m-d'))->orderByDesc('effective_on')->orderByDesc('id')->first() : null;
+        return ['plan' => $plan, 'latest' => $latest, 'effective' => $effective,
+            'available_for_new_orders_centavos' => $plan && $plan->status === 'active' && $effective ? app(WorkerIncentives::class)->capacity($plan->id) : 0];
+    }
+
     public function period(Builder $query, string $column, array $filters): Builder
     {
         if (!empty($filters['from'])) $query->where($column, '>=', CarbonImmutable::parse($filters['from'], 'Asia/Manila')->startOfDay()->utc()->format('Y-m-d H:i:s'));

@@ -29,7 +29,7 @@ const navItems = [
   { path: '/admin/staff', label: 'Staff Management', icon: UsersRound },
   { path: '/admin/roles', label: 'Role Management', icon: KeyRound },
   { path: '/admin/financial', label: 'Financial Setup', icon: CircleDollarSign },
-  { path: '/admin/worker-incentives', label: 'Worker Tip Incentives', icon: CircleDollarSign },
+  { path: '/admin/worker-incentives', label: 'Worker Incentives', icon: CircleDollarSign },
   { path: '/admin/cop', label: 'COP Management', icon: Ban },
   { path: '/admin/transactions', label: 'Transactions', icon: CircleDollarSign },
   { path: '/admin/reports', label: 'Reports', icon: FileBarChart2 },

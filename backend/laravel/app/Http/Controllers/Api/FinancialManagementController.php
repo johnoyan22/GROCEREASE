@@ -53,6 +53,10 @@ class FinancialManagementController extends Controller
             $mode = $in['mode'];
             $scope = ['store_id' => $store, 'mode' => $mode];
             $result = ['mode' => $mode];
+            if (in_array($in['section'], ['subscriptions', 'funding'], true)) {
+                $result['incentive_rule'] = app(\App\Services\WorkerIncentiveQueries::class)->allocationRule($store, $mode);
+                $result['earned_unpaid_centavos'] = app(\App\Services\WorkerIncentiveQueries::class)->summary($store, $mode, [])['unpaid_centavos'];
+            }
             if ($in['section'] === 'subscriptions') {
                 $result['agreement'] = DB::table('subscription_agreements')->where($scope)->first();
                 $today = now('Asia/Manila')->format('Y-m-d');
@@ -83,6 +87,7 @@ class FinancialManagementController extends Controller
                 $policy = app(FinancialPolicy::class)->current($store);
                 $version = $policy['version'] ? DB::table('store_financial_policy_versions')->find($policy['version']) : null;
                 $result['policy'] = $policy + ['approval_note' => $version?->approval_note];
+                $result['markup'] = app(\App\Services\ProductMarkup::class)->current($store);
                 try { $result['merchant_methods'] = app(PaymentGateways::class)->merchant($store)['methods']; }
                 catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) { $result['merchant_methods'] = []; }
                 $result['gateway'] = app(PaymentGateways::class)->options($store);
@@ -127,6 +132,14 @@ class FinancialManagementController extends Controller
         $version = ['required', 'integer', 'min:0', 'max:4294967294'];
         $id = ['required', 'integer', 'min:1'];
         $fields = match ($action) {
+            'paid_subscription' => ['id' => ['sometimes', 'integer', 'min:1'],
+                'coverage_from' => ['required_without:id', ...array_slice($date, 1)], 'due_on' => ['required_without:id', ...array_slice($date, 1)],
+                'expected_version' => ['required_without:id', 'integer', 'min:0', 'max:4294967294'],
+                'amount' => ['required', 'string'], 'allocation' => ['required', 'string'], 'rate' => ['sometimes', 'string'],
+                'paid_on' => [...$date, 'before_or_equal:'.now('Asia/Manila')->format('Y-m-d')],
+                'method' => ['required', Rule::in(['cash', 'bank_transfer', 'other'])], 'evidence' => ['required', 'string', 'min:3', 'max:300']],
+            'allocate_receipt' => ['id' => $id, 'allocation' => ['required', 'string'], 'rate' => ['sometimes', 'string']],
+            'markup' => ['expected_version' => $version, 'rate_bps' => ['present', 'nullable', 'integer', 'between:0,100000'], 'approval_note' => ['nullable', 'string', 'max:500']],
             'agreement' => ['amount' => ['required', 'string'], 'period' => ['required', Rule::in(['monthly', 'annual'])],
                 'starts_on' => $date, 'status' => ['required', Rule::in(['active', 'inactive'])], 'expected_version' => $version],
             'bill' => ['coverage_from' => $date, 'due_on' => $date, 'expected_version' => $version],
