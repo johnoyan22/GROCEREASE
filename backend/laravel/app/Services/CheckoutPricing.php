@@ -27,6 +27,8 @@ class CheckoutPricing
             ...array_fill_keys(['tax_snapshot','tax','vat_centavos','taxable_base_centavos','tax_profile','price_basis','tax_version','accounting_context','mode'], ['prohibited']),
             'payment_status' => ['prohibited'], 'payment_method' => ['sometimes', Rule::in(['cash_on_pickup', 'digital'])],
             'payment_channel' => ['sometimes', Rule::in(['wallet', 'card'])],
+            // Card credentials belong only to the hosted provider, never our checkout API.
+            ...array_fill_keys(['card_number', 'card_details', 'payment_details', 'card_cvv', 'cvv', 'cvc', 'cvn', 'pin', 'otp', 'card_expiry', 'expiry_month', 'expiry_year'], ['prohibited']),
             'provider_reference' => ['prohibited'], 'provider' => ['prohibited'], 'amount' => ['prohibited'],
             'status' => ['prohibited'], 'reservation_status' => ['prohibited'],
             ...array_fill_keys(['pickup_preparation_minutes', 'pickup_window_minutes', 'window_duration', 'validation_context', 'context', 'window_label', 'window_id', 'role_id'], ['prohibited']),
@@ -114,6 +116,9 @@ class CheckoutPricing
         }
         $fee = app(FinancialPolicy::class)->fee($financial, $subtotal);
         abort_if($fee > $maximum - $subtotal, 422, $digital ? 'This fee-inclusive order exceeds the supported centavo range.' : $ceilingMessage.' The maximum includes the service charge.');
+        if ($digital && config('payments.provider') === 'xendit' && $cart['payment_channel'] === 'card') {
+            abort_unless($subtotal + $fee >= 2000 && $subtotal + $fee <= 70000000, 422, 'Xendit Philippine card checkout supports totals from PHP 20.00 to PHP 700,000.00.');
+        }
         return [
             'payment_provider' => $digital ? config('payments.provider') : null,
             'financial_policy_snapshot' => $financial,

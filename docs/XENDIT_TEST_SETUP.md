@@ -1,5 +1,7 @@
 # Xendit TEST grocery checkout
 
+**November 28 defense setup:** Super Metro (store 1) now explicitly enables `XENDIT_TEST_CHANNELS=GCASH,CARDS` for hosted testing. Other stores remain unavailable for this merchant. Hosted card success/failure has not yet been executed. Use the [current manual defense checklist](DEFENSE_MANUAL_CHECKLIST.md) and [functional evidence](DEFENSE_FUNCTIONAL_EVIDENCE_2026-11-28.md); the GCash-only example below describes the original minimal setup.
+
 This increment adds hosted Xendit Payment Sessions for one-time Philippine grocery checkout. It does not enable live payments, subscription charging, tips, incentives, payouts or refunds. A successful payment still requires preparation, Ready for Pickup, the existing QR/PIN verification and physical handover.
 
 Use a verified Shopper and a store whose Supervisor has configured pickup windows and an approved 24/48-hour prepaid holding policy. Start with GCash. A configured development key is not proof of a working external connection; complete the manual checklist below.

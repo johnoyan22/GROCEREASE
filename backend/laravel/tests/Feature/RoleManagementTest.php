@@ -4,6 +4,17 @@ use App\Models\{Role,User};
 use Illuminate\Support\Facades\DB;
 use Tests\Support\TransactionTestCase;
 class RoleManagementTest extends TransactionTestCase {
+ public function test_search_pagination_and_counts_remain_database_backed_without_cashier_accounts():void {
+  $shopperRole=Role::where('slug','shopper')->firstOrFail()->role_id;
+  for($i=0;$i<18;$i++) User::factory()->create(['role_id'=>$shopperRole,'email'=>sprintf('paged-demo-%02d@example.test',$i)]);
+  $count=User::count();
+  $this->signIn($this->admin)->postJson('/api/admin/cashiers',['store_id'=>$this->store->store_id,'full_name'=>'Personnel Only Example','status'=>'active','reason'=>'Verify personnel counts'])->assertOk();
+  $this->assertSame($count,User::count());
+  $r=$this->getJson('/api/admin/roles?role=shopper&q=paged-demo&page=1')->assertOk()->assertJsonPath('records.total',18)->assertJsonCount(15,'records.data')->json();
+  $this->assertSame($count,array_sum(array_column($r['roles'],'count')));
+  $this->getJson('/api/admin/roles?role=shopper&q=paged-demo&page=2')->assertOk()->assertJsonCount(3,'records.data');
+  $this->getJson('/api/admin/roles?role=shopper&q=paged-demo-17')->assertOk()->assertJsonCount(1,'records.data');
+ }
  public function test_real_counts_role_changes_and_immediate_access_recheck():void {
   $this->signIn($this->admin)->getJson('/api/admin/roles?role=supervisor')->assertOk()->assertJsonCount(4,'roles')->assertJsonPath('records.total',2);
   $path='/api/admin/roles/accounts/'.$this->supervisor->id;

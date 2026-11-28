@@ -25,6 +25,26 @@ class DashboardSummaryTest extends TransactionTestCase
         $this->getJson($this->endpoint.'?shopper_user_id='.$this->shopper->id)->assertUnprocessable();
     }
 
+    public function test_pending_receipts_and_corrections_are_counted_once_and_receipts_do_not_become_correction_updates(): void
+    {
+        $this->withHeader('Origin', 'http://localhost:5173');
+        $receipt = $this->signIn($this->inventoryWorker)->postJson('/api/inventory/items/'.$this->inventory->store_inventory_id.'/stock-receipts', [
+            'operation_id' => (string) \Illuminate\Support\Str::uuid(), 'quantity' => 5, 'received_date' => now('Asia/Manila')->format('Y-m-d'), 'expiry_date' => null, 'description' => 'New delivery pending approval',
+        ])->assertCreated()->json('receipt.id');
+        $correction = $this->postJson('/api/inventory/items/'.$this->inventory->store_inventory_id.'/stock-adjustments', [
+            'inventory_batch_id' => $this->inventory->batches()->value('id'), 'operation_id' => (string) \Illuminate\Support\Str::uuid(),
+            'requested_remaining_quantity' => 105, 'expected_stock_version' => $this->inventory->fresh()->stock_version, 'reason' => 'Recount pending approval',
+        ])->assertCreated()->json('adjustment.id');
+        foreach ([$this->supervisor, $this->inventoryWorker] as $user) {
+            $this->signIn($user)->getJson($this->endpoint)->assertOk()->assertJsonPath('pending_stock_approvals', 2)->assertJsonPath('pending_stock_additions', 1)->assertJsonPath('pending_stock_corrections', 1)->assertJsonPath('stock_updates_today', 0);
+        }
+        $this->signIn($this->foreign)->getJson($this->endpoint)->assertOk()->assertJsonPath('pending_stock_approvals', 0);
+        $this->signIn($this->supervisor)->putJson('/api/supervisor/stock-receipts/'.$receipt.'/decision', ['decision' => 'approved'])->assertOk();
+        $this->getJson($this->endpoint)->assertOk()->assertJsonPath('pending_stock_approvals', 1)->assertJsonPath('stock_updates_today', 0);
+        $this->putJson('/api/supervisor/stock-adjustments/'.$correction.'/decision', ['decision' => 'rejected', 'decision_note' => 'Fresh count needed after delivery'])->assertOk();
+        $this->getJson($this->endpoint)->assertOk()->assertJsonPath('pending_stock_approvals', 0)->assertJsonPath('stock_updates_today', 0);
+    }
+
     public function test_cancellation_and_physical_completion_refresh_active_counts_and_verified_sales(): void
     {
         $second = $this->placeOrder();
@@ -77,8 +97,8 @@ class DashboardSummaryTest extends TransactionTestCase
         ]);
         $this->signIn($this->admin)->getJson($this->endpoint)->assertOk()->assertJsonPath('total_users', User::count())
             ->assertJsonPath('active_orders', 3)->assertJsonPath('low_stock_products', 1)->assertJsonPath('cop_restricted_accounts', 1)
-            ->assertJsonPath('todays_sales_centavos', 0)->assertJsonPath('service_charge_pool_centavos', null)
-            ->assertJsonPath('subscription_revenue_centavos', null);
+            ->assertJsonPath('todays_sales_centavos', 0)->assertJsonPath('service_charge_pool_centavos', 0)
+            ->assertJsonPath('subscription_revenue_centavos', 0);
         DB::table('cop_strikes')->where('order_id', $ids[2])->update(['voided_at' => now()]);
         $this->getJson($this->endpoint)->assertOk()->assertJsonPath('cop_restricted_accounts', 0);
         DB::table('cop_strikes')->where('order_id', $ids[1])->update(['issued_at' => now()]);

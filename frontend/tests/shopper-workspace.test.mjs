@@ -196,9 +196,11 @@ test('Admin dashboard shows loading, real zeros, and unavailable errors without 
   root = createRoot(document.getElementById('root'));
   await act(async () => root.render(createElement(MemoryRouter, null, createElement(AdminDashboard))));
   assert.ok(text().includes('Loading dashboard data...'));
-  const data = { role: 'admin', server_time: '2026-10-20T08:00:00Z', total_users: 0, active_orders: 0, low_stock_products: 0, cop_restricted_accounts: 0, todays_sales_centavos: 0, roles: [], low_stock_records: [], restricted_accounts: [] };
+  const data = { role: 'admin', server_time: '2026-10-20T08:00:00Z', total_users: 0, active_orders: 0, low_stock_products: 0, cop_restricted_accounts: 0, todays_sales_centavos: 0, roles: [], low_stock_records: [], restricted_accounts: [],
+    ...Object.fromEntries(['todays_completed_sales_centavos','service_charge_pool_centavos','subscription_revenue_centavos','unallocated_subscription_centavos','incentive_contributions_centavos','incentive_available_centavos','incentive_reserved_centavos','incentive_unpaid_centavos','incentive_recorded_payouts_centavos','active_incentive_plans','service_fee_enabled_stores','financial_store_count'].map(key => [key, 0])),
+  };
   await act(async () => finish(json(data))); await settle();
-  assert.ok(text().includes('0.00')); assert.ok(text().includes('Not configured'));
+  assert.ok(text().includes('0.00')); assert.ok(text().includes('Verified Subscriptions')); assert.equal(text().includes('Not configured'), false);
   assert.equal(text().includes('vs yesterday'), false); assert.equal(text().includes('125,340'), false); assert.equal(text().includes('Maria Santos'), false);
   t.mock.method(globalThis, 'fetch', async () => json({ message: 'Database unavailable' }, 503));
   await click(button('Refresh dashboard'));

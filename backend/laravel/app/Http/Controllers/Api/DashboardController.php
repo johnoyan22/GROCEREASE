@@ -25,7 +25,7 @@ class DashboardController extends Controller
             $end = $start->addDay();
             $base = ['role' => $role, 'server_time' => now()->toIso8601String(), 'timezone' => 'Asia/Manila',
                 'reporting_period' => ['start' => $start->toIso8601String(), 'end_exclusive' => $end->toIso8601String()]];
-            foreach (['orders', 'order_items', 'order_notifications', 'store_inventory', 'stock_adjustments', 'cop_strikes', 'order_payments'] as $table) {
+            foreach (['orders', 'order_items', 'order_notifications', 'store_inventory', 'stock_adjustments', 'stock_receipts', 'cop_strikes', 'order_payments'] as $table) {
                 abort_unless(Schema::hasTable($table), 503, 'Dashboard data is awaiting database setup.');
             }
             if ($role === 'shopper') {
@@ -49,6 +49,8 @@ class DashboardController extends Controller
             $busy = DB::table('workers')->where('workers.store_id', $storeId)->where('workers.status', 'active')
                 ->whereExists(fn ($q) => $q->selectRaw('1')->from('active_worker_assignments')->whereColumn('active_worker_assignments.worker_id', 'workers.worker_id'));
             $adjustments = DB::table('stock_adjustments')->where('store_id', $storeId);
+            $pendingCorrections = (clone $adjustments)->where('status', 'pending')->count();
+            $pendingReceipts = DB::table('stock_receipts')->where('store_id', $storeId)->where('status', 'pending')->count();
             return response()->json([...$base,
                 'store' => $context['store']->only(['store_id', 'store_name', 'address']),
                 'active_orders' => (clone $orders)->count(), 'waiting_orders' => (clone $orders)->where('status', 'waiting')->count(),
@@ -67,7 +69,8 @@ class DashboardController extends Controller
                     'out_of_stock' => $active->filter(fn ($row) => $row->availableStock() === 0 && !$row->isLowStock())->count(),
                     'inactive' => $inventory->where('status', 'inactive')->count(),
                 ],
-                'pending_stock_approvals' => (clone $adjustments)->where('status', 'pending')->count(),
+                'pending_stock_approvals' => $pendingCorrections + $pendingReceipts,
+                'pending_stock_additions' => $pendingReceipts, 'pending_stock_corrections' => $pendingCorrections,
                 'stock_updates_today' => (clone $adjustments)->where('status', 'approved')->where('decided_at', '>=', $start)->where('decided_at', '<', $end)->count(),
                 'recent_adjustments' => (clone $adjustments)->orderByDesc('updated_at')->orderByDesc('id')->limit(5)->get(['id', 'store_inventory_id', 'status', 'reason', 'updated_at']),
                 'recent_reports' => DB::table('low_stock_reports')->where('store_id', $storeId)->orderByDesc('id')->limit(5)->get(['id', 'store_inventory_id', 'note', 'created_at']),
@@ -84,16 +87,23 @@ class DashboardController extends Controller
         // Gross verified supermarket payments confirmed in this Manila day; subscription revenue is separate.
         $payments = DB::table('order_payments')->where('confirmed_at', '>=', $start)->where('confirmed_at', '<', $end)->get();
         $orders = Order::whereIn('order_id', $payments->pluck('order_id'))->get()->keyBy('order_id');
-        $sales = 0;
+        $sales = 0; $fees = 0;
         foreach ($payments as $payment) {
             $order = $orders->get($payment->order_id);
-            if ($order && $order->refund_status !== 'completed' && app(PaymentEvidence::class)->valid($order, $payment)) $sales += (int) $payment->amount_centavos;
+            if ($order && $order->refund_status !== 'completed' && app(PaymentEvidence::class)->valid($order, $payment)) {
+                $sales += (int) $payment->amount_centavos; $fees += (int) $order->service_fee_centavos;
+            }
         }
         $low = StoreInventory::where('status', 'active')->whereNotNull('low_stock_threshold')->with(['store', 'product'])
             ->orderBy('store_id')->orderBy('store_inventory_id')->get()->filter(fn ($row) => $row->isLowStock());
+        $today = $start->setTimezone('Asia/Manila')->format('Y-m-d');
+        $completed = app(\App\Services\Reports\DailySales::class)->build(['from' => $today, 'until' => $today, 'store_id' => null, 'mode' => 'all', 'include_profit' => false]);
         return ['total_users' => User::count(), 'active_orders' => Order::active()->count(),
             'low_stock_products' => $low->count(), 'cop_restricted_accounts' => $restricted->count(),
-            'todays_sales_centavos' => $sales, 'service_charge_pool_centavos' => null, 'subscription_revenue_centavos' => null,
+            'todays_sales_centavos' => $sales, 'service_charge_pool_centavos' => $fees,
+            'todays_completed_sales_centavos' => (int) $completed['metrics'][1]['value'],
+            'todays_completed_orders' => (int) $completed['metrics'][0]['value'],
+            ...app(\App\Services\FinancialDashboardSummary::class)->read(),
             'roles' => DB::table('roles')->leftJoin('users', 'users.role_id', '=', 'roles.role_id')
                 ->groupBy('roles.role_id', 'roles.name', 'roles.slug')->selectRaw('roles.name, roles.slug, COUNT(users.id) as user_count')->get(),
             'low_stock_records' => $low->take(5)->values()->map(fn ($row) => [

@@ -17,6 +17,7 @@ export default function AdminDashboard() {
   const data = summary.data;
   const value = key => summary.loading ? 'Loading...' : data?.[key] ?? 'Not available';
   const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
+  const amount = key => Number.isSafeInteger(data?.[key]) ? money.format(data[key] / 100) : value(key);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -33,11 +34,20 @@ export default function AdminDashboard() {
         <StatCard icon={ShoppingCart} label="Active Orders" value={value('active_orders')} iconBg="bg-emerald-50 text-emerald-600" />
         <StatCard icon={Package} label="Low Stock Products" value={value('low_stock_products')} iconBg="bg-amber-50 text-amber-600" />
         <StatCard icon={Ban} label="COP Restricted Accounts" value={value('cop_restricted_accounts')} iconBg="bg-red-50 text-red-600" />
-        <StatCard icon={DollarSign} label="Today's Sales" value={data ? money.format(data.todays_sales_centavos / 100) : value('todays_sales_centavos')} iconBg="bg-emerald-50 text-emerald-600" />
-        <StatCard icon={Coins} label="Service Charge Pool" value="Not configured" iconBg="bg-emerald-50 text-emerald-600" />
+        <StatCard icon={DollarSign} label="Today's Sales" value={amount('todays_completed_sales_centavos')} iconBg="bg-emerald-50 text-emerald-600" />
+        <StatCard icon={Coins} label="Today's Verified Collections" value={amount('todays_sales_centavos')} iconBg="bg-emerald-50 text-emerald-600" />
       </div>
 
-      <p className="text-xs text-slate-500">Today's sales: gross verified supermarket payments confirmed today in Asia/Manila, excluding completed refunds. SaaS subscription revenue: Not available. Low stock uses physical units at or below each configured threshold.</p>
+      <p className="text-xs text-slate-500">Sales: completed pickups today in Asia/Manila, merchandise only, before refunds, matching the Sales report for all stores. Collections: verified supermarket payments confirmed today, including optional charges, excluding completed refunds. Low stock uses physical units and Supervisor thresholds.</p>
+      <div className="grid grid-cols-2 gap-3.5 md:grid-cols-3 lg:grid-cols-4">
+        {[
+          ['Verified Subscriptions', 'subscription_revenue_centavos'], ['Unallocated Receipts', 'unallocated_subscription_centavos'],
+          ['Incentive Contributions', 'incentive_contributions_centavos'], ['Available Outside Plans', 'incentive_available_centavos'],
+          ['Reserved Funding', 'incentive_reserved_centavos'], ['Earned Unpaid', 'incentive_unpaid_centavos'],
+          ['Recorded Payouts', 'incentive_recorded_payouts_centavos'], ["Today's Service Charges", 'service_charge_pool_centavos'],
+        ].map(([label, key]) => <StatCard key={key} icon={Coins} label={label} value={amount(key)} iconBg="bg-emerald-50 text-emerald-600" />)}
+      </div>
+      <p className="text-xs text-slate-500">{data?.financial_basis}</p>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between shadow-sm">
           <div>
@@ -141,28 +151,28 @@ export default function AdminDashboard() {
 
             <div className="space-y-4">
               <FinancialItem
-                title="Product Markup Rules"
-                desc="Not configured; checkout uses store selling prices."
-                btnText="Configure"
+                title="Product Pricing"
+                desc="Checkout uses recorded store selling prices."
+                btnText="Review"
                 onClick={() => navigate('/admin/financial')}
               />
               <FinancialItem
                 title="Service Charge Monitoring"
-                desc="No service charge allocation is configured."
+                desc={data ? `${data.service_fee_enabled_stores} of ${data.financial_store_count} stores have optional service charges enabled. These are separate from incentive funding.` : 'Loading settings...'}
                 btnText="Review"
                 onClick={() => navigate('/admin/financial')}
               />
               <FinancialItem
                 title="Worker Tip Allocation Rules"
-                desc="Pending an approved allocation formula."
-                btnText="Configure"
-                onClick={() => navigate('/admin/financial')}
+                desc={data ? `${data.active_incentive_plans} active funded plans. Available outside plans: ${amount('incentive_available_centavos')}.` : 'Loading funding...'}
+                btnText="Review"
+                onClick={() => navigate('/admin/worker-incentives')}
               />
             </div>
           </div>
 
           <div className="pt-4 border-t border-slate-100 text-center">
-            <span className="text-[11px] text-slate-400">Financial allocation rules are not approved or configured.</span>
+            <span className="text-[11px] text-slate-400">GrocerEase incentive funding uses approved subscription allocations. Reserved amounts already support earned-unpaid rewards.</span>
           </div>
         </div>
       </div>

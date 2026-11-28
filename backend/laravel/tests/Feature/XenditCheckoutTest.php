@@ -143,6 +143,52 @@ class XenditCheckoutTest extends TransactionTestCase
         $this->assertTrue((bool) app(PaymentEvidence::class)->valid($order->fresh(), $payment));
     }
 
+    public function test_two_configured_channels_stay_single_store_and_small_card_totals_fail_before_provider_calls(): void
+    {
+        config(['payments.xendit.channel_codes' => ['GCASH', 'CARDS']]);
+        $this->signIn($this->shopper)->getJson('/api/shopper/stores/'.$this->store->store_id.'/payment-options')->assertOk()->assertJsonPath('digital.channels', ['gcash', 'card']);
+        $this->getJson('/api/shopper/stores/'.$this->otherStore->store_id.'/payment-options')->assertOk()->assertJsonPath('digital.available', false);
+        $this->inventory->update(['selling_price' => '9.99']);
+        $this->postJson('/api/shopper/checkout/quote', [...$this->cart(), 'payment_method' => 'digital', 'payment_channel' => 'card'])->assertUnprocessable();
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('payment_checkout_attempts', 0);
+    }
+
+    public function test_card_return_url_cannot_mark_paid_and_duplicate_callbacks_do_not_duplicate_capture(): void
+    {
+        config(['payments.xendit.channel_codes' => ['GCASH', 'CARDS']]);
+        $order = $this->digital(channel: 'card'); $this->fake(); $this->start($order)->assertOk();
+        $this->signIn($this->shopper)->getJson('/api/shopper/orders/'.$order->order_id.'/payment-session?payment_return=success')->assertOk();
+        $this->assertSame('unpaid', $order->fresh()->payment_status);
+        $this->complete(); $this->webhook()->assertOk(); $this->webhook()->assertOk();
+        $this->assertDatabaseCount('order_payments', 1); $this->assertDatabaseCount('xendit_session_events', 1);
+        $this->assertSame(100, $this->inventory->fresh()->hard_stock_qty);
+        $this->assertSame(0, DB::table('worker_incentive_earnings')->where('order_id', $order->order_id)->count());
+        Http::assertSent(fn ($r) => str_contains($r->url(), '/v3/') && $r->header('api-version')[0] === '2024-11-11');
+    }
+
+    public function test_card_provider_details_are_never_persisted_with_verified_evidence(): void
+    {
+        config(['payments.xendit.channel_codes' => ['CARDS']]);
+        $order = $this->digital(channel: 'card'); $this->fake(); $this->start($order)->assertOk(); $this->complete();
+        $marker = 'SENSITIVE_PROVIDER_FIELDS_MUST_NOT_PERSIST';
+        $this->session['card_details'] = ['card_number' => $marker, 'cvv' => $marker, 'pin' => $marker, 'otp' => $marker];
+        $this->payment['payment_details'] = $this->session['card_details'];
+        $this->webhook()->assertOk();
+        $stored = [$this->attempt($order->order_id)->getAttributes(), DB::table('order_payments')->where('order_id', $order->order_id)->first(), DB::table('xendit_session_events')->get()];
+        $this->assertStringNotContainsString($marker, json_encode($stored));
+        $this->assertSame('paid', $order->fresh()->payment_status);
+    }
+
+    public function test_app_checkout_rejects_card_credentials_instead_of_collecting_them(): void
+    {
+        config(['payments.xendit.channel_codes' => ['CARDS']]);
+        $this->signIn($this->shopper)->postJson('/api/shopper/checkout/quote', [...$this->cart(), 'payment_method' => 'digital', 'payment_channel' => 'card',
+            'card_number' => 'DO_NOT_COLLECT', 'cvv' => 'DO_NOT_COLLECT', 'otp' => 'DO_NOT_COLLECT',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['card_number', 'cvv', 'otp']);
+        Http::assertNothingSent(); $this->assertDatabaseCount('payment_checkout_attempts', 0);
+    }
+
     public function test_verified_payment_requires_capture_then_normal_qr_pin_handover_and_report_test_mode(): void
     {
         $order=$this->digital(true);$this->fake();$this->start($order)->assertOk();$this->complete();
