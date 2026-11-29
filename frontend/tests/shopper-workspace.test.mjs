@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom';
 import { createServer } from 'vite';
 
 const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost:5173/shopper/dashboard' });
-for (const name of ['window', 'document', 'sessionStorage', 'HTMLElement', 'HTMLInputElement', 'Event', 'MouseEvent']) {
+for (const name of ['window', 'document', 'sessionStorage', 'HTMLElement', 'HTMLInputElement', 'FormData', 'Event', 'MouseEvent']) {
   Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] });
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -13,7 +13,7 @@ dom.window.HTMLDialogElement.prototype.close = function () { this.open = false; 
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { MemoryRouter } = await import('react-router-dom');
-let server, Dashboard, Checkout, AdminDashboard, TransactionRecords, AiSettings, root, userId, products, orders, unread, calls, failCatalog, channels, aiCartError, aiReply, aiDeferred, settingsData;
+let server, Dashboard, Checkout, AdminDashboard, TransactionRecords, AiSettings, root, userId, products, orders, unread, calls, failCatalog, channels, aiCartError, aiReply, aiDeferred, settingsData, notifications;
 const product = { store_id: 1, product_id: 3, stock_version: 1, store_inventory_id: 7, product_name: 'Rice', category: 'Staples', sku: 'RICE', size: '1kg', barcode: null, selling_price: '67.25', available_stock: 20, max_per_order: 5 };
 // Always choose a future Philippine-local day; the original fixed October date expired.
 const schedule = { pickup_date: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + 86400000)), pickup_start: '10:00', pickup_end: '11:00' };
@@ -38,7 +38,7 @@ before(async () => {
   AiSettings = (await server.ssrLoadModule('/src/components/Supervisor/SupervisorAiSettings.jsx')).default;
 });
 beforeEach(t => {
-  sessionStorage.clear(); userId = 5; products = [product]; orders = []; unread = 0; calls = []; failCatalog = false; channels = [];
+  sessionStorage.clear(); userId = 5; products = [product]; orders = []; notifications=[]; unread = 0; calls = []; failCatalog = false; channels = [];
   aiCartError = ''; aiReply = null; aiDeferred = null;
   settingsData = { enabled: true, max_items: 5, ranking_basis: 'hybrid', included_categories: [], excluded_categories: [], include_alternatives: true, store_id: 1 };
   document.cookie = 'XSRF-TOKEN=test';
@@ -65,6 +65,7 @@ beforeEach(t => {
       if (url.includes('/alternatives/')) return json({ store_id: storeId, data: items, meta: { enabled: true, alternatives_enabled: true } });
       return json({ store_id: storeId, data: items, meta: { enabled: true, source: 'available' } });
     }
+    if (url.includes('/public/stores')) { const id=new URL(url,'http://localhost:5173').pathname.split('/').at(-1); return json(/^\d+$/.test(id)?{store:{store_id:Number(id),store_name:'Store '+id}}:{stores:[{store_id:1,store_name:'Store A',address:'A'},{store_id:2,store_name:'Store B',address:'B'}],has_more:false,page:1}); }
     if (url.endsWith('/user')) return json({ id: userId, role: { slug: 'shopper' }, email_verified_at: '2026-10-19', profile: { first_name: 'Shopper', last_name: String(userId) } });
     if (url.endsWith('/dashboard/summary')) return json({ role: 'shopper', server_time: '2026-10-20T08:00:00Z', active_orders: orders.length, recent_active_orders: orders, unread_notifications: unread });
     if (url.endsWith('/shopper/stores')) return json({ stores: [{ store_id: 1, store_name: 'Store A', address: 'A' }, { store_id: 2, store_name: 'Store B', address: 'B' }] });
@@ -74,6 +75,8 @@ beforeEach(t => {
       const cart = JSON.parse(options.body);
       return json({ quote: { cop_policy: { maximum_centavos: 250000 }, store: { store_name: 'Store A', address: 'A' }, items: [{ store_inventory_id: 7, product_name: 'Rice', quantity: 2, unit_price_centavos: 6725, line_total_centavos: 13450 }], subtotal_centavos: 13450, total_centavos: 13450, service_fee_centavos: 0, pickup_window_start_at: '2026-10-21T02:00:00Z', pickup_window_end_at: '2026-10-21T03:00:00Z', cop_claim_deadline_at: '2026-10-21T13:00:00Z', payment_method: cart.payment_method }, quote_token: 'review-token' });
     }
+    if (url.endsWith('/shopper/orders') && options.method !== 'POST') return json({orders,server_time:'2026-10-20T08:00:00Z'});
+    if (url.endsWith('/shopper/cop-status')) return json({cop:{allowed:true,strike_count:0},history:[]});
     if (url.endsWith('/shopper/orders') && options.method === 'POST') {
       const cart = JSON.parse(options.body);
       return json({ order: { order_id: 9, order_reference: 'GE-ORD-00000009', store_id: 1, store_name: 'Store A', payment_method: cart.payment_method, payment_status: 'unpaid', status: 'waiting', total_centavos: 13450, reservation_status: 'active' } }, 201);
@@ -84,7 +87,8 @@ beforeEach(t => {
       return json({ store: { store_id: storeId, store_name: storeId === 1 ? 'Store A' : 'Store B' }, products: products.filter(row => row.store_id === storeId) });
     }
     if (url.includes('/checkout-attempts/')) return json({ order: { order_id: 9, order_reference: 'GE-ORD-00000009', store_id: 1, status: 'waiting', payment_status: 'unpaid', total_centavos: 13450 } });
-    if (url.endsWith('/shopper/order-notifications')) return json({ notifications: [] });
+    if (/\/order-notifications\/\d+\/read$/.test(url)) { notifications=notifications.map(n=>({...n,read_at:'2026-10-20T08:00:00Z'}));unread=0;return json({message:'Read'}); }
+    if (url.endsWith('/shopper/order-notifications')) return json({ notifications, unread_count:unread, has_more:false });
     throw new Error('Unexpected request ' + url);
   });
 });
@@ -97,16 +101,16 @@ test('header and dashboard open the same empty My Cart without placing an order'
   const cartButton = document.querySelector('[aria-label="Open My Cart, 0 items"]');
   await click(cartButton); assert.ok(text().includes('Your cart is empty'));
   assert.ok(button('Proceed to Checkout').disabled);
-  await click(button('Dashboard')); await click(button('View Cart →'));
+  await click(button('Dashboard')); await click(button('View Cart'));
   assert.equal(document.querySelector('h1').textContent, 'My Cart');
   assert.equal(calls.filter(call => call.options.method === 'POST').length, 0);
 });
 
 test('Browse, My Cart, badge and dashboard share quantities and exact catalog totals across refresh', async () => {
   sessionStorage.setItem('grocerease-cart-5', JSON.stringify({ store_id: 1, items: [] }));
-  await mount(); await click(button('Browse Products')); await click(button('Add to cart')); await click(button('Add to cart'));
+  await mount(); await click(button('Browse Products')); await click(button('Add to cart')); await click(document.querySelector('[aria-label="Increase quantity for Rice"]'));
   assert.ok(document.querySelector('[aria-label="Open My Cart, 2 items"]'));
-  await click(button('View Cart')); assert.ok(text().includes('134.50')); assert.ok(text().includes('SKU: RICE'));
+  await click(document.querySelector('[aria-label="Open My Cart, 2 items"]')); assert.ok(text().includes('134.50')); assert.ok(text().includes('SKU: RICE'));
   await click(button('Dashboard')); assert.ok(text().includes('134.50'));
   await act(async () => root.unmount()); root = null; await mount();
   assert.ok(document.querySelector('[aria-label="Open My Cart, 2 items"]')); assert.ok(text().includes('134.50'));
@@ -117,8 +121,9 @@ test('Browse, My Cart, badge and dashboard share quantities and exact catalog to
 test('another Shopper and another store never inherit the previous cart', async () => {
   sessionStorage.setItem('grocerease-cart-5', JSON.stringify({ store_id: 1, items: [{ store_inventory_id: 7, quantity: 2 }] }));
   await mount(); await click(button('Browse Products'));
-  const select = document.querySelector('select');
-  await act(async () => { select.value = '2'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+  await click(button('Change store'));
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,250));});
+  await settle(); assert.ok(document.querySelector('[aria-label="Choose Store B"]'), text()); await click(document.querySelector('[aria-label="Choose Store B"]'));
   assert.ok(text().includes('Switching stores clears your current cart'));
   assert.ok(document.querySelector('[aria-label="Open My Cart, 2 items"]'));
   await click(button('Clear cart and switch')); assert.ok(document.querySelector('[aria-label="Open My Cart, 0 items"]'));
@@ -159,8 +164,8 @@ test('header search navigates to Browse and applies the entered product search',
   sessionStorage.setItem('grocerease-cart-5', JSON.stringify({ store_id: 1, items: [] }));
   await mount(); await input(document.querySelector('[aria-label="Search products"]'), 'no matching product');
   await click(document.querySelector('[aria-label="Search products in Browse"]'));
-  assert.equal(document.querySelector('h1').textContent, 'Browse Store Products');
-  assert.equal(document.querySelector('[aria-label="Search store products"]').value, 'no matching product');
+  assert.equal(document.querySelector('h1').textContent, 'Browse Products');
+  assert.equal(document.querySelector('[aria-label="Search products"]').value, 'no matching product');
   assert.ok(text().includes('No matching active products'));
 });
 
@@ -227,7 +232,7 @@ test('AI requires a selected supermarket and opens the existing store selector',
   assert.ok(text().includes('Select a supermarket before requesting recommendations.'));
   assert.equal(calls.some(call => call.url.includes('/ai-recommendations')), false);
   await click(button('Choose supermarket'));
-  assert.ok(text().includes('Browse Store Products'));
+  assert.ok(text().includes('Browse Products'));
 });
 
 test('a guest store preference is revalidated through the server and restored only to an empty account workspace', async () => {
@@ -294,9 +299,9 @@ test('a slow AI response cannot reappear after switching supermarket', async () 
   sessionStorage.setItem('grocerease-cart-5', JSON.stringify({ store_id: 1, items: [] }));
   let finish; aiDeferred = new Promise(resolve => { finish = resolve; });
   await mount(); await click(aiButton()); await click(button('Breakfast for 4 people'));
-  await click(button('Change supermarket'));
-  const select = document.querySelector('select');
-  await act(async () => { select.value = '2'; select.dispatchEvent(new Event('change', { bubbles: true })); }); await settle();
+  await click(button('Change store'));
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,250));});
+  await settle(); assert.ok(document.querySelector('[aria-label="Choose Store B"]'), text()); await click(document.querySelector('[aria-label="Choose Store B"]')); await settle();
   await click(aiButton());
   await act(async () => finish(json({ store_id: 1, data: { items: [{ ...product, name: 'OLD STORE RESULT' }] }, meta: { enabled: true } }))); await settle();
   assert.equal(text().includes('OLD STORE RESULT'), false);
@@ -315,4 +320,21 @@ test('Supervisor recommendation settings survive refresh and keep assigned-store
   const write = calls.find(call => call.url.endsWith('/supervisor/ai-recommendation/settings') && call.options.method === 'PUT');
   const body = JSON.parse(write.options.body);
   assert.equal(body.expected_store_id, 1); assert.equal(body.store_id, undefined); assert.equal(body.updated_by, undefined);
+});
+
+const testOrder=()=>({order_id:9,order_reference:'GE-ORD-00000009',store_id:1,store_name:'Store A',status:'waiting',payment_method:'cash_on_pickup',payment_status:'unpaid',reservation_status:'active',claim_status:'awaiting_preparation',subtotal_centavos:6725,service_fee_centavos:0,total_centavos:6725,created_at:'2026-10-20T08:00:00Z',pickup_window_start_at:'2026-10-21T02:00:00Z',pickup_window_end_at:'2026-10-21T03:00:00Z',history:[],items:[{order_item_id:1,product_name:'Rice',quantity:1,unit_price_centavos:6725,line_total_centavos:6725}]});
+test('Shopper orders follow backend stage changes and omit the duplicate notification inbox',async()=>{
+  orders=[testOrder()];sessionStorage.setItem('grocerease-cart-5',JSON.stringify({store_id:1,items:[]}));await mount();await click(button('My Orders'));
+  const current=()=>document.querySelector('[aria-label="Order progress"] [aria-current="step"]')?.textContent;
+  assert.match(current(),/^Waiting/);assert.equal(calls.some(c=>c.url.endsWith('/order-notifications')),false);
+  orders=[{...orders[0],status:'preparing'}];await click(button('Refresh orders'));assert.match(current(),/^Preparing/);
+  orders=[{...orders[0],status:'ready_for_pickup',payment_method:'digital',payment_status:'unpaid'}];await click(button('Refresh orders'));assert.match(current(),/^Waiting/);assert.equal(button('Show QR / pickup PIN'),undefined);
+  orders=[{...orders[0],status:'canceled',claim_status:'canceled'}];await click(button('Refresh orders'));assert.equal(current(),undefined);assert.ok(text().includes('Canceled'));
+  assert.ok(text().includes('Price breakdown'));assert.equal(document.querySelectorAll('table').length,0);
+});
+test('Inbox read state updates the header count and View order opens the matching saved order',async()=>{
+  orders=[testOrder()];notifications=[{id:1,order_id:9,message:'Your order update',read_at:null,created_at:'2026-10-20T08:00:00Z'}];unread=1;
+  await mount();await click(document.querySelector('[aria-label="Notifications, 1 unread"]'));
+  assert.ok(text().includes('Unread'));await click(button('Mark read'));assert.ok(document.querySelector('[aria-label="Notifications, 0 unread"]'));assert.equal(button('Mark read'),undefined);
+  await click(button('View order'));assert.equal(document.querySelector('h1').textContent,'My Orders');assert.ok(document.querySelector('[aria-label="GE-ORD-00000009"]'));
 });

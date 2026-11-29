@@ -24,7 +24,7 @@ class TransactionRecordsController extends Controller
         return DB::transaction(function () use ($request, $access, $pickup) {
             $context = $access->resolve($request->user(), ['supervisor']);
             $pickup->requireSchema();
-            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'address']),
+            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'logo_url', 'address']),
                 'transactions' => $this->verifiedRecords($this->records()->where('orders.store_id', $context['store']->store_id)->lockForUpdate()->get())]);
         }, 3);
     }

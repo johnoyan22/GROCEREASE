@@ -35,7 +35,7 @@ class StockReportingController extends Controller
             }
 
             return response()->json([
-                'store' => $store->only(['store_id', 'store_name', 'address', 'status']),
+                'store' => $store->only(['store_id', 'store_name', 'logo_url', 'address', 'status']),
                 'reports' => $rows,
             ]);
         }, 3);
@@ -79,7 +79,7 @@ class StockReportingController extends Controller
             }
 
             return response()->json([
-                'store' => $store->only(['store_id', 'store_name', 'address', 'status']),
+                'store' => $store->only(['store_id', 'store_name', 'logo_url', 'address', 'status']),
                 'history' => $rows,
             ]);
         }, 3);

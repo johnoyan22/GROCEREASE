@@ -9,6 +9,7 @@ import OrderReceipt, { OrderDocumentDialog } from './OrderReceipt';
 import PickupClaimModal from './PickupClaimModal';
 import { ScanLine } from 'lucide-react';
 import OrderPayment from './OrderPayment';
+import ShopperOrdersWorkspace from '../Shoppers/ShopperOrdersWorkspace';
 
 const labels = { waiting: 'Waiting', preparing: 'Preparing', ready_for_pickup: 'Ready for pickup', completed: 'Completed', canceled: 'Canceled' };
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
@@ -84,7 +85,11 @@ function OrderCard({ order, role, workers, onSaved, onFailure, onOpenPickup }) {
   );
 }
 
-export default function OrderWorkspace({ role, title = 'Orders', finalOnly = false }) {
+export default function OrderWorkspace(props) {
+  return props.role === 'shopper' ? <ShopperOrdersWorkspace {...props} /> : <StaffOrderWorkspace {...props} />;
+}
+
+function StaffOrderWorkspace({ role, title = 'Orders', finalOnly = false }) {
   const orders = useOrders(role);
   const [search, setSearch] = useState(() => {
     const target = role === 'shopper' && !finalOnly ? new URLSearchParams(window.location.search).get('payment_order') : null;

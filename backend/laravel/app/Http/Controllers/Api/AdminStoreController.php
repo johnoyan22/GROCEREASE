@@ -9,6 +9,7 @@ use App\Services\StoreCoordinates;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -26,13 +27,16 @@ class AdminStoreController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $validated = $request->validate($this->detailRules());
+        $validated = $request->validate($this->detailRules($request));
         $store = new Store([
             'store_name' => $validated['store_name'],
             'address' => $validated['address'],
             'status' => Store::STATUS_ACTIVE,
         ]);
-        $store->forceFill($this->locationChanges($validated))->save();
+        $this->saveLogo($request, null, function ($logo) use ($store, $validated) {
+            $store->forceFill($this->locationChanges($validated) + $logo)->save();
+            return $store;
+        });
 
         return response()->json([
             'message' => 'Store created. It is available for staff assignment.',
@@ -44,12 +48,13 @@ class AdminStoreController extends Controller
 
     public function update(Request $request, Store $store): JsonResponse
     {
-        $validated = $request->validate($this->detailRules());
-        $store = $this->saveChanges($store, [
+        $validated = $request->validate($this->detailRules($request));
+        $store = $this->saveLogo($request, $store, fn ($logo) => $this->saveChanges($store, [
             'store_name' => $validated['store_name'],
             'address' => $validated['address'],
             ...$this->locationChanges($validated),
-        ]);
+            ...$logo,
+        ]));
 
         return response()->json([
             'message' => 'Store details saved.',
@@ -67,6 +72,7 @@ class AdminStoreController extends Controller
             'store_name' => ['prohibited'],
             'address' => ['prohibited'],
             'latitude' => ['prohibited'], 'longitude' => ['prohibited'], 'location_confirmed' => ['prohibited'], 'is_demo' => ['prohibited'],
+            'logo' => ['prohibited'], 'remove_logo' => ['prohibited'],
         ]);
         $store = $this->saveChanges($store, ['status' => $validated['status']]);
 
@@ -78,7 +84,7 @@ class AdminStoreController extends Controller
         ]);
     }
 
-    private function detailRules(): array
+    private function detailRules(Request $request): array
     {
         return [
             ...$this->protectedFields(),
@@ -88,6 +94,8 @@ class AdminStoreController extends Controller
             ...StoreCoordinates::rules(),
             'location_confirmed' => ['required_with:latitude,longitude', 'boolean'],
             'is_demo' => ['sometimes', 'boolean'],
+            'logo' => ['nullable', Rule::prohibitedIf($request->boolean('remove_logo')), 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'mimetypes:image/jpeg,image/png,image/webp', 'max:2048', 'dimensions:max_width=3000,max_height=3000'],
+            'remove_logo' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -98,6 +106,7 @@ class AdminStoreController extends Controller
             'assigned_by_user_id', 'assigned_staff_count', 'staff_ids',
             'created_at', 'updated_at',
             'location_confirmed_at',
+            'logo_path', 'logo_url',
         ], ['prohibited']);
     }
 
@@ -124,6 +133,7 @@ class AdminStoreController extends Controller
         return [
             'store_id' => $store->store_id,
             'store_name' => $store->store_name,
+            'logo_url' => $store->logo_url,
             'address' => $store->address,
             'status' => $store->status,
             'latitude' => $store->latitude, 'longitude' => $store->longitude, 'is_demo' => $store->is_demo ?? true,
@@ -153,5 +163,26 @@ class AdminStoreController extends Controller
         }
 
         return $changes;
+    }
+
+    private function saveLogo(Request $request, ?Store $store, \Closure $save): Store
+    {
+        $new = null; $old = null;
+        try {
+            $result = DB::transaction(function () use ($request, $store, $save, &$new, &$old) {
+                $current = $store ? Store::whereKey($store->store_id)->lockForUpdate()->firstOrFail() : null;
+                $old = $current?->logo_path; $changes = [];
+                if ($request->hasFile('logo')) {
+                    $new = $request->file('logo')->store('stores/logos', 'public');
+                    abort_unless($new, 503, 'The logo could not be saved. Try again.');
+                    $changes['logo_path'] = $new;
+                } elseif ($request->boolean('remove_logo')) $changes['logo_path'] = null;
+                return $save($changes);
+            });
+        } catch (\Throwable $e) { if ($new) Storage::disk('public')->delete($new); throw $e; }
+        if ($old && $old !== $result->logo_path) {
+            try { Storage::disk('public')->delete($old); } catch (\Throwable $e) { report($e); }
+        }
+        return $result;
     }
 }

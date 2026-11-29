@@ -13,7 +13,7 @@ class ShopperCatalogController extends Controller
     {
         return response()->json([
             'stores' => Store::active()->orderBy('store_name')->orderBy('store_id')
-                ->get(['store_id', 'store_name', 'address', 'is_demo']),
+                ->get(['store_id', 'store_name', 'address', 'is_demo', 'logo_path'])->map(fn ($s) => $s->only(['store_id', 'store_name', 'address', 'is_demo', 'logo_url'])),
         ]);
     }
 
@@ -47,7 +47,7 @@ class ShopperCatalogController extends Controller
         }
 
         return response()->json([
-            'store' => $selectedStore->only(['store_id', 'store_name', 'address', 'is_demo']),
+            'store' => $selectedStore->only(['store_id', 'store_name', 'logo_url', 'address', 'is_demo']),
             'products' => $products,
         ]);
     }

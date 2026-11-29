@@ -1,5 +1,10 @@
 import { useEffect, useRef } from 'react';
 import ShopperSidebar from './ShopperSidebar';
+import { House, ShoppingBag, Package, Sparkles } from 'lucide-react';
+
+export function ShopperBottomNavigation({ activeTab, onNavigate }) {
+  return <nav aria-label="Shopper quick navigation" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">{[['Dashboard','Home',House],['Browse','Browse',ShoppingBag],['Orders','Orders',Package],['AI','AI',Sparkles]].map(([tab,label,Icon])=><button type="button" key={tab} aria-current={activeTab===tab?'page':undefined} onClick={()=>onNavigate(tab)} className={'flex min-h-16 flex-col items-center justify-center gap-1 px-2 py-2 text-xs font-semibold '+(activeTab===tab?'text-green-800':'text-gray-600')}><Icon size={20} aria-hidden="true" />{label}</button>)}</nav>;
+}
 
 export default function ShopperMobileNavigation({ activeTab, onNavigate, onClose }) {
   const dialog = useRef(null);

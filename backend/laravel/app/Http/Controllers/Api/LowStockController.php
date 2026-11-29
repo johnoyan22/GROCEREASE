@@ -33,7 +33,7 @@ class LowStockController extends Controller
                 'available_stock' => $item->availableStock(), 'is_low_stock' => true,
                 'shortfall' => $item->low_stock_threshold - $item->hard_stock_qty,
             ]);
-            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'address']),
+            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'logo_url', 'address']),
                 'inventory' => $items, 'pagination' => $meta])->header('Cache-Control', 'no-store, private');
         }, 5);
     }
@@ -59,7 +59,7 @@ class LowStockController extends Controller
                     'link' => ($context['user']->role->slug === 'supervisor' ? '/supervisor/low-stock' : '/inventory/low-stock')
                         .'?store='.$context['store']->store_id.'&product='.$inventory->store_inventory_id];
             });
-            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'address']),
+            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'logo_url', 'address']),
                 'notifications' => $rows, 'unread_count' => $unread, 'pagination' => $meta])->header('Cache-Control', 'no-store, private');
         }, 5);
     }

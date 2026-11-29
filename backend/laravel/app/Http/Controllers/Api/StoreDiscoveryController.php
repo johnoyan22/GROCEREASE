@@ -11,6 +11,13 @@ use Illuminate\Http\Request;
 
 class StoreDiscoveryController extends Controller
 {
+    public function logo(int $store)
+    {
+        $record = Store::findOrFail($store);
+        abort_unless($record->logo_url && \Illuminate\Support\Facades\Storage::disk('public')->exists($record->logo_path), 404);
+        return \Illuminate\Support\Facades\Storage::disk('public')->response($record->logo_path, null,
+            ['Cache-Control' => 'public, max-age=300', 'X-Content-Type-Options' => 'nosniff'], 'inline');
+    }
     public function __construct(private readonly NearbyStores $nearby) {}
 
     public function index(Request $request): JsonResponse

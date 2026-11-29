@@ -92,3 +92,18 @@ Record hosted results only after execution: order/session references, expected/a
 - [ ] An external payout may be recorded only after an actual payout, with valid evidence and approval. No payout is seeded by default and the application does not transfer worker funds.
 
 Do not revise the manuscript now. After final UI refinement, revise only the agreed narrative/Integration Testing content; leave Alpha Testing and Unit Testing sections unchanged.
+
+## Phase 1 Shopper walkthrough
+
+The November 29 Shopper increment is ready for team review before any staff redesign. The optional logo migration is already applied locally; existing stores have no logo until an Admin chooses one. The cleaned working database remains empty of orders and payment/financial sample activity. Automated large-list and order-stage browser scenarios are isolated fixtures, so running those browser scripts does not populate these screens with fake orders.
+
+1. **Admin -> Stores:** Edit Super Metro, choose a JPG/PNG/WebP image under 2 MB, check preview and save. Try replacement and removal. Invalid files should leave the saved logo intact. Uploading a real team logo through this form intentionally changes the store; no logo was invented during implementation.
+2. **Shopper -> Home/Browse:** verify the current store/logo and separate account identity. Open Change store, search and select. GPS/map controls are optional under Find stores near me. Add a product, attempt another store and choose Keep current store: cart contents must remain. Confirm Clear cart and switch only when intended.
+3. Search products in the header, choose a category, open View details, adjust quantity and open the header cart. Review quantities, total, applicable fee, payment method and the allowed pickup window. Use a new normal order only when the team is ready to create test activity.
+4. Place that order and choose Track order. Use the normal authorized staff workflow to prepare it; refresh or wait for the next server fetch. Progress must follow Waiting, Preparing, Ready for pickup and Completed. A reload must preserve the server's stage. Pending digital payment cannot show Ready/Completed; COP can be Ready before cash is collected.
+5. At an eligible Ready order, open the QR/PIN. Open item/fee breakdown and Order Summary; complete actual cashier payment, verification and handover through existing controls before expecting Completed/receipt. For cancellation, use only an eligible unpaid Waiting order. Review any no-show/unclaimed/schedule-review message without inventing a completed stage.
+6. Open the bell/Notifications. Mark an unread item read; both inbox and header count should update. View order should open that reference. Browser Back should return to the inbox. My Orders should contain order information without a duplicate notification inbox.
+7. On an actual iPhone and Android, repeat at narrow portrait widths, landscape, text enlargement/native zoom, keyboard open, slow network and safe-area edges. Verify the bottom navigation does not prevent reaching the last action. Test real device GPS on HTTPS; automated permission/accuracy cases are controlled fixtures.
+8. Run hosted Xendit success/failure checks from the existing separate checklist above. This UI pass did not certify a new hosted payment, webhook, physical phone or UAT result.
+
+Separate future functional items: product-substitution logging and assigned-order notifications. Inventory Worker, Supervisor and Admin visual redesigns, email/PWA and manuscript changes remain outside this phase.

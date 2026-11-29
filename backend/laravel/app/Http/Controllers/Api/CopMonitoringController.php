@@ -26,7 +26,11 @@ class CopMonitoringController extends Controller
     public function notifications(Request $request, PickupScheduling $scheduling): JsonResponse
     {
         $scheduling->requireSchema();
-        return response()->json(['notifications' => DB::table('order_notifications')->where('user_id', $request->user()->id)->orderByDesc('id')->limit(50)->get()]);
+        $request->validate(['page' => ['sometimes','integer','between:1,100000']]);
+        $query = DB::table('order_notifications')->where('user_id', $request->user()->id);
+        $records = (clone $query)->orderByDesc('id')->simplePaginate(20);
+        return response()->json(['notifications' => $records->items(), 'page' => $records->currentPage(), 'has_more' => $records->hasMorePages(),
+            'unread_count' => (clone $query)->whereNull('read_at')->count()])->header('Cache-Control','no-store, private');
     }
 
     public function readNotification(Request $request, int $notification, PickupScheduling $scheduling): JsonResponse

@@ -32,7 +32,7 @@ class ShopperAiRecommendationController extends Controller
         abort_unless($request->hasSession(), 409, 'A signed-in browser session is required to select a supermarket.');
         $store = $this->selection->select($request, (int) $input['store_id']);
 
-        return $this->respond(['store' => $store->only(['store_id', 'store_name', 'address'])]);
+        return $this->respond(['store' => $store->only(['store_id', 'store_name', 'logo_url', 'address'])]);
     }
 
     public function index(Request $request, int $store): JsonResponse

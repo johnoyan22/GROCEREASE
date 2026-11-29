@@ -80,7 +80,7 @@ class WorkerIncentiveController extends Controller
                 'records' => $queries->records($store->store_id, $f['mode'], $f),
             };
             if (app(\App\Services\AccountingContext::class)->demo()) $result['legacy'] = app(\App\Services\AccountingContext::class)->legacy($store->store_id, (int)($f['page'] ?? 1));
-            return $this->json($result + ['store' => $store->only(['store_id', 'store_name', 'status']), 'mode' => $f['mode'], 'today' => now('Asia/Manila')->format('Y-m-d')]);
+            return $this->json($result + ['store' => $store->only(['store_id', 'store_name', 'logo_url', 'status']), 'mode' => $f['mode'], 'today' => now('Asia/Manila')->format('Y-m-d')]);
         }, 3);
     }
 

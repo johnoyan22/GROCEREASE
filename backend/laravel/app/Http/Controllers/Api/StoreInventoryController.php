@@ -266,7 +266,7 @@ class StoreInventoryController extends Controller
 
     private function storeData(Store $store): array
     {
-        return $store->only(['store_id', 'store_name', 'address', 'status']);
+        return $store->only(['store_id', 'store_name', 'logo_url', 'address', 'status']);
     }
 
     private function itemData(StoreInventory $item, bool $includeBatches = true): array

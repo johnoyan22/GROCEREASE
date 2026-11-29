@@ -30,7 +30,7 @@ async function sendRequest(path, options = {}) {
     credentials: 'include',
     headers: {
       Accept: 'application/json',
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.body && !(options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
       ...options.headers,
     },
   });
@@ -292,22 +292,23 @@ function storeDetails(details) {
   return { store_name: details.store_name, address: details.address, ...Object.fromEntries(['latitude','longitude','location_confirmed','is_demo'].filter(key => Object.hasOwn(details,key)).map(key => [key,details[key]])) };
 }
 
+function storeBody(details, edit = false) {
+  const fields = storeDetails(details);
+  if (!details.logo && !details.remove_logo) return { method: edit ? 'PUT' : 'POST', body: JSON.stringify(fields) };
+  const body = new FormData();
+  for (const [key,value] of Object.entries(fields)) body.append(key, value == null ? '' : typeof value === 'boolean' ? (value ? '1' : '0') : value);
+  if (details.logo) body.append('logo',details.logo);
+  if (details.remove_logo) body.append('remove_logo','1');
+  if (edit) body.append('_method','PUT');
+  return { method:'POST', body };
+}
 export async function createAdminStore(details) {
   const xsrfToken = await getXsrfToken();
-  return sendRequest('/admin/stores', {
-    method: 'POST',
-    headers: { 'X-XSRF-TOKEN': xsrfToken },
-    body: JSON.stringify(storeDetails(details)),
-  });
+  return sendRequest('/admin/stores', {...storeBody(details),headers:{'X-XSRF-TOKEN':xsrfToken}});
 }
-
 export async function updateAdminStore(id, details) {
   const xsrfToken = await getXsrfToken();
-  return sendRequest(`/admin/stores/${encodeURIComponent(id)}`, {
-    method: 'PUT',
-    headers: { 'X-XSRF-TOKEN': xsrfToken },
-    body: JSON.stringify(storeDetails(details)),
-  });
+  return sendRequest(`/admin/stores/${encodeURIComponent(id)}`, {...storeBody(details,true),headers:{'X-XSRF-TOKEN':xsrfToken}});
 }
 
 export async function updateAdminStoreStatus(id, status) {
@@ -611,7 +612,7 @@ export function requestOrderRefundReview(id, reason) {
   return writeAction(`/supervisor/orders/${encodeURIComponent(id)}/refund-review`, 'PUT', { reason });
 }
 export function getCopStatus({ signal } = {}) { return sendRequest('/shopper/cop-status', { signal, cache: 'no-store' }); }
-export function getOrderNotifications({ signal } = {}) { return sendRequest('/shopper/order-notifications', { signal }); }
+export function getOrderNotifications({ signal, page = 1 } = {}) { return sendRequest('/shopper/order-notifications'+(page>1?'?page='+page:''), { signal, cache:'no-store' }); }
 export function readOrderNotification(id) { return writeAction(`/shopper/order-notifications/${encodeURIComponent(id)}/read`, 'PUT', {}); }
 export function getCopStrikes({ signal } = {}) { return sendRequest('/admin/cop-strikes', { signal }); }
 export function correctCopStrike(id, payload) { return writeAction(`/admin/cop-strikes/${encodeURIComponent(id)}/correction`, 'PUT', payload); }

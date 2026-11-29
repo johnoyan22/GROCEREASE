@@ -12,6 +12,7 @@ Route::get('/deployment-context', fn () => response()->json(['demo' => app(\App\
 
 Route::get('/public/categories', [\App\Http\Controllers\Api\PublicCatalogController::class, 'categories'])->middleware('throttle:60,1,public-catalog:');
 
+Route::get('/public/stores/{store}/logo', [\App\Http\Controllers\Api\StoreDiscoveryController::class, 'logo'])->whereNumber('store')->middleware('throttle:240,1,store-logo:');
 Route::prefix('public/stores')->middleware('throttle:60,1,store-discovery:')->controller(\App\Http\Controllers\Api\StoreDiscoveryController::class)->group(function () {
     Route::get('', 'index');
     // POST keeps chosen shopper coordinates out of URL/access logs; it never changes store/cart state.

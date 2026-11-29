@@ -2,9 +2,11 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { X } from 'lucide-react';
 import LocationFields from '../location/LocationFields';
+import StoreLogo from '../StoreLogo';
 
 export default function StoreActionDialog({ action, onClose, onSave }) {
   const dialogRef = useRef(null);
+  const logoInput = useRef(null);
   const pending = useRef(false);
   const id = useId();
   const store = action.store;
@@ -15,6 +17,10 @@ export default function StoreActionDialog({ action, onClose, onSave }) {
   const [failure, setFailure] = useState('');
   const [errors, setErrors] = useState({});
   const [errorStatus, setErrorStatus] = useState(null);
+  const [logo, setLogo] = useState(null), [removeLogo, setRemoveLogo] = useState(false), [preview, setPreview] = useState(null);
+  useEffect(() => {
+    return () => { if (preview) URL.revokeObjectURL(preview); };
+  }, [preview]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -33,7 +39,7 @@ export default function StoreActionDialog({ action, onClose, onSave }) {
     try {
       await onSave(changingStatus
         ? { status: deactivating ? 'inactive' : 'active' }
-        : { store_name: form.store_name.trim(), address: form.address.trim(), latitude: form.latitude === '' ? null : form.latitude, longitude: form.longitude === '' ? null : form.longitude, location_confirmed: form.location_confirmed, is_demo: form.is_demo });
+        : { store_name: form.store_name.trim(), address: form.address.trim(), latitude: form.latitude === '' ? null : form.latitude, longitude: form.longitude === '' ? null : form.longitude, location_confirmed: form.location_confirmed, is_demo: form.is_demo, ...(logo ? { logo } : {}), ...(removeLogo ? { remove_logo:true } : {}) });
     } catch (error) {
       setErrorStatus(error.status);
       setErrors(error.errors || {});
@@ -77,6 +83,13 @@ export default function StoreActionDialog({ action, onClose, onSave }) {
           </p>
           {errors.status && <p className="text-sm text-red-700">{errors.status[0]}</p>}
         </> : <>
+          <section className="space-y-3 rounded-lg border border-slate-200 p-3" aria-label="Store logo">
+            <StoreLogo store={{...store,logo_url:removeLogo ? null : store?.logo_url}} preview={logo ? preview : null} className="h-20 w-20" />
+            <label className="block text-sm font-medium">Store logo (optional)<input ref={logoInput} type="file" accept="image/jpeg,image/png,image/webp" disabled={saving} onChange={e => { const file=e.target.files?.[0] ?? null; setLogo(file); setPreview(file ? URL.createObjectURL(file) : null); setRemoveLogo(false); }} className="mt-2 block w-full text-sm" /></label>
+            <p className="text-xs text-slate-500">JPG, PNG or WebP. Up to 2 MB.</p>
+            {(logo || store?.logo_url) && <button type="button" disabled={saving} onClick={() => { setLogo(null); setPreview(null); setRemoveLogo(true); if (logoInput.current) logoInput.current.value=''; }} className="text-sm text-red-700 underline">Remove logo</button>}
+            {errors.logo && <p role="alert" className="text-xs text-red-700">{errors.logo[0]}</p>}
+          </section>
           <label className="block text-sm font-medium">Store name
             <input name="store_name" required maxLength={100} value={form.store_name} onChange={(event) => setForm((current) => ({ ...current, store_name: event.target.value }))} disabled={saving} aria-invalid={Boolean(errors.store_name)} aria-describedby={errors.store_name ? `${id}-store-name-error` : undefined} className={inputClass} />
             {errors.store_name && <span id={`${id}-store-name-error`} className="mt-1 block text-xs text-red-700">{errors.store_name[0]}</span>}

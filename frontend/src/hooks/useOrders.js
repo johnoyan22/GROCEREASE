@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getShopperOrders, getStaffOrders, getStoreWorkers, getCopStatus, getOrderNotifications } from '../services/api';
+import { getShopperOrders, getStaffOrders, getStoreWorkers, getCopStatus } from '../services/api';
 
 const emptyState = { store: null, orders: [], workers: [], cop: null, notifications: [], asOf: 0, loading: true, error: '' };
 
@@ -17,8 +17,8 @@ export default function useOrders(role) {
         let cop = null;
         let notifications = [];
         if (role === 'shopper') {
-          const responses = await Promise.all([getShopperOrders({ signal: controller.signal }), getCopStatus({ signal: controller.signal }), getOrderNotifications({ signal: controller.signal })]);
-          result = responses[0]; cop = { ...responses[1].cop, history: responses[1].history ?? [] }; notifications = responses[2].notifications;
+          const responses = await Promise.all([getShopperOrders({ signal: controller.signal }), getCopStatus({ signal: controller.signal })]);
+          result = responses[0]; cop = { ...responses[1].cop, history: responses[1].history ?? [] };
         } else if (role === 'supervisor') {
           const responses = await Promise.all([getStaffOrders({ signal: controller.signal }), getStoreWorkers({ signal: controller.signal })]);
           result = responses[0];
@@ -37,8 +37,15 @@ export default function useOrders(role) {
   }, [role, version]);
 
   const reload = useCallback(function () {
-    setState(emptyState);
+    setState(current => role === 'shopper' ? {...current,loading:true,error:''} : emptyState);
     setVersion(function (current) { return current + 1; });
-  }, []);
+  }, [role]);
+  useEffect(() => {
+    if(role !== 'shopper')return;
+    const refresh=()=>{if(!document.hidden)reload();};
+    window.addEventListener('grocerease-data-changed',refresh);window.addEventListener('focus',refresh);
+    const timer=window.setInterval(refresh,30000);
+    return ()=>{window.removeEventListener('grocerease-data-changed',refresh);window.removeEventListener('focus',refresh);window.clearInterval(timer);};
+  },[role,reload]);
   return { ...state, reload };
 }

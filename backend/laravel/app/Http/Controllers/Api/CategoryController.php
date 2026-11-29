@@ -26,7 +26,7 @@ class CategoryController extends Controller
             if (!empty($data['search'])) $query->where('name', 'like', '%'.trim($data['search']).'%');
             if (!empty($data['status'])) $query->where('status', $data['status']);
             $total = (clone $query)->count(); $last = max(1, (int) ceil($total / 10)); $page = min($data['page'] ?? 1, $last);
-            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'address']),
+            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'logo_url', 'address']),
                 'categories' => $query->orderBy('name')->orderBy('id')->offset(($page - 1) * 10)->limit(10)->get()->map(fn ($c) => $this->row($c)),
                 'pagination' => ['current_page' => $page, 'last_page' => $last, 'per_page' => 10, 'total' => $total,
                     'from' => $total ? ($page - 1) * 10 + 1 : null, 'to' => $total ? min($total, $page * 10) : null],
@@ -40,7 +40,7 @@ class CategoryController extends Controller
             $context = $access->resolve($request->user(), ['supervisor', 'inventory_worker']);
             $this->schema();
             $request->validate($this->protectedFields());
-            return response()->json(['store' => $context['store']->only(['store_id', 'store_name']),
+            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'logo_url']),
                 'categories' => Category::where('store_id', $context['store']->store_id)->where('status', 'active')->orderBy('name')->orderBy('id')->get(['id', 'name', 'status']),
             ])->header('Cache-Control', 'no-store, private');
         }, 3);

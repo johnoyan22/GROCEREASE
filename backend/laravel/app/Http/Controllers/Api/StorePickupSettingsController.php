@@ -158,7 +158,7 @@ class StorePickupSettingsController extends Controller
             $log->created_at = CarbonImmutable::parse($log->created_at, 'UTC')->toIso8601String();
         }
         return [
-            'store' => $store->only(['store_id', 'store_name', 'address', 'status']),
+            'store' => $store->only(['store_id', 'store_name', 'logo_url', 'address', 'status']),
             'store_id' => $store->store_id, 'operating_hours' => $store->operating_hours,
             'pickup_service_hours' => $store->pickup_service_hours,
             'pickup_preparation_minutes' => $store->pickup_preparation_minutes, 'pickup_window_minutes' => $store->pickup_window_minutes,

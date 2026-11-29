@@ -13,6 +13,14 @@ class Store extends Model
     public const STATUS_INACTIVE = 'inactive';
 
     protected $primaryKey = 'store_id';
+    protected $appends = ['logo_url'];
+
+    public function getLogoUrlAttribute(): ?string
+    {
+        $path = $this->attributes['logo_path'] ?? null;
+        return is_string($path) && preg_match('~\Astores/logos/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)\z~D', $path)
+            ? '/api/public/stores/'.$this->store_id.'/logo?v='.substr(hash('sha256', $path), 0, 16) : null;
+    }
 
     protected $fillable = [
         'store_name',

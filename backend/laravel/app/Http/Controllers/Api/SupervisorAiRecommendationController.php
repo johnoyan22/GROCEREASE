@@ -53,7 +53,7 @@ class SupervisorAiRecommendationController extends Controller
     private function payload(AiRecommendationSetting $settings, $store): JsonResponse
     {
         return response()->json(['data' => $settings->settingsData() + ['store_id' => $store->store_id,
-            'updated_by' => $settings->updated_by, 'updated_at' => $settings->updated_at], 'store' => $store->only(['store_id', 'store_name']),
+            'updated_by' => $settings->updated_by, 'updated_at' => $settings->updated_at], 'store' => $store->only(['store_id', 'store_name', 'logo_url']),
             'categories' => Product::forStore($store->store_id)->distinct()->orderBy('category')->pluck('category'),
             'audit' => DB::table('ai_recommendation_setting_audits')->where('store_id', $store->store_id)->orderByDesc('id')->limit(10)->get(['id', 'changed_by', 'created_at']),
             'dataset_rule' => 'Completed, paid, fulfilled purchases with physical handover and valid payment evidence in this supermarket. No purchase history uses available inventory.'])

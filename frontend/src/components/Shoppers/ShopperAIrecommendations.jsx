@@ -4,7 +4,6 @@ import {
   Image as ImageIcon,
   ArrowRight,
   Sparkles,
-  Lightbulb,
 } from 'lucide-react';
 import {
   askShopperAi,
@@ -48,13 +47,13 @@ function ProductCard({ item, onAdd, onAlternatives }) {
       <div className="w-full">
         <h3 className="text-sm font-bold text-black line-clamp-2" title={item.name}>{item.name}</h3>
         <p className="text-xs font-black text-black mt-0.5">{formatPrice(item.selling_price)}</p>
-        {item.size && <p className="text-[10px] text-gray-500">{item.size}</p>}
-        <p className="text-[10px] text-gray-500 mt-0.5 truncate" title={item.reason}>{item.reason}</p>
-        <p className="mt-1 text-[10px] text-gray-500">Available: {item.available_stock} · Limit/order: {item.max_per_order ?? 'No extra limit'}</p>
+        {item.size && <p className="text-xs text-gray-500">{item.size}</p>}
+        <p className="text-xs text-gray-500 mt-0.5 truncate" title={item.reason}>{item.reason}</p>
+        <p className="mt-1 text-xs text-gray-500">Available: {item.available_stock} · Limit/order: {item.max_per_order ?? 'No extra limit'}</p>
         <button
           type="button"
           onClick={() => onAdd(item, 1)}
-          className="mt-2 w-full bg-green-100 text-[#006e00] text-[10px] font-bold py-1 rounded hover:bg-green-200 transition"
+          className="mt-2 w-full bg-green-100 text-[#006e00] text-xs font-bold py-1 rounded hover:bg-green-200 transition"
         >
           Add to Cart
         </button>
@@ -296,7 +295,7 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-3 mb-4 text-xs text-green-800"><button onClick={onSelectStore} className="underline">Change supermarket</button><button onClick={onViewCart} className="underline">View My Cart</button><button onClick={() => { setAskResult(null); setAlternatives(null); setStatus('loading'); setLoadVersion(v => v + 1); }} className="underline">Refresh recommendations</button></div>
+        <div className="flex flex-wrap gap-3 mb-4 text-xs text-green-800"><button onClick={onViewCart} className="underline">View My Cart</button><button onClick={() => { setAskResult(null); setAlternatives(null); setStatus('loading'); setLoadVersion(v => v + 1); }} className="underline">Refresh recommendations</button></div>
         {notice && (
           <p role="status" className="mb-3 rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-xs text-green-900">
             {notice}
@@ -354,7 +353,7 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 mt-4 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 mt-4 text-xs">
                 <span className="text-gray-600 font-medium">Try asking:</span>
                 {SUGGESTIONS.map((text) => (
                   <button
@@ -369,7 +368,7 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
                 ))}
               </div>
 
-              <p className="mt-3 text-[11px] text-gray-500">
+              <p className="mt-3 text-xs text-gray-500">
                 Tip: mention a budget or how many people, like &ldquo;pasta for 4 under 500&rdquo;.
               </p>
             </div>
@@ -412,7 +411,7 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
                         type="button"
                         onClick={submitImage}
                         disabled={asking}
-                        className="rounded bg-[#006e00] px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50"
+                        className="rounded bg-[#006e00] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
                       >
                         Get recommendations
                       </button>
@@ -420,7 +419,7 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
                         type="button"
                         onClick={clearImage}
                         disabled={asking}
-                        className="rounded border border-gray-300 px-3 py-1.5 text-[11px] font-bold text-gray-700 disabled:opacity-50"
+                        className="rounded border border-gray-300 px-3 py-1.5 text-xs font-bold text-gray-700 disabled:opacity-50"
                       >
                         Remove
                       </button>
@@ -430,7 +429,7 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
               )}
 
               <label className="mt-3 flex items-start gap-2 text-xs"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />I agree to send this photo to the configured Gemini provider.</label>
-              <p className="mt-3 text-[11px] text-gray-500">
+              <p className="mt-3 text-xs text-gray-500">
                 Your photo is sent to Google&rsquo;s Gemini AI service to find matching products. It is not saved on our server.
               </p>
             </div>
@@ -455,17 +454,17 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
                   : <>Results for &ldquo;{askResult.query}&rdquo;</>}
               </h2>
               {parsed?.headcount && (
-                <span className="text-[10px] bg-white border border-green-300 text-green-900 rounded-full px-2 py-0.5">
+                <span className="text-xs bg-white border border-green-300 text-green-900 rounded-full px-2 py-0.5">
                   For {parsed.headcount} {parsed.headcount === 1 ? 'person' : 'people'}
                 </span>
               )}
               {parsed?.budget && (
-                <span className="text-[10px] bg-white border border-green-300 text-green-900 rounded-full px-2 py-0.5">
+                <span className="text-xs bg-white border border-green-300 text-green-900 rounded-full px-2 py-0.5">
                   Budget {formatPrice(parsed.budget)}
                 </span>
               )}
               {askResult.meta?.understanding?.startsWith('gemini') && (
-                <span className="text-[10px] bg-white border border-blue-300 text-blue-900 rounded-full px-2 py-0.5">
+                <span className="text-xs bg-white border border-blue-300 text-blue-900 rounded-full px-2 py-0.5">
                   Understood by AI
                 </span>
               )}
@@ -475,7 +474,7 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
             <p className="mb-3 text-xs text-gray-600">{askResult.meta?.quantity_policy ?? 'Estimates only. Review current prices and stock at Checkout.'}</p>
             <MealPlanAnswer data={askResult.data} onSwitchStore={onSwitchStore ?? onSelectStore} />
             {detected.length > 0 && (
-              <p className="mb-2 text-[11px] text-gray-600">I can see: {detected.join(', ')}</p>
+              <p className="mb-2 text-xs text-gray-600">I can see: {detected.join(', ')}</p>
             )}
 
             {askItems.length === 0 ? (
@@ -489,7 +488,7 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
                         <p className="text-sm font-bold text-black line-clamp-2">
                           {item.name}{item.size ? ` (${item.size})` : ''}
                         </p>
-                        <p className="text-[11px] text-gray-600">
+                        <p className="text-xs text-gray-600">
                           {item.quantity} &times; {formatPrice(item.selling_price)}
                           {item.used_grams !== undefined && <span className="block">Estimated cooking amount: {item.used_grams} g of {item.purchased_grams} g purchased</span>}
                         </p>
@@ -500,7 +499,7 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
                           type="button"
                           disabled={askResult.data.needs_confirmation}
                           onClick={() => handleAdd(item, item.quantity)}
-                          className="bg-green-100 text-[#006e00] text-[10px] font-bold px-3 py-1 rounded hover:bg-green-200 transition"
+                          className="bg-green-100 text-[#006e00] text-xs font-bold px-3 py-1 rounded hover:bg-green-200 transition"
                         >
                           Add to Cart
                         </button>
@@ -529,7 +528,7 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
               <Sparkles className="w-4 h-4 text-blue-500 mt-0.5" />
               <div>
                 <h2 className="text-xs font-bold text-black">Recommendation for you</h2>
-                <p className="text-[11px] text-gray-500">Based on completed store purchases, cart context and available inventory.</p>
+                <p className="text-xs text-gray-500">Based on completed store purchases, cart context and available inventory.</p>
               </div>
             </div>
             {items.length > INITIAL_VISIBLE && (
@@ -583,14 +582,7 @@ function StoreAiRecommendations({ storeId, storeName, cartInventoryIds, onAddToC
         </div>
 
         </fieldset>
-        {/* Tips Box */}
-        <div className="border border-gray-400 rounded-xl p-4 flex items-start gap-2 bg-white">
-          <Lightbulb className="w-5 h-5 text-green-500 shrink-0 mt-0.5" />
-          <div>
-            <h3 className="text-xs font-bold text-black">Tips for better Recommendations</h3>
-            <p className="text-xs text-gray-600 mt-0.5">The more details you provide, the better we can recommend.</p>
-          </div>
-        </div>
+
       </main>
     </div>
   );

@@ -176,3 +176,35 @@ After the implementation and tests above, the user requested removal of sample a
 - Post-cleanup application reads show **0 orders, 0 payments/attempts, 0 subscription records, 0 incentive plans/earnings/budgets**, four original accounts, one original worker and one original cashier. Admin and Supervisor financial/earnings reads passed. Old cached report snapshots were cleared inside this application's storage.
 
 No application functionality or manuscript content was removed. Optional demo commands are not automatic; invoking them later will create sample data again.
+
+## November 29: Phase 1 Shopper UI refinement
+
+Reviewed local and remote `FINAL-CHANGES` at `7549a1eb9c41120ac425e0bc0dc93b1a6b215132` before editing. This increment covers Shopper presentation and the required Admin store-logo control. Inventory Worker, Supervisor and Admin redesign phases have not started.
+
+Changed screens and behavior:
+
+- Admin Create/Edit Store accepts an optional JPG/PNG/WebP logo (2 MB, maximum 3000 x 3000 pixels), with preview, replacement and removal. A failed validation/database save preserves the saved logo. Uploads remain Admin-only. Public/nearby/catalog and authorized staff store data carry `logo_url`; public image delivery works without relying on a Windows storage symlink. Missing/broken logos use the same store icon.
+- The shared store selector shows store identity and a wrapping name, focuses its debounced search when opened, restores focus when closed, and searches 20 stores per page. GPS/manual pin and the map are available under Find stores near me. Product browsing does not require opening the map. Existing guest preference, ranking, inactive-store checks and nonempty-cart confirmation remain.
+- Shopper home prioritizes Browse and actual active orders. The header has one product search, actual cart/unread counts and a separate account identity. Mobile Home/Browse/Orders/AI navigation and URL-backed tabs preserve browser Back and desktop navigation.
+- Browse uses searchable, paged category choices, 24 products at a time, product images/names/size/unit/prices/stock and Add/quantity actions. Secondary identifiers are expandable. Cart, checkout and AI retain their existing APIs and validation, with less repeated text. Successful checkout links to its order.
+- Shopper order cards are isolated from the staff workspace. They show store/reference, Philippine pickup window, actual Waiting/Preparing/Ready/Completed progress, separate payment state, total and eligible actions. Items/fees/history are expandable. The 200 ms color transition follows server results and respects reduced motion; polling only fetches server state. Canceled, no-show, unclaimed, schedule review and pending digital payment cannot display ready/completed progress. Unpaid COP may legitimately be Ready, with payment due at pickup.
+- Notifications is the single inbox. It has read/unread treatment, Philippine timestamps, direct order links, count synchronization, retry/empty states and 20-row server pagination. My Orders no longer fetches or repeats the inbox.
+
+Validation results:
+
+| Evidence | Result and limits |
+| --- | --- |
+| Full Laravel suite | **764 tests, 16,071 assertions passed**, isolated SQLite. Includes 55-store pagination/search, 45-notification paging/read ownership, logo validation/storage/replacement/removal/rollback, store DTOs and existing staff/payment/pickup/report regressions. |
+| Full frontend suite | **203 tests passed**, including server-driven order stages, pending-payment suppression, inbox-to-order/read count behavior and multipart Admin save semantics. |
+| ESLint / production build / whitespace | Passed. The existing large-bundle build warning remains. |
+| Actual Edge routes with controlled HTTP fixtures | Shopper-responsive checks passed at **320, 375, 390, 768, 1024 and 1440 px**. Covers landing/auth, store selection, Browse/search, cart/checkout, AI, orders, QR/PIN, summary, inbox/profile/settings, error/empty states and no page-wide overflow. Includes an isolated checkout/track/refresh stage walkthrough, reduced motion, reload, browser Back, 60 categories/products, long names, a large price, unavailable stock and slow/broken images. Desktop also checks a 720 x 450 CSS viewport equivalent to 200% zoom on 1440 x 900. This is not a physical-device or native browser-zoom observation. |
+| Store-location Edge routes with controlled GPS/style/HTTP fixtures | 1440/390 px checks cover 55 stores across three pages, search, guest restore, cart-switch cancel/confirm, GPS failure/accuracy/ranking, manual pin, MapLibre click/drag/keyboard, map/style/WebGL failure, and Admin logo/location forms. No working-database stores/orders are created by these browser fixtures. |
+| Working MariaDB | Applied only additive `2026_11_29_000002_add_store_logos.php`. **All 110 business-table fingerprints match** before/after. Still four original accounts, 22 products, 11 categories, one worker, one cashier, zero orders/payments/attempts and zero subscription/incentive activity. Read-only public search, Admin/catalog legacy-logo responses, Shopper summary and empty inbox passed. The active Shopper catalog returns 21 products; the total product count remains 22. |
+
+Before/after 390 px captures are available locally under ignored `tmp/shopper-phase1-before/` and `tmp/shopper-responsive/`: `390-store-selector.png`, `390-orders.png`, and `390-inbox.png`; the refined collapsed active-order view is `tmp/shopper-responsive/390-active-order.png`. These use synthetic long content and order states, not the cleaned working data. Original selector overflow is visible in the before capture. Fixed navigation may appear at the viewport boundary in full-page captures.
+
+Reproduction from `frontend`: `npm.cmd test`, `npm.cmd run lint`, `npm.cmd run build`, `node tests/shopper-responsive-browser-smoke.mjs`, and `node tests/store-location-browser-smoke.mjs`. From `backend/laravel`: `php vendor/bin/phpunit`. Browser scripts intercept their API writes; they do not seed the working database.
+
+Still requires team observation: actual iPhone/Android touch, keyboard, safe areas, native zoom and device GPS; hosted Xendit redirect/callback/reconciliation over the team's HTTPS origin. No new provider completion, external payout or UAT result is claimed. See the [Shopper walkthrough](DEFENSE_MANUAL_CHECKLIST.md#phase-1-shopper-walkthrough).
+
+Deferred separately: product-substitution logging and assigned-order notifications are functional work items, not implemented by this visual phase. Email delivery, PWA/service-worker installation, manuscript edits and the three staff redesigns remain deferred.

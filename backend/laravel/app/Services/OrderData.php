@@ -41,6 +41,7 @@ class OrderData
         return [
             'order_id' => $order->order_id, 'order_reference' => OrderReference::format($order->order_id), 'store_id' => $order->store_id,
             'store_name' => $order->store_name, 'store_address' => $order->store_address,
+            'store_logo_url' => \App\Models\Store::find($order->store_id)?->logo_url,
             'shopper_name' => $order->shopper_name, 'status' => $order->status,
             'payment_method' => $order->payment_method, 'payment_status' => $order->payment_status,
             'reservation_status' => $order->reservation_status,

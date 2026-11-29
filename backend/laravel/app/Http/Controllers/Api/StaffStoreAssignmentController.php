@@ -27,7 +27,7 @@ class StaffStoreAssignmentController extends Controller
         return response()->json([
             'staff' => $staff,
             'stores' => Store::active()->orderBy('store_name')
-                ->get(['store_id', 'store_name', 'address', 'status']),
+                ->get(['store_id', 'store_name', 'address', 'status', 'logo_path'])->map(fn ($s) => $s->only(['store_id','store_name','address','status','logo_url'])),
         ]);
     }
 
@@ -104,7 +104,7 @@ class StaffStoreAssignmentController extends Controller
             ->map(fn (User $user): array => $this->staffData($user));
 
         return response()->json([
-            'store' => $store->only(['store_id', 'store_name', 'address', 'status']),
+            'store' => $store->only(['store_id', 'store_name', 'logo_url', 'address', 'status']),
             'staff' => $staff,
             'available_staff' => $available,
         ]);

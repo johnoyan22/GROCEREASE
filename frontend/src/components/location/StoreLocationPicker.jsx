@@ -2,18 +2,24 @@ import { useEffect, useRef, useState } from 'react';
 import { findNearbyStores, getPublicStore, searchPublicStores } from '../../services/api';
 import { automaticStore, coordinatePair } from '../../services/storeLocation';
 import LocationFields from './LocationFields';
+import StoreLogo from '../StoreLogo';
 
 const blank = { latitude: '', longitude: '' };
 const openingLabel = { open: 'Open now', closed: 'Closed now', unknown: 'Hours not configured' };
 
 function StoreList({ stores, selectedId, disabled, onChoose }) {
-  return <ul className="divide-y divide-gray-200">{stores.slice(0, 20).map(store => <li key={store.store_id} className="flex min-w-0 flex-col items-start justify-between gap-2 py-3 sm:flex-row sm:items-center">
-    <div className="min-w-0"><p className="break-words font-semibold">{store.store_name}{store.is_demo && <span className="ml-2 text-xs font-normal text-gray-600">Demo store</span>}</p><p className="break-words text-xs text-gray-600">{store.address}</p><p className="text-xs text-gray-600">{store.distance_m !== undefined ? `About ${Math.round(store.distance_m)} m straight-line · ` : ''}{openingLabel[store.opening_status] ?? 'Hours not configured'}{!store.location_ready ? ' · Map location not set' : ''}</p></div>
-    <button type="button" disabled={disabled || store.store_id === selectedId} onClick={() => onChoose(store)} className="min-h-11 shrink-0 rounded-lg border border-green-700 bg-white px-3 py-2 text-sm text-green-800 disabled:opacity-50">{store.store_id === selectedId ? 'Selected store' : 'Choose ' + store.store_name}</button>
+  return <ul className="divide-y divide-gray-100">{stores.slice(0,20).map(store => <li key={store.store_id}>
+    <button type="button" aria-label={store.store_id === selectedId ? 'Selected store' : 'Choose '+store.store_name} disabled={disabled || store.store_id === selectedId} onClick={() => onChoose(store)} className="flex w-full min-w-0 items-start gap-3 rounded-lg p-3 text-left hover:bg-green-50 disabled:opacity-70">
+      <StoreLogo store={store} />
+      <span className="min-w-0 flex-1"><span className="block break-words font-semibold text-gray-900">{store.store_name}</span><span className="mt-1 block break-words text-xs text-gray-600">{store.address}</span><span className="mt-1 block text-xs text-gray-600">{store.distance_m !== undefined ? `About ${Math.round(store.distance_m)} m | ` : ''}{openingLabel[store.opening_status] ?? 'Hours not configured'}</span></span>
+      {store.store_id === selectedId && <span className="text-xs font-semibold text-green-800">Selected</span>}
+    </button>
   </li>)}</ul>;
+
 }
 
 export default function StoreLocationPicker({ selectedStore, onSelect, canAutoSelect = false, disabled = false }) {
+  const trigger = useRef(null), searchInput = useRef(null);
   const [open, setOpen] = useState(false), [point, setPoint] = useState(blank);
   const [nearby, setNearby] = useState(null), [notice, setNotice] = useState(''), [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false), [search, setSearch] = useState(''), [page, setPage] = useState(1);
@@ -45,11 +51,13 @@ export default function StoreLocationPicker({ selectedStore, onSelect, canAutoSe
     return () => { active = false; clearTimeout(timer); controller.abort(); };
   }, [open, search, page]);
 
+  useEffect(() => { if (!open) return; const target=trigger.current; searchInput.current?.focus(); return () => target?.focus({preventScroll:true}); }, [open]);
+
   function cancelPending() { generation.current++; request.current?.abort(); setBusy(false); }
   function changePoint(next) { cancelPending(); setPoint(next); setNearby(null); setNotice('This is your selected point. Confirm it to find nearby stores.'); setFailure(''); }
   function choose(store) {
     if (disabled) return;
-    cancelPending(); current.current.onSelect?.(store, { automatic: false }); setNotice('Store choice submitted. Review any cart confirmation above.');
+    cancelPending(); current.current.onSelect?.(store, { automatic: false }); setOpen(false); setNotice('');
   }
   async function lookup(position, source, accuracy, token) {
     setNearby(null);
@@ -93,18 +101,19 @@ export default function StoreLocationPicker({ selectedStore, onSelect, canAutoSe
   function close() { cancelPending(); setOpen(false); }
   const rows = nearby?.stores ?? [];
   return <section aria-label="Store location selection" className="min-w-0 rounded-xl border border-gray-200 bg-white p-4 text-sm">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><p className="break-words font-semibold"><span>{selectedStore?.store_id ? 'Selected store: ' + selectedStore.store_name : 'Choose a registered supermarket'}</span>{selectedStore?.is_demo && <span className="ml-2 text-xs font-normal text-gray-600">Demo store</span>}</p>{selectedStore?.address && <p className="break-words text-xs text-gray-600">{selectedStore.address}</p>}</div><button type="button" disabled={disabled} onClick={() => open ? close() : setOpen(true)} className="min-h-11 rounded-lg bg-green-800 px-4 py-2 text-white disabled:opacity-50">{open ? 'Close location choices' : selectedStore?.store_id ? 'Change store' : 'Choose location'}</button></div>
-    {open && <div className="mt-4 space-y-4">
-      <p className="text-xs text-gray-600">Find registered stores near a location, or select a store by name. Checkout checks store hours and pickup availability.</p>
-      <div className="flex flex-wrap gap-2"><button type="button" disabled={disabled || busy} onClick={useMyLocation} className="min-h-11 rounded-lg bg-green-700 px-3 py-2 text-white disabled:opacity-50">Use my location</button><button type="button" onClick={resetPoint} className="min-h-11 rounded-lg border border-gray-300 px-3 py-2">Clear location</button></div>
-      <LocationFields value={point} onChange={changePoint} stores={nearby ? rows : manual.stores} disabled={disabled} />
-      <button type="button" disabled={disabled || busy} onClick={confirmPoint} className="min-h-11 rounded-lg border border-green-700 px-3 py-2 text-green-800 disabled:opacity-50">Confirm selected point and find stores</button>
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]"><StoreLogo store={selectedStore} /><div className="min-w-0"><p className="text-xs text-gray-500">{selectedStore?.store_id ? 'Shopping at' : 'Your supermarket'}</p><p className="break-words font-semibold text-gray-900">{selectedStore?.store_name || 'Choose a supermarket'}</p></div><button ref={trigger} type="button" aria-expanded={open} disabled={disabled} onClick={() => open ? close() : setOpen(true)} className="col-span-2 min-h-11 justify-self-end rounded-lg border border-green-700 px-3 py-2 font-semibold text-green-800 disabled:opacity-50 sm:col-span-1">{open ? 'Close location choices' : selectedStore?.store_id ? 'Change store' : 'Choose location'}</button></div>
+    {open && <div className="mt-4 space-y-4" onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation();close(); } }}>
       {busy && <p role="status">Finding nearby registered stores...</p>}
       {failure && <p role="alert" className="text-red-700">{failure}</p>}
       {selectionError && <p role="alert" className="text-red-700">{selectionError}</p>}
       {notice && <p role="status" className="text-gray-600">{notice}</p>}
+      <details className="rounded-lg border border-gray-200 p-3"><summary className="cursor-pointer font-semibold">Find stores near me</summary><div className="mt-3 space-y-3">
+        <div className="flex flex-wrap gap-2"><button type="button" disabled={disabled || busy} onClick={useMyLocation} className="rounded-lg bg-green-700 px-3 py-2 text-white disabled:opacity-50">Use my location</button><button type="button" onClick={resetPoint} className="rounded-lg border border-gray-300 px-3 py-2">Clear location</button></div>
+        <LocationFields value={point} onChange={changePoint} stores={nearby ? rows : manual.stores} disabled={disabled} />
+        <button type="button" disabled={disabled || busy} onClick={confirmPoint} className="rounded-lg border border-green-700 px-3 py-2 text-green-800 disabled:opacity-50">Confirm selected point and find stores</button>
+      </div></details>
       {nearby && <section aria-label="Nearby registered stores"><h3 className="font-semibold">Registered stores within {nearby.radius_m} m</h3>{rows.length ? <StoreList stores={rows} selectedId={selectedStore?.store_id} disabled={disabled} onChoose={choose} /> : <p className="my-2">No registered stores found within {nearby.radius_m} m. Search by name below to choose manually.</p>}{nearby.has_more && <p className="text-xs text-gray-600">Showing the 20 nearest stores. Search by name for other registered stores.</p>}<p className="text-xs text-gray-600">Distances are estimates, not walking routes or proof of your location.</p></section>}
-      <section aria-label="Search registered stores" className="border-t border-gray-200 pt-3"><label className="block font-semibold">Search registered stores<input type="search" maxLength={100} value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="Store name or address" className="mt-2 min-h-11 w-full rounded-lg border border-gray-300 p-2 text-base" /></label>
+      <section aria-label="Search registered stores" className="border-t border-gray-200 pt-3"><label className="block font-semibold">Search registered stores<input ref={searchInput} type="search" maxLength={100} value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="Store name or address" className="mt-2 min-h-11 w-full rounded-lg border border-gray-300 p-2 text-base" /></label>
         {searching && <p role="status">Searching stores...</p>}{searchError && <p role="alert" className="text-red-700">{searchError}</p>}
         {!searching && !searchError && (manual.stores.length ? <StoreList stores={manual.stores} selectedId={selectedStore?.store_id} disabled={disabled} onChoose={choose} /> : <p className="my-3">No active registered stores match your search.</p>)}
         <div className="mt-2 flex items-center gap-3"><button type="button" disabled={page === 1 || searching} onClick={() => setPage(n => n - 1)} className="min-h-11 rounded border px-3 disabled:opacity-40">Previous stores</button><span>Page {page}</span><button type="button" disabled={!manual.has_more || searching} onClick={() => setPage(n => n + 1)} className="min-h-11 rounded border px-3 disabled:opacity-40">Next stores</button></div>

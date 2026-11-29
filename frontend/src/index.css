@@ -31,6 +31,10 @@
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 
+@media screen and (max-width: 1023px) {
+  .shopper-app #shopper-content { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+}
+
 @media screen and (max-width: 639px) {
   .shopper-app .shopper-order-items {
     display: block;

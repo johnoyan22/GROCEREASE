@@ -39,7 +39,7 @@ class StockAdjustmentController extends Controller
             }
 
             return response()->json([
-                'store' => $context['store']->only(['store_id', 'store_name', 'address', 'status']),
+                'store' => $context['store']->only(['store_id', 'store_name', 'logo_url', 'address', 'status']),
                 'adjustments' => $rows,
             ]);
         }, 3);
@@ -97,7 +97,7 @@ class StockAdjustmentController extends Controller
                         'allocated_quantity' => $this->allocated($batch->id), 'pending_adjustment_id' => $pending?->id,
                         'stock_condition' => $batch->status === 'active' && !$batch->eligible() ? 'expired' : $batch->status];
                 });
-            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'address', 'status']),
+            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'logo_url', 'address', 'status']),
                 'products' => $products, 'batches' => $rows,
                 'pagination' => ['current_page' => $page, 'last_page' => $last, 'per_page' => 10, 'total' => $total,
                     'from' => $total ? ($page - 1) * 10 + 1 : null, 'to' => $total ? min($page * 10, $total) : null],

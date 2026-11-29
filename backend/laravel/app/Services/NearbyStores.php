@@ -51,7 +51,7 @@ class NearbyStores
             }
         }
 
-        return ['store_id' => $store->store_id, 'store_name' => $store->store_name, 'address' => $store->address,
+        return ['store_id' => $store->store_id, 'store_name' => $store->store_name, 'address' => $store->address, 'logo_url' => $store->logo_url,
             'is_demo' => $store->is_demo, 'location_ready' => $ready,
             'latitude' => $ready ? (float) $store->latitude : null, 'longitude' => $ready ? (float) $store->longitude : null,
             'opening_status' => $opening];

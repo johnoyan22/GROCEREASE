@@ -45,7 +45,7 @@ class OrderController extends Controller
             $orders = Order::where('store_id', $context['store']->store_id)->orderBy('pickup_window_start_at')->orderBy('order_id')->lockForUpdate()->get();
             $rows = [];
             foreach ($orders as $order) $rows[] = $data->present($order, true);
-            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'address']), 'orders' => $rows, 'server_time' => now()->toIso8601String()]);
+            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'logo_url', 'address']), 'orders' => $rows, 'server_time' => now()->toIso8601String()]);
         }, 3);
     }
 

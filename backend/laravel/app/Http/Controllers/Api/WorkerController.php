@@ -40,7 +40,7 @@ class WorkerController extends Controller
                 ->orderBy('full_name')->orderBy('worker_id')->lockForUpdate()->get();
             $rows = [];
             foreach ($workers as $worker) $rows[] = $this->workerData($worker);
-            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'address']), 'workers' => $rows]);
+            return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'logo_url', 'address']), 'workers' => $rows]);
         }, 3);
     }
 

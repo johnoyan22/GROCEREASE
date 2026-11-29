@@ -34,7 +34,9 @@ class DashboardController extends Controller
                 $recent = (clone $active)->orderByDesc('order_id')->limit(5)->get();
                 return response()->json([...$base, 'active_orders' => $active->count(),
                     'recent_active_orders' => $recent->map(fn ($order) => [
-                        ...$order->only(['order_id', 'store_id', 'store_name', 'status', 'payment_status', 'payment_method', 'total_centavos', 'pickup_window_start_at', 'pickup_window_end_at']),
+                        ...$order->only(['order_id', 'store_id', 'store_name', 'status', 'payment_status', 'payment_method', 'total_centavos', 'pickup_window_start_at', 'pickup_window_end_at', 'claim_status', 'reservation_status', 'pickup_schedule_review_required']),
+                        'order_reference' => \App\Services\OrderReference::format($order->order_id),
+                        'store_logo_url' => \App\Models\Store::find($order->store_id)?->logo_url,
                         'item_quantity' => (int) $order->items()->sum('quantity'),
                     ]),
                     'unread_notifications' => DB::table('order_notifications')->where('user_id', $request->user()->id)->whereNull('read_at')->count()]);
@@ -52,7 +54,7 @@ class DashboardController extends Controller
             $pendingCorrections = (clone $adjustments)->where('status', 'pending')->count();
             $pendingReceipts = DB::table('stock_receipts')->where('store_id', $storeId)->where('status', 'pending')->count();
             return response()->json([...$base,
-                'store' => $context['store']->only(['store_id', 'store_name', 'address']),
+                'store' => $context['store']->only(['store_id', 'store_name', 'logo_url', 'address']),
                 'active_orders' => (clone $orders)->count(), 'waiting_orders' => (clone $orders)->where('status', 'waiting')->count(),
                 'preparing_orders' => (clone $orders)->where('status', 'preparing')->count(),
                 'ready_orders' => (clone $orders)->where('status', 'ready_for_pickup')->count(),
