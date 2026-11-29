@@ -31,6 +31,7 @@ try {
       if (method === 'OPTIONS') return respond({});
       calls.push({ path, method, query: url.search, body: req.postDataJSON() });
       if (path === '/api/user') return respond({ id: 3, role: { slug: role }, profile: { first_name: 'QA', last_name: 'Staff' } });
+      if (path === '/api/staff/store') return respond({store});
       if (path === '/sanctum/csrf-cookie') return respond({});
       if (path === '/api/inventory/correction-batches') {
         if (failNext) { failNext = false; return respond({ message: 'QA read failed' }, 503); }
@@ -131,7 +132,7 @@ try {
     await dialog.getByRole('button', { name: 'Retry Submission' }).waitFor();
     assert.equal(await page.getByLabel('Actual Remaining Count').isDisabled(), true);
     await dialog.getByRole('button', { name: 'Retry Submission' }).dblclick();
-    await ready('Correction submitted. Track it in Stock Request.');
+    await page.getByRole('link',{name:'View correction requests',exact:true}).waitFor();
     await page.getByText('Correction pending', { exact: true }).waitFor();
     assert.equal(await search.inputValue(), 'B-000024');
     assert.equal(await page.getByRole('button', { name: 'Update Count B-000024' }).isDisabled(), true);
@@ -158,9 +159,11 @@ try {
     await search.fill('No match'); await page.getByText('No matching recorded batches.', { exact: true }).waitFor();
     await ready('Showing 0–0 of 0 batches · Page 1 of 1');
     await page.goto(origin + '/inventory/verifications?section=correction');
-    await page.getByRole('heading', { name: 'Stock Request', exact: true }).waitFor();
-    await page.getByText('Reason: Recount confirmed', { exact: true }).waitFor();
-    await page.getByText('B-000024 · expired', { exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Stock Requests', exact: true }).waitFor();
+    await page.getByRole('button',{name:'View correction request #71',exact:true}).click();
+    await page.getByRole('dialog').getByText('Recount confirmed', { exact: true }).waitFor();
+    await page.getByRole('dialog').getByText('B-000024', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
     assert.equal(await page.getByRole('button', { name: /^Approve count/ }).count(), 0);
     // Supervisor reviews use the existing Corrections tab, retaining historical labeling.
     role = 'supervisor';

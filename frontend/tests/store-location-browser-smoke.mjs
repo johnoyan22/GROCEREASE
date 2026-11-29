@@ -29,10 +29,10 @@ async function moveMapPin(page) {
 let browser, server;
 try {
   browser = await chromium.launch({ channel: process.env.QA_BROWSER_CHANNEL || 'msedge', headless: true, args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
-  for (const mapAvailable of [true, false]) {
+  for (const mapAvailable of [true, false].filter(value=>!process.env.QA_MAP_MODE || value === (process.env.QA_MAP_MODE==='available'))) {
     server = await createServer({ logLevel: 'error', cacheDir: output + 'vite-' + mapAvailable, define: { 'import.meta.env.VITE_MAP_STYLE_URL': JSON.stringify('https://tiles.openfreemap.org/styles/liberty') }, server: { host: '127.0.0.1', port: 0, hmr: false } });
     await server.listen(); const origin = server.resolvedUrls.local[0].replace(/\/$/, '');
-    for (const width of [1440, 390]) {
+    for (const width of [1440, 390].filter(value=>!process.env.QA_WIDTH || value===Number(process.env.QA_WIDTH))) {
       const context = await browser.newContext({ viewport: { width, height: 950 } });
       await context.addCookies([{ name: 'XSRF-TOKEN', value: 'fixture', url: origin }]);
       await context.addInitScript(() => {
@@ -69,6 +69,9 @@ try {
         if (path === '/api/user') return json(user());
         if(/\/public\/stores\/\d+\/logo$/.test(path))return path.includes('/stores/2/')?route.fulfill({status:404,body:''}):route.fulfill({status:200,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=','base64')});
         if (path.endsWith('/dashboard/summary')) return json({ role, active_orders: 0, recent_active_orders: [], unread_notifications: 0 });
+        if(path==='/api/shopper/orders')return json({orders:[],server_time:'2032-05-11T01:00:00Z'});
+        if(path==='/api/shopper/cop-status')return json({cop:{allowed:true,strike_count:0},history:[]});
+        if(path==='/api/shopper/order-notifications')return json({notifications:[],unread_count:0,has_more:false});
         if (path === '/api/public/stores') {
           const q = (url.searchParams.get('q') || '').toLowerCase(), page = Number(url.searchParams.get('page') || 1), rows = stores.filter(s => s.status === 'active' && (s.store_name + s.address).toLowerCase().includes(q));
           return json({ stores: rows.slice((page - 1) * 20, page * 20), has_more: rows.length > page * 20, page, radius_m: radius });
@@ -83,6 +86,9 @@ try {
         return json({ message: 'Unknown read ' + path }, 404);
       });
       const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
+      page.setDefaultTimeout(20000);
+      const trace=stage=>{if(process.env.QA_TRACE)console.log(width+' '+mapAvailable+': '+stage);};
+      trace('public');
       await page.goto(origin + '/');
       await page.getByRole('button', { name: 'Use my location', exact: true }).waitFor();
       assert.equal(await page.evaluate(() => window.__gpsCalls), 0);
@@ -135,21 +141,27 @@ try {
       const restored = page.waitForResponse(response => response.url().endsWith('/shopper/selected-store') && response.request().postDataJSON().store_id === 2);
       await page.getByRole('button', { name: 'Login', exact: true }).click();
       await restored;
-      await page.getByRole('region',{name:'Store location selection',exact:true}).getByText('DEMO Store B', { exact: true }).waitFor();
+      trace('restored');
+      await page.getByRole('region',{name:'Current shopping store',exact:true}).getByText('DEMO Store B', { exact: true }).waitFor();
       assert.ok(writes.some(w => w.path.endsWith('/selected-store') && w.body.store_id === 2));
       assert.equal(await page.evaluate(() => sessionStorage.getItem('grocerease-preferred-store')), null);
       await page.evaluate(() => sessionStorage.setItem('grocerease-cart-5', JSON.stringify({ store_id: 2, items: [{ store_inventory_id: 20, quantity: 1 }] })));
-      await page.reload(); await page.getByRole('region',{name:'Store location selection',exact:true}).getByText('DEMO Store B', { exact: true }).waitFor();
+      await page.reload(); await page.getByRole('region',{name:'Current shopping store',exact:true}).getByText('DEMO Store B', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Change store', exact: true }).click();await page.getByText('Find stores near me',{exact:true}).click();
       const storeSearch=page.getByRole('region',{name:'Search registered stores',exact:true});
       await storeSearch.getByRole('button',{name:'Choose DEMO Store A',exact:true}).waitFor();assert.equal(await storeSearch.locator('li').count(),20);
       const validLogo=storeSearch.getByRole('button',{name:'Choose DEMO Store A',exact:true}).locator('img');await validLogo.evaluate(img=>img.decode());assert.ok(await validLogo.evaluate(img=>img.naturalWidth>0));
       const brokenLogo=storeSearch.getByRole('button',{name:'Selected store',exact:true});
       await brokenLogo.locator('[aria-label="Store logo unavailable"]').waitFor();await storeSearch.getByRole('button',{name:'Choose DEMO Registered 3',exact:true}).locator('[aria-label="Store logo unavailable"]').waitFor();
-      await storeSearch.getByRole('button',{name:'Next stores',exact:true}).click();await storeSearch.getByText('Page 2',{exact:true}).waitFor();await storeSearch.getByRole('button',{name:'Choose DEMO Registered 21',exact:true}).waitFor();
+      await storeSearch.getByRole('button',{name:'Next stores',exact:true}).click();await storeSearch.getByText(/^Page 2 /).waitFor();await storeSearch.getByRole('button',{name:'Choose DEMO Registered 21',exact:true}).waitFor();
       await storeSearch.getByRole('button',{name:'Next stores',exact:true}).click();await storeSearch.getByRole('button',{name:'Choose DEMO Registered 55',exact:true}).waitFor();assert.equal(await storeSearch.locator('li').count(),15);
       await storeSearch.getByRole('searchbox',{name:'Search registered stores',exact:true}).fill('Registered 55');await storeSearch.getByRole('button',{name:'Choose DEMO Registered 55',exact:true}).waitFor();await page.waitForTimeout(250);assert.equal(await storeSearch.locator('li').count(),1);
       await storeSearch.getByRole('searchbox',{name:'Search registered stores',exact:true}).fill('');await storeSearch.getByRole('button',{name:'Choose DEMO Store A',exact:true}).waitFor();
+      const sameStoreWrites=writes.filter(w=>w.path.endsWith('/shopper/selected-store')).length;
+      trace('55 stores');
+      await storeSearch.getByRole('button',{name:'Selected store',exact:true}).click();await page.getByRole('heading',{name:'Browse Products',exact:true}).waitFor();
+      assert.deepEqual(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('grocerease-cart-5'))),{store_id:2,items:[{store_inventory_id:20,quantity:1}]});assert.equal(writes.filter(w=>w.path.endsWith('/shopper/selected-store')).length,sameStoreWrites,'Selecting the current store must not switch or clear the cart.');
+      await page.getByRole('button',{name:'Change store',exact:true}).click();await page.getByText('Find stores near me',{exact:true}).click();
       candidates = [{ ...baseStores[0], distance_m: 20 }, { ...baseStores[1], distance_m: 70 }];
       await page.getByRole('button', { name: 'Use my location', exact: true }).click();
       await page.getByText(/GPS accuracy: approximately/).waitFor();
@@ -157,9 +169,10 @@ try {
       await nearby.getByRole('button', { name: 'Choose DEMO Store A', exact: true }).click();
       await page.getByRole('button', { name: 'Keep current store', exact: true }).click();
       assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('grocerease-cart-5'))), { store_id: 2, items: [{ store_inventory_id: 20, quantity: 1 }] });
-      await page.getByRole('button',{name:'Change store',exact:true}).click();await page.getByText('Find stores near me',{exact:true}).click();await page.getByRole('button',{name:'Use my location',exact:true}).click();await nearby.getByRole('button', { name: 'Choose DEMO Store A', exact: true }).click();
+      await page.getByRole('button',{name:'Use my location',exact:true}).click();await nearby.getByRole('button', { name: 'Choose DEMO Store A', exact: true }).click();
       await page.getByRole('button', { name: 'Clear cart and switch', exact: true }).click();
-      await page.getByRole('region',{name:'Store location selection',exact:true}).getByText('DEMO Store A', { exact: true }).waitFor();
+      trace('switched');
+      await page.getByRole('region',{name:'Current shopping store',exact:true}).getByText('DEMO Store A', { exact: true }).waitFor();
       assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('grocerease-cart-5'))), { store_id: 1, items: [] });
       await page.getByRole('button',{name:'Change store',exact:true}).click();await page.getByText('Find stores near me',{exact:true}).click();await page.getByRole('button', { name: 'Choose on map', exact: true }).click();
       if (mapAvailable) {
@@ -183,7 +196,7 @@ try {
       radius = 50; candidates = [];
       await page.getByLabel('Latitude', { exact: true }).fill('0'); await page.getByLabel('Longitude', { exact: true }).fill('0');
       await page.getByRole('button', { name: 'Confirm selected point and find stores', exact: true }).click();
-      await page.getByText('No registered stores found within 50 m. Search by name below to choose manually.', { exact: true }).waitFor();
+      await page.getByText('No registered stores found within 50 m. Search by name to choose manually.', { exact: true }).waitFor();
       for (const [code, text] of [[1, 'Location permission was denied.'], [2, 'Your location is unavailable.'], [3, 'Location request timed out.']]) {
         await page.evaluate(n => { window.__geoCode = n; }, code);
         await page.getByRole('button', { name: 'Use my location', exact: true }).click();
@@ -201,17 +214,35 @@ try {
       stores[0].status='inactive';
       await page.evaluate(()=>sessionStorage.setItem('grocerease-cart-5',JSON.stringify({store_id:1,items:[{store_inventory_id:10,quantity:1}]})));
       await page.reload();
-      await page.getByRole('alert').filter({hasText:'Selected store availability could not be confirmed'}).waitFor();
+      await page.getByRole('alert').filter({hasText:'Your selected store is unavailable.'}).waitFor();
       assert.deepEqual(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('grocerease-cart-5'))),{store_id:1,items:[{store_inventory_id:10,quantity:1}]});
-      await page.getByRole('button',{name:'Change store',exact:true}).click();
       await page.getByRole('alert').filter({hasText:'Your selected store is unavailable.'}).waitFor();
       await page.getByRole('region',{name:'Search registered stores',exact:true}).getByRole('button',{name:'Choose DEMO Store B',exact:true}).waitFor();
       stores[0].status='active';
+      trace('map and inactive');
+      await page.evaluate(()=>sessionStorage.setItem('grocerease-cart-5',JSON.stringify({store_id:null,items:[]})));
+      for(const [query,heading] of [['tab=Orders','My Orders'],['tab=Profile','My Profile'],['tab=Notifications','Notifications'],['payment_order=9&payment_return=success','My Orders']]){
+        await page.goto(origin+'/shopper/dashboard?'+query);await page.getByRole('heading',{name:heading,exact:true}).waitFor();assert.equal(await page.getByRole('searchbox',{name:'Search registered stores',exact:true}).count(),0);assert.equal(await page.getByRole('button',{name:'Choose a store',exact:true}).count(),0);
+      }
+      await page.goto(origin+'/shopper/dashboard?tab=Stores');await page.getByRole('heading',{name:'Stores',exact:true}).waitFor();await page.getByRole('button',{name:'Choose DEMO Store A',exact:true}).waitFor();
+      trace('direct routes');
+      await page.screenshot({path:output+'stores-page-'+mapAvailable+'-'+width+'.png'});
+      await page.getByRole('searchbox',{name:'Search registered stores',exact:true}).fill('Registered 55');await page.getByRole('button',{name:'Choose DEMO Registered 55',exact:true}).click();await page.getByRole('heading',{name:'Browse Products',exact:true}).waitFor();
+      assert.deepEqual(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('grocerease-cart-5'))),{store_id:55,items:[]});
+      await page.goBack();await page.getByRole('heading',{name:'Stores',exact:true}).waitFor();await page.reload();await page.getByRole('button',{name:'Choose DEMO Store B',exact:true}).waitFor();assert.equal(await page.getByRole('searchbox',{name:'Search registered stores',exact:true}).evaluate(e=>e===document.activeElement),true);
+      await page.evaluate(()=>{Object.defineProperty(window,'isSecureContext',{configurable:true,value:true});Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition(success){window.__lateGPS=success;}}});});
+      await page.getByText('Find stores near me',{exact:true}).click();await page.getByRole('button',{name:'Use my location',exact:true}).click();
+      await page.getByRole('region',{name:'Search registered stores',exact:true}).getByRole('button',{name:'Choose DEMO Store B',exact:true}).click();await page.getByRole('heading',{name:'Browse Products',exact:true}).waitFor();
+      const nearbyBefore=writes.filter(w=>w.path.endsWith('/public/stores/nearby')).length;
+      await page.evaluate(()=>window.__lateGPS({coords:{latitude:0,longitude:0,accuracy:5}}));await page.waitForTimeout(100);
+      assert.equal(writes.filter(w=>w.path.endsWith('/public/stores/nearby')).length,nearbyBefore);assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('grocerease-cart-5')).store_id),2,'Late GPS must not override an explicit store selection.');
+      await page.goto(origin+'/shopper/dashboard?tab=Stores');await page.getByRole('button',{name:'Choose DEMO Store A',exact:true}).waitFor();
+      trace('late GPS');
       if (mapAvailable) {
         failMap = true; await page.reload();
-        await page.getByRole('button', { name: 'Change store', exact: true }).click();await page.getByText('Find stores near me',{exact:true}).click();await page.getByRole('button', { name: 'Choose on map', exact: true }).click();
+        await page.getByText('Find stores near me',{exact:true}).click();await page.getByRole('button', { name: 'Choose on map', exact: true }).click();
         await page.getByText('Map unavailable. Enter coordinates or search registered stores.', { exact: true }).waitFor();
-        await page.getByRole('region', { name: 'Search registered stores', exact: true }).getByRole('button', { name: 'Choose DEMO Store B', exact: true }).waitFor();
+        await page.getByRole('region', { name: 'Search registered stores', exact: true }).getByRole('button', { name: 'Selected store', exact: true }).waitFor();
         failMap = false;
         await page.addInitScript(() => {
           const original = HTMLCanvasElement.prototype.getContext;
@@ -221,9 +252,9 @@ try {
         });
         await page.evaluate(() => sessionStorage.setItem('fixture-no-webgl', '1'));
         await page.reload();
-        await page.getByRole('button', { name: 'Change store', exact: true }).click();await page.getByText('Find stores near me',{exact:true}).click();await page.getByRole('button', { name: 'Choose on map', exact: true }).click();
+        await page.getByText('Find stores near me',{exact:true}).click();await page.getByRole('button', { name: 'Choose on map', exact: true }).click();
         await page.getByText('Map unavailable. Enter coordinates or search registered stores.', { exact: true }).waitFor();
-        await page.getByRole('region', { name: 'Search registered stores', exact: true }).getByRole('button', { name: 'Choose DEMO Store B', exact: true }).waitFor();
+        await page.getByRole('region', { name: 'Search registered stores', exact: true }).getByRole('button', { name: 'Selected store', exact: true }).waitFor();
         await page.evaluate(() => sessionStorage.removeItem('fixture-no-webgl'));
         role = 'admin'; await page.goto(origin + '/admin/stores');
         await page.getByRole('button', { name: 'Create Store', exact: true }).click();

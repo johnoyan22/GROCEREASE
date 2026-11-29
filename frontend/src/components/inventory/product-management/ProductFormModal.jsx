@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { getCategoryOptions } from '../../../services/api';
 import useModalFocus from '../../../hooks/useModalFocus';
+import InventorySearchSelect from '../shared/InventorySearchSelect';
 
 function ProductFormModal({ product, storeName, onClose, onSave }) {
   const isEditing = Boolean(product);
@@ -88,11 +89,11 @@ function ProductFormModal({ product, storeName, onClose, onSave }) {
               </label>
             ))}
             <div className="text-sm font-medium text-gray-700">
-              <label>Category<select aria-label="Category" name="category_id" required={!isEditing || Boolean(product.category_id)} value={form.category_id} onChange={change} disabled={saving || !categories?.options} className={inputClass}>
+              {(categories?.options?.length??0)>12 ? <div className="space-y-1"><p>Category</p><InventorySearchSelect label="Category" value={form.category_id} onChange={value=>setForm(current=>({...current,category_id:value}))} required={!isEditing || Boolean(product?.category_id)} disabled={saving} emptyDisabled={!isEditing || Boolean(product?.category_id)} emptyLabel={isEditing&&!product.category_id?'Legacy category: '+(product.category||'Unmapped'):'Select a category'} options={[...(product?.category_id&&!categories.options.some(c=>String(c.id)===String(product.category_id))?[{value:product.category_id,label:product.category+' (Inactive; current selection)'}]:[]),...categories.options.map(c=>({value:c.id,label:c.name}))]} /></div> : <label>Category<select aria-label="Category" name="category_id" required={!isEditing || Boolean(product.category_id)} value={form.category_id} onChange={change} disabled={saving || !categories?.options} className={inputClass}>
                 <option value="" disabled={Boolean(product?.category_id)}>{isEditing && !product.category_id ? `Legacy category: ${product.category || 'Unmapped'} (needs review)` : 'Select a category'}</option>
                 {product?.category_id && categories?.options && !categories.options.some((c) => String(c.id) === String(product.category_id)) && <option value={product.category_id}>{product.category} (Inactive; current selection)</option>}
                 {(categories?.options ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select></label>
+              </select></label>}
               {!categories && <p role="status" className="mt-1 text-xs">Loading categories...</p>}
               {categories?.error && <p role="alert" className="mt-1 text-xs text-red-700">{categories.error}<button type="button" onClick={() => setCategoryRevision((n) => n + 1)} className="ml-2 underline">Retry categories</button></p>}
               {categories?.options?.length === 0 && <p className="mt-1 text-xs text-amber-800">No active categories. Your Supervisor must add or activate a category before you can assign one to a new product.</p>}

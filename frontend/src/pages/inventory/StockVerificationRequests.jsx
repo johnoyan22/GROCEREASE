@@ -1,5 +1,5 @@
 import InventoryLayout from '../../components/inventory/layout/InventoryLayout';
-import StockWorkspace from '../../components/inventory/stock-management/StockWorkspace';
+import InventoryStockRequests from '../../components/inventory/stock-management/InventoryStockRequests';
 import { useSearchParams } from 'react-router-dom';
 
 export default function StockVerificationRequests() {
@@ -16,5 +16,5 @@ export default function StockVerificationRequests() {
     setParams(next);
   }
 
-  return <InventoryLayout activePage="Stock Verification Requests"><StockWorkspace title="Stock Request" initialView="requests" requestSection={section} onRequestSectionChange={selectSection} /></InventoryLayout>;
+  return <InventoryLayout activePage="Stock Requests"><InventoryStockRequests section={section} onSectionChange={selectSection} /></InventoryLayout>;
 }

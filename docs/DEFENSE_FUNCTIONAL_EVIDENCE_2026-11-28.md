@@ -208,3 +208,39 @@ Reproduction from `frontend`: `npm.cmd test`, `npm.cmd run lint`, `npm.cmd run b
 Still requires team observation: actual iPhone/Android touch, keyboard, safe areas, native zoom and device GPS; hosted Xendit redirect/callback/reconciliation over the team's HTTPS origin. No new provider completion, external payout or UAT result is claimed. See the [Shopper walkthrough](DEFENSE_MANUAL_CHECKLIST.md#phase-1-shopper-walkthrough).
 
 Deferred separately: product-substitution logging and assigned-order notifications are functional work items, not implemented by this visual phase. Email delivery, PWA/service-worker installation, manuscript edits and the three staff redesigns remain deferred.
+
+## November 29: dedicated Shopper Stores and Inventory Worker increments
+
+Reviewed local and remote `FINAL-CHANGES` at `990f72669b4da12acdb88967dd63a2fe6c54108f`. Implemented and checked the Shopper Stores increment first, followed by Inventory Worker. No backend business rules, report/print/PDF/CSV templates, Supervisor or Admin designs were changed.
+
+Shopper Stores:
+
+- `/shopper/dashboard?tab=Stores` opens the shared debounced, 20-row store search immediately. The optional nearby/GPS/manual-map controls and existing logo fallback are reused. The cart hook remains in the authenticated workspace; Home/Browse use a compact identity and Change store action. AI's empty-state action opens Stores. The four-item mobile bottom navigation stays compact.
+- Explicit selection revalidates the public active store before switching. Selecting the current store opens Browse without clearing or writing the selection again. A different store with items names both stores and the item count, requires confirmation, and revalidates again before clearing once. Cancellation, unavailable targets, recovery locks and restored guest preferences preserve the cart. Late GPS results cannot replace an explicit choice.
+- Orders, Profile, Notifications and payment-return query links work without choosing a store. Historical order cards retain the store attached to their order.
+- The first checkpoint passed **33 targeted frontend tests**, **11 Laravel tests / 190 assertions**, lint/build, the six-width Shopper browser walkthrough, and 55-store browser scenarios including same-store selection with items, cancellation/confirmation, Back/refresh, unavailable stores, GPS failures, late GPS, direct account links and payment returns. Store-location checks passed at 1440/390 px with both available and unavailable map styles.
+
+Inventory Worker:
+
+- A consistent header uses the assigned store/logo and a separate account identity, with Notifications accessible. The disabled global search and redundant request shortcut are removed. The mobile drawer supports Escape, focus containment/restoration and an inert background; hidden navigation is not keyboard-accessible.
+- Product and Stock Management show the title/action first, then filters and a ten-row record table with range/total pagination. Filtering searches the complete existing inventory response before paging. Stock Management has one Add Stock action; received/expiry dates, quantities, real SKU and product identities remain. Product details retain the existing five-batch server pager.
+- Submit Stock Update searches the existing server-paged approved-batch endpoint by product, SKU or batch. Received/expiry dates, status, count/version evidence and approval requirements are retained. Large product/category choices search all options before displaying bounded pages. Small choices remain native selects.
+- Stock Requests has URL-backed Stock Additions and Count Corrections tabs, searchable ten-row tables and scoped details. Its loader checks that both responses belong to the same store. Metadata, reasons, decision history and reconciliation warnings remain accessible. No approval or reorder-setting controls are added for Inventory.
+- The dashboard uses existing API request/low-stock/product totals and links to the next tasks, without repeating record lists. Low stock still means physical stock at or below the Supervisor-configured reorder level. The existing Reports route and availability-report alias remain.
+
+Validation:
+
+| Check | Actual result |
+| --- | --- |
+| Inventory Laravel checks | **168 tests / 3,402 assertions passed**, including receiving/correction permissions, own-store access, self-approval rejection, Supervisor-only policy controls, batch paging, physical-stock low-stock rules and reporting. Together with the Shopper checkpoint: **179 targeted backend tests / 3,592 assertions**. The full backend suite was not rerun in this increment. |
+| Complete frontend suite | **208 tests passed**. |
+| ESLint / production build / whitespace | Passed; the existing large-bundle build warning remains. |
+| New Inventory workflow browser | Passed at **1366 x 768**, **390 x 844** and **320 x 640**, using 55 products/categories, 80 batches, 60 existing requests of each type, and two isolated submissions. Covers full-list search, bounded choices, pagination, details/filter preservation, 26 batches paged five at a time, request tracking, failure/retry, empty results, dialog height and absent approval/reorder controls. Submissions leave fixture physical stock unchanged. |
+| Existing browser regressions | Stock/100-batch pagination and correction/stale-response/idempotent-retry checks passed at 1440/390/320 px. Category/automatic-low-stock checks passed at those widths. Inventory navigation/request tracking and the existing Supervisor picking/packing reviews and pickup entry are checked separately. |
+| Working database | All **110 business-table fingerprints match**. Still four original accounts, 22 products, 11 categories, one original worker/cashier, zero orders/payments/attempts and zero subscription/incentive sample activity. No migration, seeding or application-data write was required. |
+
+Browser observations use production components/routes in Edge with intercepted HTTP/GPS/style fixtures; they are not real provider, device-GPS or user-acceptance results. Before captures are in ignored `tmp/store-inventory-before/`: `shopper-inline-store-390.png`, `inventory-stock-1440.png`, and `batch-correction-1440.png`. After captures are `tmp/store-location-browser/stores-page-true-390.png`, `tmp/inventory-worker-browser/1366-stock.png`, and `tmp/inventory-worker-browser/1366-correction-dialog.png`. Inventory before captures are at 1440 px; after captures show the requested 1366 x 768 laptop layout. Fixtures differ intentionally to exercise long names and large lists.
+
+Run from `frontend`: `npm.cmd test`, `npm.cmd run lint`, `npm.cmd run build`, `node tests/shopper-responsive-browser-smoke.mjs`, `node tests/store-location-browser-smoke.mjs`, `node tests/inventory-worker-browser-smoke.mjs`, `node tests/inventory-ui-browser-smoke.mjs`, `node tests/stock-browser-smoke.mjs`, `node tests/batch-correction-browser-smoke.mjs`, and `node tests/categories-low-stock-browser-smoke.mjs`.
+
+Actual iPhone/Android touch, keyboard/safe-area and GPS observations, and hosted Xendit completion/return observations remain manual checks. Supervisor/Admin redesigns, email, PWA and manuscript work remain deferred. Product-substitution logging and assigned-order notifications remain separate functional work items.

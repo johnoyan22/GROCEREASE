@@ -32,6 +32,7 @@ try {
       const body = request.postDataJSON(); calls.push({ path, method, body, query: url.search });
       if (path === '/sanctum/csrf-cookie') return respond({});
       if (path === '/api/user') return respond({ id: 3, role: { slug: role }, profile: { first_name: 'QA', last_name: 'Staff' } });
+      if (path === '/api/staff/store') return respond({store});
       if (path === '/api/staff/category-options') return respond({ store, categories: [{ id: 1, name: 'Drinks', status: 'active' }, { id: 2, name: 'Staples', status: 'active' }] });
       if (path === '/api/inventory/items' && method === 'GET') return respond({ store, inventory: products.map((product) => {
         if (url.searchParams.get('include_batches') !== '0') return product;
@@ -101,7 +102,7 @@ try {
     await page.getByRole('button', { name: '+ Add Stock', exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '+ Add Stock', exact: true }).count(), 1);
     assert.equal(await page.getByRole('button', { name: 'Export', exact: true }).count(), 0);
-    assert.equal(await page.getByRole('region', { name: 'Stock filters' }).getByRole('button', { name: '+ Add Stock', exact: true }).count(), 1, 'Receiving action is in the filter toolbar');
+    assert.equal(await page.getByRole('region', { name: 'Stock filters' }).getByRole('button', { name: '+ Add Stock', exact: true }).count(), 0, 'Receiving action is beside the page title');
     assert.equal(await page.getByRole('columnheader', { name: 'Date Received', exact: true }).count(), 1);
     assert.equal(await page.getByRole('columnheader', { name: 'Expiry', exact: true }).count(), 1);
     const cokeRow = page.locator('table').first().getByRole('row').filter({ hasText: 'Coke' });

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { submitStockAdjustment } from '../../../services/api';
 import { sellingUnits } from '../../../services/product-units';
+import { createCheckoutKey } from '../../../services/checkout';
 
 export default function BatchCountModal({ batch, onClose, onSaved }) {
   const [count, setCount] = useState('');
@@ -39,7 +40,7 @@ export default function BatchCountModal({ batch, onClose, onSaved }) {
     if (!valid || !reason.trim()) { setError('Enter a different whole remaining count (zero is allowed) and a reason.'); return; }
     dialog.current?.focus();
     saving.current = true; setPending(true); setError('');
-    attempt.current ??= { operation_id: crypto.randomUUID(), inventory_batch_id: batch.id,
+    attempt.current ??= { operation_id: createCheckoutKey(), inventory_batch_id: batch.id,
       requested_remaining_quantity: Number(count), expected_stock_version: batch.stock_version, reason: reason.trim() };
     try {
       const result = await submitStockAdjustment(batch.store_inventory_id, attempt.current);
@@ -55,7 +56,7 @@ export default function BatchCountModal({ batch, onClose, onSaved }) {
   const inputClass = 'mt-1 w-full rounded-lg border border-gray-300 p-2.5 text-sm';
   return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3">
     <section ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="batch-count-title" onKeyDown={keyboard} className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
-      <header className="flex items-center justify-between gap-3 border-b p-4"><h2 id="batch-count-title" className="text-lg font-bold">Update Count · {batch.batch_no}</h2><button ref={close} type="button" disabled={pending} onClick={onClose} className="rounded-lg border px-3 py-2 text-sm">Close</button></header>
+      <header className="flex items-center justify-between gap-3 border-b p-4"><h2 id="batch-count-title" className="text-lg font-bold">Request Count Correction · {batch.batch_no}</h2><button ref={close} type="button" disabled={pending} onClick={onClose} className="rounded-lg border px-3 py-2 text-sm">Close</button></header>
       <form onSubmit={submit} className="min-h-0 overflow-y-auto p-4">
         <p className="font-semibold">{batch.product_name} {batch.size}</p><p className="mt-1 break-all text-sm text-gray-600">SKU: {batch.sku} · Sold as: {batch.selling_unit || 'Legacy unit unconfigured'}</p>
         <p className="mt-3 text-sm">Date Received: {batch.received_date || 'Unknown'}<br />Expiry Date: {batch.expiry_date || 'Unknown / not applicable'}</p>

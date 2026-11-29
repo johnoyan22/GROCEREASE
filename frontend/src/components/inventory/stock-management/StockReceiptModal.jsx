@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { submitStockReceipt } from '../../../services/api';
 import { sellingUnits, manilaToday } from '../../../services/product-units';
 import { createCheckoutKey } from '../../../services/checkout';
+import InventorySearchSelect from '../shared/InventorySearchSelect';
 
 export default function StockReceiptModal({ products, onClose, onSaved }) {
   const [itemId, setItemId] = useState('');
@@ -16,8 +17,21 @@ export default function StockReceiptModal({ products, onClose, onSaved }) {
   const busy = useRef(false);
   const operation = useRef(createCheckoutKey());
   const submitted = useRef(null);
+  const dialog = useRef(null);
   const item = products.find((product) => String(product.store_inventory_id) === itemId);
   const input = 'mt-1 w-full min-w-0 rounded-lg border border-gray-300 bg-white p-2.5 text-sm';
+  useEffect(()=>{
+    const previous=document.activeElement, overflow=document.body.style.overflow;
+    document.body.style.overflow='hidden';dialog.current?.querySelector('button')?.focus();
+    return()=>{document.body.style.overflow=overflow;if(previous?.isConnected)previous.focus();};
+  },[]);
+  function keyboard(event) {
+    if(event.key==='Escape'&&!pending){event.preventDefault();event.stopPropagation();onClose();return;}
+    if(event.key!=='Tab')return;
+    const items=[...dialog.current.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')].filter(item=>item.getClientRects().length);
+    if(event.shiftKey&&document.activeElement===items[0]){event.preventDefault();items.at(-1)?.focus();}
+    else if(!event.shiftKey&&document.activeElement===items.at(-1)){event.preventDefault();items[0]?.focus();}
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -35,15 +49,15 @@ export default function StockReceiptModal({ products, onClose, onSaved }) {
     } finally { busy.current = false; setPending(false); }
   }
 
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3" onKeyDown={(event) => { if (event.key === 'Escape' && !pending) onClose(); }}>
-    <section role="dialog" aria-modal="true" aria-labelledby="receipt-title" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
-      <h2 id="receipt-title" className="text-lg font-bold">Add Stock</h2>
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3">
+    <section ref={dialog} role="dialog" aria-modal="true" aria-labelledby="receipt-title" onKeyDown={keyboard} className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
+      <div className="flex items-center justify-between gap-3"><h2 id="receipt-title" className="text-lg font-bold">Add Stock</h2><button type="button" disabled={pending} onClick={onClose} className="rounded-lg border px-3 py-2 text-sm">Close</button></div>
       <p className="mt-1 text-sm text-gray-600">One product and expiry group per submission. Stock increases after approval.</p>
       <form onSubmit={submit} className="mt-4 space-y-4">
         {error && <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         {uncertain && <p className="text-sm text-amber-800">Submission outcome is uncertain. Submit again to safely check the same receipt.</p>}
         <fieldset disabled={pending || uncertain} className="space-y-4">
-          <label className="block text-sm">Product<select aria-label="Product" required value={itemId} onChange={(event) => setItemId(event.target.value)} className={input}><option value="">Choose existing product</option>{products.map((product) => <option key={product.store_inventory_id} value={product.store_inventory_id}>{product.product_name} · {product.size || 'Count only / size unconfigured'} · {product.sku} · {product.selling_unit || 'Legacy unit unconfigured'}</option>)}</select></label>
+          <div className="space-y-1 text-sm"><p>Product</p><InventorySearchSelect label="Product" required disabled={pending || uncertain} value={itemId} onChange={setItemId} emptyLabel="Choose existing product" options={products.map(product=>({value:product.store_inventory_id,label:product.product_name+' · '+(product.size||'Size unconfigured')+' · '+product.sku+' · '+(product.selling_unit||'Unit unconfigured')}))} /></div>
           {item && <p className="text-xs text-gray-600">{item.size || 'No package size'} · {item.sku} · Sold as {item.selling_unit || 'unconfigured legacy unit'}</p>}
           <label className="block text-sm">Quantity to Add ({item ? sellingUnits(item, 2) : 'selling units'})<input required type="number" min="1" max="2147483647" step="1" value={quantity} onChange={(event) => setQuantity(event.target.value)} className={input} /></label>
           <div className="grid gap-4 sm:grid-cols-2">

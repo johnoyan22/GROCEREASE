@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import InventoryLayout from '../../components/inventory/layout/InventoryLayout';
-import StoreSelector from '../../components/inventory/layout/StoreSelector';
-import ProductStatCards from '../../components/inventory/product-management/ProductStatCards';
-import ProductTable from '../../components/inventory/product-management/ProductTable';
+import InventoryProductTable from '../../components/inventory/product-management/InventoryProductTable';
+import InventoryPageHeader from '../../components/inventory/shared/InventoryPageHeader';
+import InventorySearchSelect from '../../components/inventory/shared/InventorySearchSelect';
 import ProductFormModal from '../../components/inventory/product-management/ProductFormModal';
 import InventoryLoadState from '../../components/inventory/shared/InventoryLoadState';
 import useStoreInventory from '../../hooks/useStoreInventory';
@@ -17,7 +17,7 @@ function ProductManagement() {
   const [formOpen, setFormOpen] = useState(false);
   const [success, setSuccess] = useState('');
 
-  const categories = [...new Set(inventory.map((item) => item.category))].sort();
+  const categories = [...new Set(inventory.map((item) => item.category).filter(Boolean))].sort();
   const filtered = inventory.filter((item) => {
     const text = [item.product_name, item.sku, item.barcode, item.category, item.size].join(' ').toLowerCase();
     return text.includes(search.toLowerCase()) && (!category || item.category === category) && (!status || item.status === status);
@@ -41,36 +41,21 @@ function ProductManagement() {
 
   return (
     <InventoryLayout activePage="Product Management">
-      <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Product Management</h1>
-          <p className="mt-1 text-sm text-gray-500">Add and manage products, details, and prices for your assigned store.</p>
-        </div>
-        <StoreSelector store={store} loading={loading} error={error} />
-      </div>
+      <InventoryPageHeader title="Product Management" description="Manage product details, selling prices and availability.">
+        <button type="button" onClick={reload} className="rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm">Refresh</button>
+        <button type="button" disabled={!store || loading || !!error} onClick={()=>openForm()} className="rounded-lg bg-green-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">+ Add New Product</button>
+      </InventoryPageHeader>
       {success && <p role="status" className="mb-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{success}</p>}
       <InventoryLoadState loading={loading} error={error} onRetry={reload} />
       {!loading && !error && store && (
         <>
-          <ProductStatCards products={inventory} />
-          <section aria-label="Product filters" className="my-5 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-            <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1.6fr)_repeat(2,minmax(130px,1fr))_auto]">
-              <input aria-label="Search store products" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search product name, SKU, or barcode..." className="rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-xs" />
-              <select aria-label="Product category" value={category} onChange={(event) => setCategory(event.target.value)} className="rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-xs">
-                <option value="">All Categories</option>
-                {categories.map((value) => <option key={value}>{value}</option>)}
-              </select>
-              <select aria-label="Offering status" value={status} onChange={(event) => setStatus(event.target.value)} className="rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-xs">
-                <option value="">All Statuses</option><option value="active">Active</option><option value="inactive">Inactive</option>
-              </select>
-              <button type="button" onClick={() => { setSearch(''); setCategory(''); setStatus(''); }} className="rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-xs">Clear</button>
-            </div>
-            <div className="flex gap-3">
-              <button type="button" onClick={reload} className="rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-xs">Refresh</button>
-              <button type="button" onClick={() => openForm()} className="rounded-lg bg-green-700 px-4 py-2.5 text-xs font-medium text-white hover:bg-green-800">+ Add New Product</button>
-            </div>
+          <section aria-label="Product filters" className="mb-4 grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1.6fr)_minmax(150px,1fr)_minmax(130px,1fr)_auto]">
+            <input aria-label="Search store products" type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search product, SKU or barcode" className="min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm" />
+            <InventorySearchSelect label="Product category" value={category} onChange={setCategory} options={categories.map(value=>({value,label:value}))} emptyLabel="All Categories" />
+            <select aria-label="Offering status" value={status} onChange={e=>setStatus(e.target.value)} className="rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm"><option value="">All Statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
+            <button type="button" onClick={()=>{setSearch('');setCategory('');setStatus('');}} className="rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm">Clear</button>
           </section>
-          <ProductTable products={filtered} onEdit={openForm} />
+          <InventoryProductTable products={filtered} filterKey={JSON.stringify([search,category,status])} onEdit={openForm} />
         </>
       )}
       {formOpen && <ProductFormModal key={editing?.store_inventory_id ?? 'new'} product={editing} storeName={store?.store_name} onClose={() => setFormOpen(false)} onSave={saveProduct} />}

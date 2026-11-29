@@ -7,11 +7,11 @@ const navigationItems = [
   { label: "Dashboard", href: "/inventory/dashboard", icon: "dashboard" },
   { label: "Product Management", href: "/inventory/products", icon: "products" },
   { label: "Stock Management", href: "/inventory/stock", icon: "stock" },
-  { label: "Stock Verification Requests", href: "/inventory/verifications", icon: "clipboard" },
+  { label: "Stock Requests", href: "/inventory/verifications", icon: "clipboard" },
   { label: "Low Stock Monitoring", href: "/inventory/low-stock", icon: "warning" },
   { label: "Submit Stock Update", href: "/inventory/stock-update", icon: "upload" },
   { label: "Reports", href: "/inventory/reports", icon: "activity" },
-  { label: "Notification", href: "/inventory/notifications", icon: "bell" },
+  { label: "Notifications", href: "/inventory/notifications", icon: "bell" },
   { label: "Profile", href: "/inventory/profile", icon: "user" },
 ];
 
@@ -116,8 +116,8 @@ function Sidebar({ isOpen, onClose }) {
     };
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-40 flex h-screen w-64 shrink-0 transform flex-col justify-between border-r border-gray-200 bg-white transition-transform duration-200 lg:sticky lg:top-0 lg:translate-x-0 ${
-        isOpen ? "translate-x-0" : "-translate-x-full"
+      className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-60 shrink-0 transform flex-col justify-between border-r border-gray-200 bg-white transition-transform duration-200 motion-reduce:transition-none lg:sticky lg:top-0 lg:translate-x-0 ${
+        isOpen ? "visible translate-x-0" : "invisible -translate-x-full lg:visible"
       }`}
     >
       <div className="min-h-0 overflow-y-auto">

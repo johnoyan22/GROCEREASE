@@ -32,7 +32,7 @@ try {
     const errors = [], calls = [];
     const order = { order_id: 90, store_id: 1, store_name: 'QA Store', shopper_name: 'QA Shopper', created_at: '2026-11-17T00:00:00Z',
       status: 'waiting', claim_status: 'awaiting_preparation', reservation_status: 'active', payment_method: 'cash_on_pickup', payment_status: 'unpaid',
-      subtotal_centavos: 2000, service_fee_centavos: 0, total_centavos: 2000, pickup: {}, assignments: [], history: [],
+      subtotal_centavos: 2000, service_fee_centavos: 0, total_centavos: 2000, pickup: {}, assignments: [], history: [], preparation_roles:{active:[],verified:[]},
       items: [{ order_item_id: 1, product_name: 'Water', sku: 'WATER-QA', quantity: 2, prepared_qty: 0, selling_unit: 'bottle',
         unit_price_centavos: 1000, line_total_centavos: 2000, picking_batches: [{ batch_id: 24, batch_no: 'B-000024', reference: 'ORIGINAL-REFERENCE',
           quantity: 2, expiry_date: '2027-01-01', eligible: true, allocation_status: 'reserved' }] }] };
@@ -46,6 +46,7 @@ try {
       const body = request.postDataJSON(); calls.push({ path, method, body });
       if (path === '/api/user') return respond({ id: 3, role: { slug: role, name: role }, profile: { first_name: 'QA', last_name: 'Staff' } });
       if (path === '/api/staff/store') return respond({ store });
+      if(path==='/api/reports/options')return respond({types:[{id:'availability',label:'Availability'}],from:'2026-11-01',until:'2026-11-28',store});
       if (path === '/sanctum/csrf-cookie') return respond({});
       if (path === '/api/inventory/items') return respond({ store, inventory: [] });
       if (path === '/api/inventory/stock-adjustments') return respond({ store, adjustments });
@@ -58,17 +59,18 @@ try {
         physical_units: 150, reserved_units: 2, available_units: 148, low_stock_products: 0, pending_stock_approvals: 3, active_orders: 1,
         stock_statuses: { in_stock: 2, low_stock: 0, out_of_stock: 0, inactive: 0 }, recent_adjustments: [], recent_reports: [], recent_activity: [] });
       if (path === '/api/staff/orders') return respond({ store, server_time: '2026-11-17T01:00:00Z', orders: [order] });
+      if(path==='/api/supervisor/worker-options')return respond({store,records:{data:[{worker_id:5,full_name:'QA Picker',availability:'Available',busy_order_id:null}],current_page:1,last_page:1,total:1}});
       if (path === '/api/supervisor/workers') return respond({ store, workers: [{ worker_id: 5, full_name: 'QA Picker', work_type: 'picker_packer',
         status: 'active', availability: order.assignments.some((a) => a.status === 'assigned') ? 'Busy' : 'Available', active_task_count: order.assignments.some((a) => a.status === 'assigned') ? 1 : 0 }] });
       if (path === '/api/supervisor/orders/90/worker') {
-        assert.equal(body.worker_id, 5); order.assignments = [{ assignment_id: 1, worker_id: 5, worker_name: 'QA Picker', status: 'assigned', assigned_by_user_id: 3 }];
+        assert.equal(body.worker_id, 5); order.assignments = [{ assignment_id: 1, worker_id: 5, worker_name: 'QA Picker', status: 'assigned', task_type:'picking_packing', role_schema_version:1, assigned_by_user_id: 3 }];order.preparation_roles.active=['picking','packing'].map(role=>({role,worker_name:'QA Picker'}));
         return respond({ message: 'Worker assigned.' });
       }
       if (path === '/api/staff/orders/90/preparation') {
         assert.deepEqual(body.items, [{ order_item_id: 1, prepared_qty: 2 }]); order.items[0].prepared_qty = 2;
         return respond({ message: 'Checklist saved.' });
       }
-      if (path === '/api/supervisor/orders/90/preparation-completion') { order.assignments[0].status = 'completed'; return respond({ message: 'Preparation reviewed.' }); }
+      if (path === '/api/supervisor/orders/90/preparation-completion') {order.preparation_roles.verified.push({role:body.role,worker_name:'QA Picker'});order.preparation_roles.active=order.preparation_roles.active.filter(entry=>entry.role!==body.role);if(body.role==='packing'){assert.equal(body.packing_confirmed,true);order.assignments[0].status='completed';}return respond({ message: 'Preparation reviewed.' }); }
       if (path === '/api/supervisor/orders/90/status') {
         order.status = body.status;
         if (body.status === 'ready_for_pickup') order.claim_status = 'claimable';
@@ -78,12 +80,12 @@ try {
     });
     const page = await context.newPage(); page.on('pageerror', (e) => errors.push(e.message));
     const nav = () => page.getByRole('navigation', { name: 'Inventory navigation' });
-    const correctionButton = () => page.getByRole('button', { name: 'Stock Correction', exact: true });
-    const additionButton = () => page.getByRole('button', { name: 'Stock Addition', exact: true });
+    const correctionButton = () => page.getByRole('tab', { name: 'Count Corrections', exact: true });
+    const additionButton = () => page.getByRole('tab', { name: 'Stock Additions', exact: true });
     const screenshot = (name) => page.screenshot({ path: output + `/${width}-${name}.png` });
     const pressed = async (button) => {
-      await button.and(page.locator('[aria-pressed="true"]')).waitFor();
-      assert.equal(await button.getAttribute('aria-pressed'), 'true');
+      await button.and(page.locator('[aria-selected="true"]')).waitFor();
+      assert.equal(await button.getAttribute('aria-selected'), 'true');
     };
     async function openWorkerMenu() {
       if (width >= 1024) return;
@@ -91,26 +93,28 @@ try {
       await page.waitForFunction(() => document.querySelector('nav[aria-label="Inventory navigation"]').closest('aside').getBoundingClientRect().left >= -0.5);
     }
     await page.goto(origin + '/inventory/verifications?section=correction&context=qa&page=9&search=obsolete&status=rejected');
-    await page.getByRole('heading', { name: 'Stock Request', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Stock Requests', exact: true }).waitFor();
     await correctionButton().waitFor(); await pressed(correctionButton());
-    assert.equal(await nav().getByRole('link', { name: 'Stock Verification Requests', exact: true }).getAttribute('aria-current'), 'page');
+    await openWorkerMenu();
+    assert.equal(await nav().getByRole('link', { name: 'Stock Requests', exact: true }).getAttribute('aria-current'), 'page');
+    if(width<1024){await page.keyboard.press('Escape');await nav().waitFor({state:'hidden'});}
     assert.equal(await nav().getByRole('link', { name: 'Store Orders', exact: true }).count(), 0);
-    await page.getByText('Historical whole-product correction', { exact: true }).waitFor();
-    await page.getByText(/Reconciliation required: this count conflicts/).waitFor();
+    await page.getByText('Historical', { exact: true }).waitFor();
+    await page.getByText('Reservation conflict',{exact:true}).waitFor();
     assert.equal(await page.getByRole('button', { name: /^Approve/ }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Reject', exact: true }).count(), 0);
     await page.getByLabel('Correction status', { exact: true }).selectOption('rejected');
-    assert.equal(await page.locator('article').count(), 1);
-    await page.getByText(/Please recount/).waitFor();
+    assert.equal(await page.locator('tbody tr').count(), 1);
+    await page.getByRole('button',{name:'View correction request #73',exact:true}).click();await page.getByRole('dialog').getByText(/Please recount/).waitFor();await page.keyboard.press('Escape');
     await page.getByLabel('Correction status', { exact: true }).selectOption('');
     await page.getByLabel('Search correction requests').fill('B-000025');
-    assert.equal(await page.locator('article').count(), 1);
+    assert.equal(await page.locator('tbody tr').count(), 1);
     await page.evaluate(() => { window.inventoryUiNavigationStamp = 'same-document'; });
     const stockReadCount = calls.filter((c) => c.path === '/api/inventory/stock-adjustments').length;
     await additionButton().click(); await pressed(additionButton());
-    await page.getByText('Description: QA delivery pending', { exact: true }).waitFor();
-    await page.getByText('Description: QA delivery approved', { exact: true }).waitFor();
-    await page.getByText('Description: QA delivery rejected', { exact: true }).waitFor();
+    await page.getByRole('button',{name:'View addition request #1',exact:true}).click();await page.getByRole('dialog').getByText('QA delivery pending',{exact:true}).waitFor();await page.keyboard.press('Escape');
+    await page.getByRole('button',{name:'View addition request #2',exact:true}).click();await page.getByRole('dialog').getByText('QA delivery approved',{exact:true}).waitFor();await page.keyboard.press('Escape');
+    await page.getByRole('button',{name:'View addition request #3',exact:true}).click();await page.getByRole('dialog').getByText('QA delivery rejected',{exact:true}).waitFor();await page.keyboard.press('Escape');
     const target = new URL(page.url());
     assert.equal(target.searchParams.get('section'), 'addition'); assert.equal(target.searchParams.get('context'), 'qa');
     for (const key of ['page', 'search', 'status']) assert.equal(target.searchParams.has(key), false);
@@ -121,7 +125,7 @@ try {
     await page.goForward(); await pressed(additionButton());
     await correctionButton().click(); await pressed(correctionButton());
     assert.equal(await page.getByLabel('Search correction requests').inputValue(), '');
-    assert.equal(await page.locator('article').count(), 5);
+    assert.equal(await page.locator('tbody tr').count(), 5);
     await screenshot('stock-correction');
     await page.goBack(); await pressed(additionButton());
     await page.reload(); await pressed(additionButton());
@@ -132,48 +136,49 @@ try {
     assert.equal(await page.getByRole('button', { name: /Save product policy/ }).count(), 0);
     await page.goto(origin + '/inventory/verifications'); await pressed(correctionButton());
     await page.goto(origin + '/inventory/dashboard');
-    await page.getByRole('heading', { name: 'Pending Tasks', exact: true }).waitFor();
+    await page.getByRole('region',{name:'Inventory tasks',exact:true}).waitFor();
     assert.equal(await page.locator('a[href="/inventory/orders"]').count(), 0);
     assert.equal(await page.getByRole('link', { name: /Active orders/ }).count(), 0);
     await page.getByRole('link', { name: 'View requests', exact: true }).click();
-    await pressed(correctionButton()); assert.equal(new URL(page.url()).searchParams.get('section'), 'correction');
+    await pressed(correctionButton()); assert.notEqual(new URL(page.url()).searchParams.get('section'), 'addition');
     await page.goto(origin + '/inventory/notifications');
-    await page.getByRole('heading', { name: 'Notification', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Notifications', exact: true }).waitFor();
     await openWorkerMenu();
-    const notification = nav().getByRole('link', { name: 'Notification', exact: true });
+    const notification = nav().getByRole('link', { name: 'Notifications', exact: true });
     assert.equal(await notification.getAttribute('aria-current'), 'page');
     assert.equal(await notification.locator('svg.lucide-bell').count(), 1);
     assert.equal(await notification.evaluate((e) => e.nextElementSibling?.textContent), 'Profile');
     assert.equal(await nav().getByRole('link', { name: 'Supervisor Notification', exact: true }).count(), 0);
-    assert.equal(await nav().getByRole('link', { name: 'Activity Log', exact: true }).count(), 1);
-    assert.equal(await nav().getByRole('link', { name: /Reports/ }).count(), 0);
+    assert.equal(await nav().getByRole('link', { name: 'Activity Log', exact: true }).count(), 0);
+    assert.equal(await nav().getByRole('link', { name: /Reports/ }).count(), 1);
     await screenshot('notification-menu');
     if (width < 1024) {
-      await nav().getByRole('link', { name: 'Stock Verification Requests', exact: true }).click();
+      await nav().getByRole('link', { name: 'Stock Requests', exact: true }).click();
       await page.locator('button.fixed[aria-label="Close navigation menu"]').waitFor({ state: 'hidden' });
       await page.waitForFunction(() => document.querySelector('nav[aria-label="Inventory navigation"]').closest('aside').getBoundingClientRect().right <= 1);
-      await page.getByRole('heading', { name: 'Stock Request', exact: true }).waitFor();
+      await page.getByRole('heading', { name: 'Stock Requests', exact: true }).waitFor();
     }
     assert.equal(await page.locator('body').evaluate((e) => e.scrollWidth <= innerWidth), true);
     // Shared defaults remain usable, including the existing bookmarked Worker order route.
     await page.goto(origin + '/inventory/low-stock'); await page.getByRole('heading', { name: 'Low Stock Monitoring', exact: true }).waitFor();
     assert.equal(await page.getByRole('group', { name: 'Stock request sections' }).count(), 0);
-    await page.goto(origin + '/inventory/activity'); await page.getByRole('heading', { name: /Availability changes/ }).waitFor();
+    await page.goto(origin + '/inventory/activity');await page.getByRole('heading',{name:'Reports',exact:true}).waitFor();assert.ok(page.url().includes('/inventory/reports?type=availability'));
     await page.goto(origin + '/inventory/orders'); await page.getByRole('heading', { name: 'Store Orders', exact: true }).waitFor();
     // The Supervisor retains the complete order/preparation UI and existing stock tabs.
     role = 'supervisor'; await page.goto(origin + '/supervisor/orders');
     await page.getByRole('button', { name: 'Assign worker', exact: true }).waitFor();
     const accountLinks = page.locator('aside a').filter({ hasText: /^\s*(Notification|Profile|Logout)\s*$/ });
     assert.deepEqual(await accountLinks.allTextContents().then((v) => v.map((t) => t.trim())), ['Notification', 'Profile', 'Logout']);
-    await page.getByLabel('Assign an Available worker').selectOption('5');
+    await page.getByRole('combobox',{name:/Store worker/}).selectOption('5');
     await page.getByRole('button', { name: 'Assign worker', exact: true }).click();
     await page.getByRole('button', { name: 'Start preparing', exact: true }).click();
     await page.getByLabel('Prepared units for Water').fill('2');
     await page.getByRole('button', { name: 'Save item checklist', exact: true }).click();
-    await page.getByRole('button', { name: 'Confirm preparation complete and free worker', exact: true }).click();
+    await page.getByRole('button', { name: 'Verify picking', exact: true }).click();
+    await page.getByRole('checkbox',{name:'I reviewed the packed groceries and verified the assigned worker’s packing.',exact:true}).check();
+    await page.getByRole('button', { name: 'Verify packing and free worker', exact: true }).click();
     await page.getByRole('button', { name: 'Mark ready for pickup', exact: true }).click();
-    await page.getByRole('heading', { name: 'Verify pickup credential and claimant', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Confirm cash payment', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Confirm pickup / QR or PIN', exact: true }).waitFor();
     await screenshot('supervisor-preparation');
     await page.goto(origin + '/supervisor/stock-approvals?section=addition');
     await page.getByRole('heading', { name: 'Correction requests and decisions' }).waitFor();

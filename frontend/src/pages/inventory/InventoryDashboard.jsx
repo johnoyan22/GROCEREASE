@@ -1,38 +1,21 @@
+import { Link } from 'react-router-dom';
 import useDashboardSummary from '../../hooks/useDashboardSummary';
 import DashboardLoadState from '../../components/DashboardLoadState';
-import StoreSelector from '../../components/inventory/layout/StoreSelector';
-import InventoryLayout from "../../components/inventory/layout/InventoryLayout";
-import StatCards from "../../components/inventory/dashboard/StatCards";
-import PendingTasks from "../../components/inventory/dashboard/PendingTasks";
-import RecentUpdates from "../../components/inventory/dashboard/RecentUpdates";
-import RecentActivity from "../../components/inventory/dashboard/RecentActivity";
-import InventorySummary from "../../components/inventory/dashboard/InventorySummary";
+import InventoryLayout from '../../components/inventory/layout/InventoryLayout';
+import InventoryPageHeader from '../../components/inventory/shared/InventoryPageHeader';
 
-function InventoryDashboard() {
-    const summary = useDashboardSummary('inventory_worker');
-    return (
-        <InventoryLayout>
-            <div className="mb-5">
-                <h1 className="text-3xl font-bold">Dashboard</h1>
-                    <p className="text-sm">Welcome Back! Here's an overview of your inventory tasks and updates.</p>
-            </div>
-
-            <StoreSelector store={summary.data?.store} loading={summary.loading} error={summary.error} />
-            <DashboardLoadState summary={summary} />
-            {summary.data && <><StatCards data={summary.data}/>
-
-            <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <PendingTasks data={summary.data}/>
-                <RecentUpdates data={summary.data}/>
-            </div>
-
-            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(320px,0.8fr)]">
-                <RecentActivity data={summary.data}/>
-                <InventorySummary data={summary.data}/>
-            </div>    
-            </>}
-        </InventoryLayout>
-    );
+export default function InventoryDashboard() {
+  const summary=useDashboardSummary('inventory_worker');
+  const data=summary.data;
+  return <InventoryLayout>
+    <InventoryPageHeader title="Dashboard" description="Review requests, monitor low stock and keep batch counts accurate."><Link to="/inventory/stock" className="rounded-lg bg-green-700 px-4 py-2.5 text-sm font-semibold text-white">Manage stock</Link></InventoryPageHeader>
+    <DashboardLoadState summary={summary} />
+    {data&&<>
+      <section aria-label="Inventory tasks" className="mt-4 grid gap-4 md:grid-cols-3">
+        {[['Pending Stock Requests',data.pending_stock_approvals,'Awaiting Supervisor review','/inventory/verifications','View requests'],['Low Stock',data.low_stock_products,'Physical stock at or below the reorder level','/inventory/low-stock','View low stock'],['Products',data.products_managed,'Products in your assigned store','/inventory/products','View products']].map(([title,count,description,to,action])=><article key={title} className="rounded-xl border border-gray-200 bg-white p-5"><h2 className="text-sm font-semibold text-gray-700">{title}</h2><p className="my-3 text-3xl font-bold text-green-800">{count}</p><p className="min-h-10 text-sm text-gray-600">{description}</p><Link to={to} className="mt-4 inline-flex min-h-10 items-center rounded-lg border border-green-700 px-3 py-2 text-sm font-semibold text-green-800">{action}</Link></article>)}
+      </section>
+      <section className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white p-5"><div><h2 className="font-semibold">Need to correct a batch count?</h2><p className="mt-1 text-sm text-gray-600">Find the approved batch and submit its actual remaining count.</p></div><Link to="/inventory/stock-update" className="rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-semibold">Submit Stock Update</Link></section>
+      <dl className="mt-5 grid gap-4 rounded-xl border border-gray-200 bg-white p-5 text-sm sm:grid-cols-3">{[['Physical units',data.physical_units],['Reserved units',data.reserved_units],['Available units',data.available_units]].map(([label,value])=><div key={label}><dt className="text-gray-500">{label}</dt><dd className="mt-1 font-semibold tabular-nums">{value}</dd></div>)}</dl>
+    </>}
+  </InventoryLayout>;
 }
-
-export default InventoryDashboard;

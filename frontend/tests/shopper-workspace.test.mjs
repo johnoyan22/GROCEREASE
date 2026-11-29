@@ -13,7 +13,7 @@ dom.window.HTMLDialogElement.prototype.close = function () { this.open = false; 
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { MemoryRouter } = await import('react-router-dom');
-let server, Dashboard, Checkout, AdminDashboard, TransactionRecords, AiSettings, root, userId, products, orders, unread, calls, failCatalog, channels, aiCartError, aiReply, aiDeferred, settingsData, notifications;
+let server, Dashboard, Checkout, AdminDashboard, TransactionRecords, AiSettings, root, userId, products, orders, unread, calls, failCatalog, channels, aiCartError, aiReply, aiDeferred, settingsData, notifications, unavailableStoreId, recoveryError;
 const product = { store_id: 1, product_id: 3, stock_version: 1, store_inventory_id: 7, product_name: 'Rice', category: 'Staples', sku: 'RICE', size: '1kg', barcode: null, selling_price: '67.25', available_stock: 20, max_per_order: 5 };
 // Always choose a future Philippine-local day; the original fixed October date expired.
 const schedule = { pickup_date: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + 86400000)), pickup_start: '10:00', pickup_end: '11:00' };
@@ -24,9 +24,9 @@ function button(label) { return [...document.querySelectorAll('button')].find(el
 async function settle() { await act(async () => { await new Promise(resolve => setTimeout(resolve, 15)); }); }
 async function click(el) { assert.ok(el, 'Expected button'); await act(async () => el.dispatchEvent(new MouseEvent('click', { bubbles: true }))); await settle(); }
 function json(data, status = 200) { return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } }); }
-async function mount() {
+async function mount(path = '/shopper/dashboard') {
   root = createRoot(document.getElementById('root'));
-  await act(async () => root.render(createElement(MemoryRouter, null, createElement(Dashboard))));
+  await act(async () => root.render(createElement(MemoryRouter, {initialEntries:[path]}, createElement(Dashboard))));
   await settle();
 }
 before(async () => {
@@ -40,6 +40,7 @@ before(async () => {
 beforeEach(t => {
   sessionStorage.clear(); userId = 5; products = [product]; orders = []; notifications=[]; unread = 0; calls = []; failCatalog = false; channels = [];
   aiCartError = ''; aiReply = null; aiDeferred = null;
+  unavailableStoreId = null; recoveryError = false;
   settingsData = { enabled: true, max_items: 5, ranking_basis: 'hybrid', included_categories: [], excluded_categories: [], include_alternatives: true, store_id: 1 };
   document.cookie = 'XSRF-TOKEN=test';
   t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
@@ -65,7 +66,7 @@ beforeEach(t => {
       if (url.includes('/alternatives/')) return json({ store_id: storeId, data: items, meta: { enabled: true, alternatives_enabled: true } });
       return json({ store_id: storeId, data: items, meta: { enabled: true, source: 'available' } });
     }
-    if (url.includes('/public/stores')) { const id=new URL(url,'http://localhost:5173').pathname.split('/').at(-1); return json(/^\d+$/.test(id)?{store:{store_id:Number(id),store_name:'Store '+id}}:{stores:[{store_id:1,store_name:'Store A',address:'A'},{store_id:2,store_name:'Store B',address:'B'}],has_more:false,page:1}); }
+    if (url.includes('/public/stores')) { const id=new URL(url,'http://localhost:5173').pathname.split('/').at(-1); if(Number(id)===unavailableStoreId)return json({message:'Store unavailable'},404); return json(/^\d+$/.test(id)?{store:{store_id:Number(id),store_name:'Store '+id}}:{stores:[{store_id:1,store_name:'Store A',address:'A'},{store_id:2,store_name:'Store B',address:'B'}],has_more:false,page:1}); }
     if (url.endsWith('/user')) return json({ id: userId, role: { slug: 'shopper' }, email_verified_at: '2026-10-19', profile: { first_name: 'Shopper', last_name: String(userId) } });
     if (url.endsWith('/dashboard/summary')) return json({ role: 'shopper', server_time: '2026-10-20T08:00:00Z', active_orders: orders.length, recent_active_orders: orders, unread_notifications: unread });
     if (url.endsWith('/shopper/stores')) return json({ stores: [{ store_id: 1, store_name: 'Store A', address: 'A' }, { store_id: 2, store_name: 'Store B', address: 'B' }] });
@@ -86,7 +87,7 @@ beforeEach(t => {
       const storeId = Number(url.match(/stores\/(\d+)/)[1]);
       return json({ store: { store_id: storeId, store_name: storeId === 1 ? 'Store A' : 'Store B' }, products: products.filter(row => row.store_id === storeId) });
     }
-    if (url.includes('/checkout-attempts/')) return json({ order: { order_id: 9, order_reference: 'GE-ORD-00000009', store_id: 1, status: 'waiting', payment_status: 'unpaid', total_centavos: 13450 } });
+    if (url.includes('/checkout-attempts/')) return recoveryError ? json({message:'Reconciliation unavailable'},503) : json({ order: { order_id: 9, order_reference: 'GE-ORD-00000009', store_id: 1, status: 'waiting', payment_status: 'unpaid', total_centavos: 13450 } });
     if (/\/order-notifications\/\d+\/read$/.test(url)) { notifications=notifications.map(n=>({...n,read_at:'2026-10-20T08:00:00Z'}));unread=0;return json({message:'Read'}); }
     if (url.endsWith('/shopper/order-notifications')) return json({ notifications, unread_count:unread, has_more:false });
     throw new Error('Unexpected request ' + url);
@@ -124,7 +125,7 @@ test('another Shopper and another store never inherit the previous cart', async 
   await click(button('Change store'));
   await act(async()=>{await new Promise(resolve=>setTimeout(resolve,250));});
   await settle(); assert.ok(document.querySelector('[aria-label="Choose Store B"]'), text()); await click(document.querySelector('[aria-label="Choose Store B"]'));
-  assert.ok(text().includes('Switching stores clears your current cart'));
+  assert.ok(text().includes('Switch from Store A to Store 2?'));assert.ok(text().includes('clears all 2 items'));
   assert.ok(document.querySelector('[aria-label="Open My Cart, 2 items"]'));
   await click(button('Clear cart and switch')); assert.ok(document.querySelector('[aria-label="Open My Cart, 0 items"]'));
   assert.equal(JSON.parse(sessionStorage.getItem('grocerease-cart-5')).store_id, 2);
@@ -136,6 +137,58 @@ test('failed catalog prices are unavailable and checkout stays disabled', async 
   sessionStorage.setItem('grocerease-cart-5', JSON.stringify({ store_id: 1, items: [{ store_inventory_id: 7, quantity: 2 }] }));
   failCatalog = true; await mount(); assert.ok(text().includes('Not available'));
   await click(button('My Cart')); assert.ok(text().includes('Catalog unavailable')); assert.ok(button('Proceed to Checkout').disabled);
+});
+
+test('Stores opens ready to search, selects the first store and opens its catalog', async () => {
+  await mount('/shopper/dashboard?tab=Stores');
+  assert.equal(document.querySelector('main h1').textContent,'Stores');
+  assert.ok(document.querySelector('input[placeholder="Store name or address"]'));
+  assert.equal(button('Choose location'),undefined);
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,250));});
+  await click(document.querySelector('[aria-label="Choose Store A"]'));
+  assert.equal(document.querySelector('main h1').textContent,'Browse Products');
+  assert.deepEqual(JSON.parse(sessionStorage.getItem('grocerease-cart-5')),{store_id:1,items:[]});
+  assert.equal(document.querySelector('input[placeholder="Store name or address"]'),null);
+});
+
+test('selecting the current store with items opens Browse without clearing or writing the selected store again', async () => {
+  const cart={store_id:1,items:[{store_inventory_id:7,quantity:2}]};
+  sessionStorage.setItem('grocerease-cart-5',JSON.stringify(cart));
+  await mount('/shopper/dashboard?tab=Stores');
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,250));});
+  const writes=()=>calls.filter(call=>call.url.endsWith('/shopper/selected-store')).length, before=writes();
+  await click(document.querySelector('[aria-label="Selected store"]'));
+  assert.equal(document.querySelector('main h1').textContent,'Browse Products');
+  assert.deepEqual(JSON.parse(sessionStorage.getItem('grocerease-cart-5')),cart);assert.equal(writes(),before);
+});
+
+test('canceling a store switch preserves items and an unavailable target never clears them', async () => {
+  const cart={store_id:1,items:[{store_inventory_id:7,quantity:2}]};
+  sessionStorage.setItem('grocerease-cart-5',JSON.stringify(cart));
+  await mount('/shopper/dashboard?tab=Stores');
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,250));});
+  await click(document.querySelector('[aria-label="Choose Store B"]'));await click(button('Keep current store'));
+  assert.deepEqual(JSON.parse(sessionStorage.getItem('grocerease-cart-5')),cart);
+  unavailableStoreId=2;await click(document.querySelector('[aria-label="Choose Store B"]'));
+  assert.ok(text().includes('This store is unavailable.'));assert.deepEqual(JSON.parse(sessionStorage.getItem('grocerease-cart-5')),cart);
+});
+
+test('direct account and payment-return destinations do not require a store selection', async () => {
+  for(const path of ['?tab=Profile','?tab=Notifications','?tab=Orders&order=9','?payment_order=9&payment_return=success']){
+    await mount('/shopper/dashboard'+path);
+    assert.equal(document.querySelector('input[placeholder="Store name or address"]'),null);
+    assert.equal(document.querySelector('[aria-label="Current shopping store"]'),null);
+    assert.equal(JSON.parse(sessionStorage.getItem('grocerease-cart-5')).store_id,null);
+    await act(async()=>root.unmount());root=null;
+  }
+});
+
+test('checkout recovery failure locks store choices and preserves the pending cart', async () => {
+  const cart={store_id:1,items:[{store_inventory_id:7,quantity:2}]};sessionStorage.setItem('grocerease-cart-5',JSON.stringify(cart));
+  const {saveCheckoutAttempt}=await import('../src/services/checkout.js');saveCheckoutAttempt(sessionStorage,5,{...cart,...schedule},key);recoveryError=true;
+  await mount('/shopper/dashboard?tab=Stores');await act(async()=>{await new Promise(resolve=>setTimeout(resolve,250));});
+  assert.equal(document.querySelector('[aria-label="Choose Store B"]').disabled,true);
+  assert.deepEqual(JSON.parse(sessionStorage.getItem('grocerease-cart-5')),cart);
 });
 
 test('saved checkout recovery clears once and notifications use the real unread count', async () => {
@@ -232,7 +285,7 @@ test('AI requires a selected supermarket and opens the existing store selector',
   assert.ok(text().includes('Select a supermarket before requesting recommendations.'));
   assert.equal(calls.some(call => call.url.includes('/ai-recommendations')), false);
   await click(button('Choose supermarket'));
-  assert.ok(text().includes('Browse Products'));
+  assert.equal(document.querySelector('main h1').textContent,'Stores');
 });
 
 test('a guest store preference is revalidated through the server and restored only to an empty account workspace', async () => {

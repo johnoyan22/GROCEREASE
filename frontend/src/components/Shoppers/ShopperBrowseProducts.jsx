@@ -2,7 +2,7 @@ import { useState } from 'react';
 import SearchableChoice from './SearchableChoice';
 import ShopperProductCard from './ShopperProductCard';
 
-export default function ShopperBrowseProducts({ shopping, search, setSearch }) {
+export default function ShopperBrowseProducts({ shopping, search, setSearch, onChooseStore }) {
   const { cart, catalog, changeQuantity, message, recovery, locked, refresh } = shopping;
   const [category,setCategory] = useState(''), [sort,setSort] = useState('name'), [limit,setLimit] = useState(24);
   const categories = [...new Set(catalog.products.map(p=>p.category).filter(Boolean))].sort();
@@ -15,7 +15,7 @@ export default function ShopperBrowseProducts({ shopping, search, setSearch }) {
     {catalog.error && <p role="alert" className="rounded-xl border border-red-200 bg-white p-4 text-sm text-red-700">{catalog.error}</p>}
     {recovery.loading && <p role="status" className="text-sm">Checking previous checkout...</p>}
     {(message || recovery.error) && <p role="alert" className="rounded-xl border border-amber-200 p-4 text-sm text-amber-900">{message || recovery.error}</p>}
-    {!shopping.storeId && <p className="rounded-xl border border-gray-200 bg-white p-5 text-sm">Choose a supermarket above to browse products.</p>}
+    {!shopping.storeId && <div className="rounded-xl border border-gray-200 bg-white p-5 text-sm"><p>Choose a store to browse its products.</p><button type="button" onClick={onChooseStore} className="mt-3 rounded-lg bg-green-700 px-4 py-2 font-semibold text-white">Browse stores</button></div>}
     {!catalog.loading && catalog.store && <><p className="text-xs text-gray-600">{products.length} products{category ? ' in '+category : ''}</p>
       <section aria-label="Store products" className="grid min-w-0 grid-cols-1 gap-3 min-[360px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">{products.slice(0,limit).map(product=><ShopperProductCard key={product.store_inventory_id} product={product} quantity={cart.items.find(i=>i.store_inventory_id===product.store_inventory_id)?.quantity ?? 0} locked={locked || Boolean(catalog.error)} onQuantity={changeQuantity} />)}</section>
       {products.length===0 && <p className="rounded-xl border border-gray-200 bg-white p-5 text-sm">No matching active products in this store.</p>}

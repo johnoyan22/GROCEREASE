@@ -3,7 +3,7 @@ import Logo from '../../assets/images/Logo.png';
 import { logout } from '../../services/api';
 import { useNavigate } from 'react-router-dom';
 
-const shoppingLinks = [['Dashboard', 'Dashboard', LayoutDashboard], ['Browse', 'Browse Products', ShoppingBag], ['Cart', 'My Cart', ShoppingCart], ['AI', 'AI Recommendations', Sparkles], ['Orders', 'My Orders', Package], ['Pickup', 'Pick up Information', Store], ['Notifications', 'Notifications', Bell]];
+const shoppingLinks = [['Dashboard', 'Dashboard', LayoutDashboard], ['Stores', 'Stores', Store], ['Browse', 'Browse Products', ShoppingBag], ['Cart', 'My Cart', ShoppingCart], ['AI', 'AI Recommendations', Sparkles], ['Orders', 'My Orders', Package], ['Pickup', 'Pick up Information', Store], ['Notifications', 'Notifications', Bell]];
 const accountLinks = [['Profile', 'My Profile', User], ['Payment', 'Payment Methods', CreditCard], ['History', 'History', History], ['Settings', 'Settings', Settings]];
 
 export default function ShopperSidebar({ activeTab, setActiveTab, mobile = false, onClose }) {
