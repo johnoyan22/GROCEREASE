@@ -30,6 +30,8 @@ class ReportBuilder
             'stock_changes' => $this->changes(), 'availability' => $this->availability(),
             'payments' => $this->payments(), 'order_operations', 'store_operations' => $this->operations(),
             'cop' => $this->cop(), 'financial' => $this->financial(), 'worker_incentives' => $this->workerIncentives(),
+            'subscriptions' => $this->subscriptions(), 'registered_stores' => $this->registeredStores(),
+            'user_accounts' => $this->userAccounts(),
             'daily_sales' => $this->dailySales(),
             'top_products' => $this->topProducts(),
             'tax_sales' => $this->taxSales(),
@@ -338,14 +340,22 @@ class ReportBuilder
 
     private function workerIncentives(): void
     {
-        $this->requireTables(['worker_incentive_earnings', 'worker_incentive_payment_items', 'worker_incentive_payments']);
+        $this->requireTables(['worker_incentive_earnings', 'worker_incentive_payment_items', 'worker_incentive_payments', 'incentive_budgets']);
         $q = app(\App\Services\WorkerIncentiveQueries::class); $store = (int) $this->filters['store_id']; $mode = $this->filters['mode'];
         $f = ['from' => $this->filters['from'], 'until' => $this->filters['until'], 'q' => $this->filters['search'] ?? '', 'worker_status' => $this->filters['worker_status'] ?? 'all', 'settlement' => $this->filters['settlement'] ?? 'all'] + (isset($this->filters['worker_id']) ? ['worker_id' => $this->filters['worker_id']] : []);
         $summary = $q->summary($store, $mode, $f);
+        $budget = DB::table('incentive_budgets')->where(['store_id' => $store, 'mode' => $mode])->first();
+        $available = (int) ($budget?->available_centavos ?? 0);
+        $reserved = (int) ($budget?->reserved_centavos ?? 0);
+        $disbursed = (int) ($budget?->disbursed_centavos ?? 0);
         $credit = fn ($units) => intdiv((int) $units, 1000).((int) $units % 1000 ? '.'.rtrim(str_pad((string) ((int) $units % 1000), 3, '0', STR_PAD_LEFT), '0') : '');
         $this->metric('Earned in selected period', $summary['earned_centavos'], 'money');
         $this->metric('Current unpaid balance', $summary['unpaid_centavos'], 'money');
         $this->metric('Current net recorded paid', $summary['paid_centavos'], 'money');
+        $this->metric('Current available funding', $available, 'money');
+        $this->metric('Current reserved funding', $reserved, 'money');
+        $this->metric('Current net recorded worker disbursements', $disbursed, 'money');
+        $this->metric('Current net funded', $available + $reserved + $disbursed, 'money');
         $this->metric('Distinct completed orders in period', $summary['distinct_orders']);
         $this->metric('Credits in selected period', $credit($summary['credit_units']), 'text');
         $workers = $this->rows($q->workersQuery($store, $mode, $f)->orderBy('w.full_name')->orderBy('w.worker_id'));
@@ -370,7 +380,178 @@ class ReportBuilder
             $payments->map(fn ($p) => ['reference' => 'WIP-'.str_pad((string) $p->id, 8, '0', STR_PAD_LEFT), 'worker' => $p->full_name,
                 'paid_on' => $p->paid_on, 'method' => str_replace('_', ' ', $p->method), 'amount' => (int) $p->amount_centavos,
                 'status' => $p->kind === 'record_error_no_payment' ? 'Mistaken record corrected' : ($p->kind ? 'Requires review' : 'Payment recorded')])->all());
-        $this->notes[] = 'GrocerEase-funded incentives; no shopper tips or automatic transfers. Per-worker order counts must not be summed as distinct global orders.';
+        $this->notes[] = 'GrocerEase-funded incentives; no shopper tips or automatic transfers. Unpaid earnings are already supported by reserved funding and are not added a second time. Per-worker order counts must not be summed as distinct global orders.';
+    }
+
+    private function subscriptions(): void
+    {
+        $this->requireTables(['subscription_bills', 'subscription_payments', 'subscription_payment_verifications', 'subscription_payment_reversals', 'stores']);
+        $mode = $this->filters['mode'];
+        $today = $this->now->format('Y-m-d');
+        $verifiedPayments = DB::table('subscription_payments as p')
+            ->join('subscription_payment_verifications as v', 'v.payment_id', '=', 'p.id')
+            ->leftJoin('subscription_payment_reversals as r', 'r.payment_id', '=', 'p.id')
+            ->where('p.mode', $mode)->whereNull('r.id')
+            ->groupBy('p.bill_id')->select('p.bill_id')
+            ->selectRaw('MAX(v.created_at) as verified_at')->selectRaw('MAX(p.paid_on) as paid_on');
+        $billsQuery = DB::table('subscription_bills as b')->join('stores as s', 's.store_id', '=', 'b.store_id')
+            ->leftJoinSub($verifiedPayments, 'vp', 'vp.bill_id', '=', 'b.id')
+            ->where('b.mode', $mode)->when($this->filters['store_id'] !== null, fn ($q) => $q->where('b.store_id', $this->filters['store_id']));
+        $this->period($billsQuery, 'b.created_at');
+        if ($this->filters['search'] ?? '') {
+            $needle = trim($this->filters['search']);
+            $billsQuery->where(fn ($q) => $q->where('s.store_name', 'like', '%'.$needle.'%')
+                ->when(ctype_digit($needle), fn ($q) => $q->orWhere('b.id', (int) $needle)));
+        }
+        $status = $this->filters['status'];
+        if ($status === 'paid') $billsQuery->whereNotNull('vp.verified_at')->whereNotNull('b.active_period_key');
+        elseif ($status === 'voided') $billsQuery->whereNull('b.active_period_key');
+        elseif ($status === 'overdue') $billsQuery->whereNotNull('b.active_period_key')->whereNull('vp.verified_at')->where('b.due_on', '<', $today);
+        elseif ($status === 'pending') $billsQuery->whereNotNull('b.active_period_key')->whereNull('vp.verified_at')->where('b.due_on', '>=', $today);
+        $bills = $this->rows($billsQuery->select('b.id', 'b.store_id', 'b.amount_centavos', 'b.period', 'b.agreement_version',
+            'b.coverage_from', 'b.coverage_until', 'b.due_on', 'b.active_period_key', 'b.created_at', 's.store_name',
+            'vp.verified_at', 'vp.paid_on')->orderBy('b.id'));
+        $billRows = [];
+        $billed = 0;
+        foreach ($bills as $bill) {
+            $state = !$bill->active_period_key ? 'Voided' : ($bill->verified_at ? 'Paid (verified)' : ($bill->due_on < $today ? 'Overdue' : 'Pending'));
+            $billed += (int) $bill->amount_centavos;
+            $billRows[] = ['bill' => '#'.$bill->id, 'store' => $bill->store_name, 'period' => $bill->period.' · agreement v'.$bill->agreement_version,
+                'coverage' => $bill->coverage_from.' to '.$bill->coverage_until, 'due' => $bill->due_on,
+                'amount' => (int) $bill->amount_centavos, 'paid_on' => $bill->paid_on ?? '—',
+                'verified_at' => $bill->verified_at ? $this->time($bill->verified_at) : 'Not verified', 'status' => $state];
+        }
+
+        $start = CarbonImmutable::parse($this->filters['from'], 'Asia/Manila')->startOfDay()->utc();
+        $end = CarbonImmutable::parse($this->filters['until'], 'Asia/Manila')->addDay()->startOfDay()->utc();
+        $eventsQuery = DB::table('subscription_payments as p')->join('subscription_bills as b', 'b.id', '=', 'p.bill_id')
+            ->join('stores as s', 's.store_id', '=', 'p.store_id')
+            ->leftJoin('subscription_payment_verifications as v', 'v.payment_id', '=', 'p.id')
+            ->leftJoin('subscription_payment_reversals as r', 'r.payment_id', '=', 'p.id')
+            ->where('p.mode', $mode)->when($this->filters['store_id'] !== null, fn ($q) => $q->where('p.store_id', $this->filters['store_id']))
+            ->where(fn ($q) => $q->where(fn ($a) => $a->where('v.created_at', '>=', $start)->where('v.created_at', '<', $end))
+                ->orWhere(fn ($a) => $a->where('r.created_at', '>=', $start)->where('r.created_at', '<', $end)));
+        if ($this->filters['search'] ?? '') {
+            $needle = trim($this->filters['search']);
+            $eventsQuery->where(fn ($q) => $q->where('s.store_name', 'like', '%'.$needle.'%')
+                ->when(ctype_digit($needle), fn ($q) => $q->orWhere('b.id', (int) $needle)->orWhere('p.id', (int) $needle)));
+        }
+        $events = $this->rows($eventsQuery->select('p.id', 'p.bill_id', 'p.store_id', 'p.amount_centavos', 'p.paid_on', 'p.method',
+            's.store_name', 'v.created_at as verified_at', 'r.created_at as reversed_at')->orderBy('p.id'));
+        $verifiedTotal = $reversedTotal = 0;
+        $receiptRows = [];
+        foreach ($events as $payment) {
+            $verifiedInPeriod = $payment->verified_at && CarbonImmutable::parse($payment->verified_at, 'UTC') >= $start && CarbonImmutable::parse($payment->verified_at, 'UTC') < $end;
+            $reversedInPeriod = $payment->reversed_at && CarbonImmutable::parse($payment->reversed_at, 'UTC') >= $start && CarbonImmutable::parse($payment->reversed_at, 'UTC') < $end;
+            if ($verifiedInPeriod) $verifiedTotal += (int) $payment->amount_centavos;
+            if ($reversedInPeriod) $reversedTotal += (int) $payment->amount_centavos;
+            $receiptRows[] = ['receipt' => '#'.$payment->id, 'bill' => '#'.$payment->bill_id, 'store' => $payment->store_name,
+                'amount' => (int) $payment->amount_centavos, 'paid_on' => $payment->paid_on, 'method' => str_replace('_', ' ', $payment->method),
+                'verified_at' => $payment->verified_at ? $this->time($payment->verified_at) : 'Not verified',
+                'reversed_at' => $payment->reversed_at ? $this->time($payment->reversed_at) : '—',
+                'status' => $payment->reversed_at ? 'Reversed' : ($payment->verified_at ? 'Verified' : 'Unverified')];
+        }
+
+        $unpaid = fn ($query) => $query->whereNotExists(fn ($q) => $q->selectRaw('1')->from('subscription_payments as p')
+            ->join('subscription_payment_verifications as v', 'v.payment_id', '=', 'p.id')
+            ->leftJoin('subscription_payment_reversals as r', 'r.payment_id', '=', 'p.id')
+            ->whereColumn('p.bill_id', 'b.id')->where('p.mode', $mode)->whereNull('r.id'));
+        $outstanding = DB::table('subscription_bills as b')->where('b.mode', $mode)->whereNotNull('b.active_period_key')
+            ->when($this->filters['store_id'] !== null, fn ($q) => $q->where('b.store_id', $this->filters['store_id']));
+        $allOutstanding = $unpaid(clone $outstanding)->selectRaw('COUNT(*) as count, COALESCE(SUM(b.amount_centavos), 0) as amount')->first();
+        $overdue = $unpaid((clone $outstanding)->where('b.due_on', '<', $today))
+            ->selectRaw('COUNT(*) as count, COALESCE(SUM(b.amount_centavos), 0) as amount')->first();
+        $this->metric('Matching bills issued during period', count($billRows));
+        $this->metric('Amount billed in period (including later-voided bills)', $billed, 'money');
+        $this->metric('Verified receipts in period', $verifiedTotal, 'money');
+        $this->metric('Verified receipt reversals in period', $reversedTotal, 'money');
+        $this->metric('Current outstanding active bills', (int) $allOutstanding->amount, 'money');
+        $this->metric('Current overdue bills', (int) $overdue->amount, 'money');
+        $this->section('subscription_bills', 'Bills issued in period', 'Bills are filtered by creation date in Philippine time. Status is current at generation; search and status filters apply to this section.',
+            $this->columns(['bill' => 'Bill', 'store' => 'Store', 'period' => 'Plan / agreement', 'coverage' => 'Coverage', 'due' => 'Due', 'amount' => 'Amount', 'paid_on' => 'Paid on', 'verified_at' => 'Verified at (PH)', 'status' => 'Current status'], ['amount']), $billRows);
+        $this->section('subscription_receipts', 'Receipt verification and reversal events', 'Verified and reversal timestamps use Philippine time. Verification is an Admin attestation; reversal amounts are shown separately. Payment evidence text is never included.',
+            $this->columns(['receipt' => 'Receipt', 'bill' => 'Bill', 'store' => 'Store', 'amount' => 'Amount', 'paid_on' => 'Paid on', 'method' => 'Method', 'verified_at' => 'Verified at (PH)', 'reversed_at' => 'Reversed at (PH)', 'status' => 'Status'], ['amount']), $receiptRows);
+        $this->notes[] = 'Accounting mode: '.strtoupper($mode).'. Period activity and current outstanding balances use the same mode and are not combined with grocery sales or treated as net profit.';
+    }
+
+    private function registeredStores(): void
+    {
+        $this->requireTables(['stores', 'staff_store_assignments', 'subscription_bills', 'subscription_payments', 'subscription_payment_verifications', 'subscription_payment_reversals']);
+        $query = Store::query()->withCount(['staffStoreAssignments as assigned_staff_count']);
+        if ($this->filters['status'] !== 'all') $query->where('status', $this->filters['status']);
+        if ($this->filters['search'] ?? '') {
+            $search = trim($this->filters['search']);
+            $query->where(fn ($q) => $this->search($q, ['store_name', 'address'])
+                ->when(ctype_digit($search), fn ($q) => $q->orWhere('store_id', (int) $search)));
+        }
+        $stores = $this->rows($query->orderBy('store_name')->orderBy('store_id'));
+        $ids = $stores->pluck('store_id');
+        $mode = app(\App\Services\AccountingContext::class)->mode();
+        $bills = $this->rows(DB::table('subscription_bills')->whereIn('store_id', $ids)->where('mode', $mode)
+            ->whereNotNull('active_period_key')->orderBy('id'));
+        $latestBills = $bills->groupBy('store_id')->map(fn ($records) => $records->last());
+        $paidBillIds = $this->rows(DB::table('subscription_payments as p')
+            ->join('subscription_payment_verifications as v', 'v.payment_id', '=', 'p.id')
+            ->leftJoin('subscription_payment_reversals as r', 'r.payment_id', '=', 'p.id')
+            ->whereIn('p.bill_id', $bills->pluck('id'))->where('p.mode', $mode)->whereNull('r.id')
+            ->select('p.bill_id')->distinct()->orderBy('p.bill_id'))->pluck('bill_id')->flip();
+        $rows = [];
+        $active = $inactive = $assigned = 0;
+        foreach ($stores as $store) {
+            $bill = $latestBills->get($store->store_id);
+            $subscription = !$bill ? 'No active bill' : ($paidBillIds->has($bill->id) ? 'Paid' : ($bill->due_on < $this->now->format('Y-m-d') ? 'Overdue' : 'Pending'));
+            $active += (int) ($store->status === 'active');
+            $inactive += (int) ($store->status !== 'active');
+            $assigned += (int) $store->assigned_staff_count;
+            $rows[] = ['store' => $store->store_name, 'store_id' => '#'.$store->store_id, 'address' => $store->address,
+                'registered' => $store->created_at ? $this->day($store->created_at) : 'Not recorded',
+                'status' => ucfirst($store->status), 'assigned_staff' => (int) $store->assigned_staff_count, 'subscription' => $subscription];
+        }
+        $this->metric('Matching registered stores', count($rows));
+        $this->metric('Active stores', $active);
+        $this->metric('Inactive stores', $inactive);
+        $this->metric('Assigned staff accounts', $assigned);
+        $this->section('registered_stores', 'Registered stores', 'Current store and staff-assignment snapshot. Subscription state uses the deployment accounting mode ('.strtoupper($mode).') and the latest active bill.',
+            $this->columns(['store' => 'Store', 'store_id' => 'Store ID', 'address' => 'Address', 'registered' => 'Registered (PH)', 'status' => 'Store status', 'assigned_staff' => 'Assigned staff', 'subscription' => 'Subscription status']), $rows);
+    }
+
+    private function userAccounts(): void
+    {
+        $this->requireTables(['users', 'roles', 'profiles']);
+        abort_unless(Schema::hasColumn('users', 'account_status'), 503, 'Report source unavailable: account status migration.');
+        $roleNames = ['admin' => 'Admin', 'supervisor' => 'Supervisor', 'inventory_worker' => 'Inventory Worker', 'shopper' => 'Shopper'];
+        $counts = DB::table('users as u')->join('roles as r', 'r.role_id', '=', 'u.role_id')
+            ->select('r.slug', 'u.account_status')->selectRaw('COUNT(*) as total')->groupBy('r.slug', 'u.account_status')->get();
+        $roleCounts = $counts->groupBy('slug')->map(fn ($items) => (int) $items->sum('total'));
+        $total = (int) $counts->sum('total');
+        $active = (int) $counts->where('account_status', 'active')->sum('total');
+        $inactive = (int) $counts->where('account_status', 'inactive')->sum('total');
+        $start = CarbonImmutable::parse($this->filters['from'], 'Asia/Manila')->startOfDay()->utc();
+        $end = CarbonImmutable::parse($this->filters['until'], 'Asia/Manila')->addDay()->startOfDay()->utc();
+        $registeredInPeriod = DB::table('users')->where('created_at', '>=', $start)->where('created_at', '<', $end)->count();
+        $query = DB::table('users as u')->join('roles as r', 'r.role_id', '=', 'u.role_id')
+            ->leftJoin('profiles as p', 'p.user_id', '=', 'u.id')
+            ->where('u.created_at', '>=', $start)->where('u.created_at', '<', $end)
+            ->when($this->filters['status'] !== 'all', fn ($q) => $q->where('u.account_status', $this->filters['status']))
+            ->when($this->filters['account_role'] !== 'all', fn ($q) => $q->where('r.slug', $this->filters['account_role']));
+        $search = trim($this->filters['search'] ?? '');
+        if ($search) {
+            $query->where(fn ($q) => $this->search($q, ['u.email', 'p.first_name', 'p.last_name'])
+                ->when(ctype_digit($search), fn ($q) => $q->orWhere('u.id', (int) $search)));
+        }
+        $records = $this->rows($query->select('u.id', 'u.email', 'u.account_status', 'u.created_at', 'r.slug as role', 'p.first_name', 'p.last_name')
+            ->orderByDesc('u.created_at')->orderByDesc('u.id'));
+        $rows = $records->map(fn ($user) => ['account' => '#'.$user->id, 'name' => trim(($user->first_name ?? '').' '.($user->last_name ?? '')) ?: 'Name not provided',
+            'email' => $user->email, 'role' => $roleNames[$user->role] ?? str_replace('_', ' ', $user->role),
+            'status' => ucfirst($user->account_status ?? 'unknown'), 'registered' => $this->time($user->created_at)])->all();
+        $this->metric('Total registered accounts', $total);
+        foreach ($roleNames as $slug => $name) $this->metric($name.' accounts', (int) ($roleCounts[$slug] ?? 0));
+        $this->metric('Active accounts', $active);
+        $this->metric('Inactive accounts', $inactive);
+        $this->metric('New registrations in selected period', (int) $registeredInPeriod);
+        $this->section('user_accounts', 'Account registrations in period', 'Registration dates use Philippine time. The table follows the selected role, status and search filters; account totals above are current global counts.',
+            $this->columns(['account' => 'Account', 'name' => 'Name', 'email' => 'Email', 'role' => 'Login role', 'status' => 'Account status', 'registered' => 'Registered (PH)']), $rows);
+        $this->notes[] = 'Only login accounts are counted. Cashiers, pickers and packers are personnel records, not additional user roles. Passwords and authentication data are not included.';
     }
 
     private function payments(): void

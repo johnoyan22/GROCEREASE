@@ -1,6 +1,6 @@
 const API_URL = import.meta.env?.VITE_API_URL || 'http://localhost:8000/api';
 const BACKEND_URL = API_URL.replace('/api', '');
-const accountingFields = input => Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'mode'));
+const withoutMode = input => Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'mode'));
 export const saveCashier = (role, id, body) => writeAction('/'+role+'/cashiers'+(id ? '/'+id : ''), id ? 'PUT' : 'POST', body);
 export const saveRoleAssignment = (id, body) => writeAction('/admin/roles/accounts/'+id, 'PUT', body);
 
@@ -54,7 +54,10 @@ export function getDashboardSummary({ signal } = {}) {
   return sendRequest('/dashboard/summary', { signal, cache: 'no-store' });
 }
 
-export function getAdminAccounts({ signal } = {}) { return sendRequest('/admin/accounts', { signal, cache: 'no-store' }); }
+export function getAdminAccounts({ q = '', status = 'all', role = 'all', page = 1, signal } = {}) {
+  const query = new URLSearchParams({ q, status, role, page: String(page) });
+  return sendRequest(`/admin/accounts?${query}`, { signal, cache: 'no-store' });
+}
 export function updateAccountStatus(id, status, reason) { return writeAction(`/admin/accounts/${encodeURIComponent(id)}/status`, 'PUT', { account_status: status, reason }); }
 
 export async function login(credentials) {
@@ -204,8 +207,16 @@ export function getBatchCost(id, { page = 1, signal } = {}) {
 export function updateBatchCost(id, details) {
   return writeAction('/supervisor/batches/'+encodeURIComponent(id)+'/cost', 'PUT', details);
 }
-export function getReportStores({ q = '', page = 1, signal } = {}) {
-  return sendRequest('/reports/stores?'+new URLSearchParams({ q, page }), { signal, cache: 'no-store' });
+export function getReportStores({ q = '', page = 1, status, signal } = {}) {
+  const query = new URLSearchParams({ q, page: String(page) });
+  if (status) query.set('status', status);
+  return sendRequest('/reports/stores?'+query, { signal, cache: 'no-store' });
+}
+export function getReportWorkers(role, store, { q = '', page = 1, mode, signal } = {}) {
+  const query = new URLSearchParams({ section: 'workers', q, page: String(page) });
+  if (mode) query.set('mode', mode);
+  const base = role === 'admin' ? `/admin/worker-incentives/stores/${encodeURIComponent(store)}` : '/supervisor/worker-incentives';
+  return sendRequest(`${base}?${query}`, { signal, cache: 'no-store' });
 }
 export function getInventoryBatches(id, { page = 1, includeEmpty = false, signal } = {}) {
   const query = new URLSearchParams({ page: String(page), include_empty: includeEmpty ? '1' : '0' });
@@ -244,8 +255,9 @@ export async function updateStoreProduct(id, details) {
   });
 }
 
-export function getAdminStaffAssignments({ signal } = {}) {
-  return sendRequest('/admin/staff-store-assignments', { signal });
+export function getAdminStaffAssignments({ q = '', role = 'all', approval = 'all', page = 1, signal } = {}) {
+  const query = new URLSearchParams({ q, role, approval, page: String(page) });
+  return sendRequest(`/admin/staff-store-assignments?${query}`, { signal, cache: 'no-store' });
 }
 
 export async function createAdminStaff(details) {
@@ -284,8 +296,9 @@ export async function assignAdminStaffStore(id, storeId) {
   });
 }
 
-export function getAdminStores({ signal } = {}) {
-  return sendRequest('/admin/stores', { signal });
+export function getAdminStores({ q = '', status = 'all', page = 1, signal } = {}) {
+  const query = new URLSearchParams({ q, status, page: String(page) });
+  return sendRequest(`/admin/stores?${query}`, { signal, cache: 'no-store' });
 }
 
 function storeDetails(details) {
@@ -569,12 +582,14 @@ async function writeAction(path, method, body) {
 
 export function getFinancialOptions({ signal } = {}) { return sendRequest('/admin/financial/options', { signal, cache: 'no-store' }); }
 export function getFinancialWorkspace(store, filters, { signal } = {}) {
-  return sendRequest(`/admin/financial/${encodeURIComponent(store)}?${new URLSearchParams(accountingFields(filters))}`, { signal, cache: 'no-store' });
+  return sendRequest(`/admin/financial/${encodeURIComponent(store)}?${new URLSearchParams(filters)}`, { signal, cache: 'no-store' });
 }
-export function getFinancialBill(store, bill, _mode, page = 1, { signal } = {}) {
-  return sendRequest(`/admin/financial/${encodeURIComponent(store)}/bills/${encodeURIComponent(bill)}?${new URLSearchParams({ page })}`, { signal, cache: 'no-store' });
+export function getFinancialBill(store, bill, mode, page = 1, { signal } = {}) {
+  const query = new URLSearchParams({ page: String(page) });
+  if (mode) query.set('mode', mode);
+  return sendRequest(`/admin/financial/${encodeURIComponent(store)}/bills/${encodeURIComponent(bill)}?${query}`, { signal, cache: 'no-store' });
 }
-export function postFinancial(store, action, body) { return writeAction(`/admin/financial/${encodeURIComponent(store)}/${encodeURIComponent(action)}`, 'POST', accountingFields(body)); }
+export function postFinancial(store, action, body) { return writeAction(`/admin/financial/${encodeURIComponent(store)}/${encodeURIComponent(action)}`, 'POST', body); }
 export function updateSupervisorPrice(item, body) { return writeAction(`/supervisor/inventory/items/${encodeURIComponent(item)}/price`, 'PUT', body); }
 
 export function getStorePickupSettings(id, { signal } = {}) {
@@ -607,11 +622,11 @@ export function completeOrderPreparation(id, note, role = 'picking', packingConf
 
 export function getIncentiveResource(path, query = {}, { signal } = {}) {
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(accountingFields(query))) if (value !== '' && value !== null && value !== undefined) params.set(key, value);
+  for (const [key, value] of Object.entries(withoutMode(query))) if (value !== '' && value !== null && value !== undefined) params.set(key, value);
   return sendRequest(path + (params.size ? '?'+params : ''), { signal, cache: 'no-store' });
 }
 export function postWorkerIncentive(store, action, payload) {
-  return writeAction(`/admin/worker-incentives/stores/${encodeURIComponent(store)}/${encodeURIComponent(action)}`, 'POST', accountingFields(payload));
+  return writeAction(`/admin/worker-incentives/stores/${encodeURIComponent(store)}/${encodeURIComponent(action)}`, 'POST', withoutMode(payload));
 }
 export function rescheduleOrder(id, selection, reason) {
   return writeAction(`/supervisor/orders/${encodeURIComponent(id)}/pickup-schedule`, 'PUT', { pickup_date: selection.pickup_date, pickup_start: selection.pickup_start, pickup_end: selection.pickup_end, reason });
@@ -639,9 +654,17 @@ export function getCopAccounts(filters, options) { return copQuery('accounts', f
 export function getCopAccount(id, page = 1, options) { return copQuery(`accounts/${encodeURIComponent(id)}`, { page }, options); }
 export function restrictCopAccess(id, payload) { return writeAction(`/admin/cop/accounts/${encodeURIComponent(id)}/restriction`, 'PUT', payload); }
 export function restoreCopAccess(id, payload) { return writeAction(`/admin/cop/accounts/${encodeURIComponent(id)}/restoration`, 'PUT', payload); }
-export function getTransactionRecords(role, { signal } = {}) {
+export function getTransactionRecords(role, { q = '', from = '', until = '', store_id = '', page = 1, signal } = {}) {
   const prefix = role === 'admin' ? 'admin' : 'supervisor';
-  return sendRequest(`/${prefix}/transactions`, { signal });
+  const query = new URLSearchParams();
+  if (role === 'admin') {
+    query.set('q', q);
+    query.set('page', String(page));
+    if (from) query.set('from', from);
+    if (until) query.set('until', until);
+    if (store_id) query.set('store_id', store_id);
+  }
+  return sendRequest(`/${prefix}/transactions${query.size ? '?'+query : ''}`, { signal, cache: 'no-store' });
 }
 export function getOrderReceipt(id, role, { signal } = {}) {
   let prefix = 'shopper';
@@ -670,7 +693,7 @@ export function claimOrderPickup(id, details) {
 
 export function getReportOptions({ signal } = {}) { return sendRequest('/reports/options', { signal, cache: 'no-store' }); }
 export function generateReport(filters, { signal } = {}) {
-  return getXsrfToken().then(token => sendRequest('/reports', { method: 'POST', signal, cache: 'no-store', headers: { 'X-XSRF-TOKEN': token }, body: JSON.stringify(accountingFields(filters)) }));
+  return getXsrfToken().then(token => sendRequest('/reports', { method: 'POST', signal, cache: 'no-store', headers: { 'X-XSRF-TOKEN': token }, body: JSON.stringify(filters) }));
 }
 export function getReportPreview(id, pages = {}, { signal } = {}) {
   const query = new URLSearchParams(); Object.entries(pages).forEach(([section, page]) => query.set(`pages[${section}]`, page));

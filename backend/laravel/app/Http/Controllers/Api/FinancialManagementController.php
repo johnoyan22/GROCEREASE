@@ -33,8 +33,10 @@ class FinancialManagementController extends Controller
         return DB::transaction(function () use ($request) {
             app(FinancialLedger::class)->admin($request->user()->id);
             $this->only($request, []);
+            $accounting = app(\App\Services\AccountingContext::class);
             return $this->response(['stores' => Store::orderBy('store_name')->get(['store_id', 'store_name', 'status']),
-                'today' => now('Asia/Manila')->format('Y-m-d')]);
+                'today' => now('Asia/Manila')->format('Y-m-d'), 'accounting_mode' => $accounting->mode(),
+                'accounting_context' => $accounting->current()]);
         });
     }
 

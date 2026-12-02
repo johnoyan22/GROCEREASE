@@ -9,23 +9,54 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class StaffStoreAssignmentController extends Controller
 {
-    public function adminIndex(): JsonResponse
+    public function adminIndex(Request $request): JsonResponse
     {
-        $staff = User::query()
+        abort_if(array_diff(array_keys($request->all()), ['q', 'role', 'approval', 'page']), 422, 'Unexpected staff filters.');
+        $input = $request->validate([
+            'q' => ['sometimes', 'nullable', 'string', 'max:80'],
+            'role' => ['sometimes', Rule::in(['all', ...User::STAFF_ROLES])],
+            'approval' => ['sometimes', Rule::in(['all', 'approved', 'pending'])],
+            'page' => ['sometimes', 'integer', 'min:1', 'max:100000'],
+        ]);
+        $query = User::query()
             ->with(['role', 'profile', 'staffStoreAssignment.store'])
             ->whereHas('role', fn ($query) => $query->whereIn(
                 'slug', User::STAFF_ROLES
-            ))
-            ->orderBy('id')
-            ->get()
-            ->map(fn (User $user): array => $this->staffData($user));
+            ));
+        if (($input['role'] ?? 'all') !== 'all') $query->whereHas('role', fn ($q) => $q->where('slug', $input['role']));
+        if (($input['approval'] ?? 'all') === 'approved') $query->whereNotNull('staff_approved_at')->whereNotNull('staff_approved_by_user_id');
+        elseif (($input['approval'] ?? 'all') === 'pending') $query->where(fn ($q) => $q->whereNull('staff_approved_at')->orWhereNull('staff_approved_by_user_id'));
+        $search = trim($input['q'] ?? '');
+        if ($search !== '') {
+            $needle = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
+            $query->where(function ($q) use ($needle, $search) {
+                $q->whereRaw('email LIKE ? ESCAPE \'!\'', [$needle])
+                    ->orWhereHas('profile', fn ($profile) => $profile->whereRaw('first_name LIKE ? ESCAPE \'!\'', [$needle])
+                        ->orWhereRaw('last_name LIKE ? ESCAPE \'!\'', [$needle]))
+                    ->orWhereHas('staffStoreAssignment.store', fn ($store) => $store->whereRaw('store_name LIKE ? ESCAPE \'!\'', [$needle]));
+                if (ctype_digit($search)) $q->orWhere('id', (int) $search);
+            });
+        }
+        $records = $query->orderBy('id')->paginate(20, ['*'], 'page', (int) ($input['page'] ?? 1));
+        $staff = $records->getCollection()->map(fn (User $user): array => $this->staffData($user));
+        $allStaff = User::query()->whereHas('role', fn ($q) => $q->whereIn('slug', User::STAFF_ROLES));
+        $summary = [
+            'total' => (clone $allStaff)->count(),
+            'supervisors' => (clone $allStaff)->whereHas('role', fn ($q) => $q->where('slug', 'supervisor'))->count(),
+            'inventory_workers' => (clone $allStaff)->whereHas('role', fn ($q) => $q->where('slug', 'inventory_worker'))->count(),
+            'pending' => (clone $allStaff)->where(fn ($q) => $q->whereNull('staff_approved_at')->orWhereNull('staff_approved_by_user_id'))->count(),
+        ];
 
         return response()->json([
             'staff' => $staff,
+            'summary' => $summary,
+            'pagination' => ['current_page' => $records->currentPage(), 'last_page' => $records->lastPage(),
+                'per_page' => $records->perPage(), 'total' => $records->total()],
             'stores' => Store::active()->orderBy('store_name')
                 ->get(['store_id', 'store_name', 'address', 'status', 'logo_path'])->map(fn ($s) => $s->only(['store_id','store_name','address','status','logo_url'])),
         ]);

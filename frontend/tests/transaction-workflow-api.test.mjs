@@ -72,7 +72,7 @@ test('receipts and transaction records use explicit role endpoints and do not ca
   });
   for (const role of ['shopper', 'supervisor', 'admin']) await getOrderReceipt(3, role, { signal });
   await getTransactionRecords('admin', { signal }); await getTransactionRecords('supervisor', { signal });
-  assert.deepEqual(urls.map(function (url) { return url.replace('http://localhost:8000/api', ''); }), ['/shopper/orders/3/receipt', '/supervisor/orders/3/receipt', '/admin/orders/3/receipt', '/admin/transactions', '/supervisor/transactions']);
+  assert.deepEqual(urls.map(function (url) { return url.replace('http://localhost:8000/api', ''); }), ['/shopper/orders/3/receipt', '/supervisor/orders/3/receipt', '/admin/orders/3/receipt', '/admin/transactions?q=&page=1', '/supervisor/transactions']);
 });
 
 test('COP eligibility and notifications remain authenticated reads, and read acknowledgment uses CSRF', async function (t) {

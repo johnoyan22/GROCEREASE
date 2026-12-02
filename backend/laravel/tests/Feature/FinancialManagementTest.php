@@ -64,6 +64,8 @@ class FinancialManagementTest extends TransactionTestCase
         $this->admin->forceFill(['account_status' => 'inactive'])->save();
         $this->signIn($this->admin)->getJson('/api/admin/financial/options')->assertForbidden();
         $this->admin->forceFill(['account_status' => 'active'])->save();
+        $this->getJson('/api/admin/financial/options')->assertOk()->assertJsonPath('accounting_mode', 'actual')
+            ->assertJsonPath('accounting_context', 'operational');
         $this->agreement(['actor_id' => $this->shopper->id])->assertUnprocessable();
         $this->financialPost('reserve', ['amount' => '1.00'])->assertNotFound();
         $this->workspace('funding', 'all')->assertUnprocessable();

@@ -140,6 +140,20 @@ class StaffStoreAssignmentTest extends TestCase
             ->assertJsonMissingPath('staff.0.password');
     }
 
+    public function test_admin_staff_search_and_pagination_cover_large_lists(): void
+    {
+        for ($index = 1; $index <= 50; $index++) $this->account('inventory_worker', false);
+        $target = $this->account('supervisor', false);
+        $this->actingAs($this->admin, 'web')
+            ->getJson('/api/admin/staff-store-assignments?page=3')
+            ->assertOk()->assertJsonPath('pagination.current_page', 3)
+            ->assertJsonPath('pagination.per_page', 20)->assertJsonPath('pagination.total', 51)
+            ->assertJsonCount(11, 'staff');
+        $this->getJson('/api/admin/staff-store-assignments?q='.urlencode($target->email).'&role=supervisor&approval=pending&page=1')
+            ->assertOk()->assertJsonPath('pagination.total', 1)->assertJsonPath('staff.0.id', $target->id)
+            ->assertJsonPath('staff.0.approved', false);
+    }
+
     #[DataProvider('staffRoles')]
     public function test_admin_places_approved_staff(string $role): void
     {

@@ -16,13 +16,15 @@ class ReportAccess
         'batches' => ['Batches and Expiry', false, ['inventory_worker', 'supervisor']],
         'stock_changes' => ['Stock Requests and Changes', true, ['inventory_worker', 'supervisor']],
         'availability' => ['Availability Activity', true, ['inventory_worker', 'supervisor']],
-        'payments' => ['Payments and Pickup Summary', true, ['admin', 'supervisor']],
-        'daily_sales' => ['Sales', true, ['admin', 'supervisor']],
-        'top_products' => ['Top 20 Most Purchased Products', true, ['admin','supervisor']],
-        'tax_sales' => ['Tax Reference Summary', true, ['admin','supervisor']],
+        'payments' => ['Payments and Pickup Summary', true, ['supervisor']],
+        'daily_sales' => ['Sales', true, ['supervisor']],
+        'top_products' => ['Top 20 Most Purchased Products', true, ['supervisor']],
+        'tax_sales' => ['Tax Reference Summary', true, ['supervisor']],
         'order_operations' => ['Order Operations Summary', true, ['supervisor']],
-        'store_operations' => ['Store Operations Summary', true, ['admin']],
-        'financial' => ['Admin Financial Summary', true, ['admin']],
+        'financial' => ['Platform Financial Report', true, ['admin']],
+        'subscriptions' => ['Subscription Report', true, ['admin']],
+        'registered_stores' => ['Registered Stores', false, ['admin']],
+        'user_accounts' => ['User Accounts', true, ['admin']],
         'worker_incentives' => ['Worker Incentive Summary', true, ['admin', 'supervisor']],
         'cop' => ['COP Summary', true, ['admin']],
     ];
@@ -46,6 +48,8 @@ class ReportAccess
             if (in_array($context['role'], $roles, true)) $types[] = ['id' => $id, 'label' => $label, 'period' => $period];
         }
         return ['types' => $types, 'from' => $today->startOfMonth()->format('Y-m-d'), 'until' => $today->format('Y-m-d'),
+            'accounting_mode' => app(\App\Services\AccountingContext::class)->mode(),
+            'accounting_context' => app(\App\Services\AccountingContext::class)->current(),
             'store' => $context['store']?->only(['store_id', 'store_name']),
             'stores' => $context['role'] === 'admin' ? Store::orderBy('store_name')->get(['store_id', 'store_name'])->toArray() : []];
     }
@@ -55,7 +59,7 @@ class ReportAccess
         if (app(\App\Services\AccountingContext::class)->demo()) {
             abort_if($request->exists('mode'), 422, 'Accounting context is configured by the deployment.');
         }
-        abort_if(array_diff(array_keys($request->all()), ['type', 'from', 'until', 'store_id', 'search', 'status', 'mode', 'worker_id', 'worker_status', 'settlement', 'include_profit']), 422, 'Unexpected report filters.');
+        abort_if(array_diff(array_keys($request->all()), ['type', 'from', 'until', 'store_id', 'search', 'status', 'mode', 'worker_id', 'worker_status', 'settlement', 'include_profit', 'account_role']), 422, 'Unexpected report filters.');
         $input = $request->validate([
             'type' => ['required', Rule::in(array_keys(self::TYPES))],
             'store_id' => $context['role'] === 'admin' ? ['nullable', 'integer', 'exists:stores,store_id'] : ['prohibited'],
@@ -65,10 +69,13 @@ class ReportAccess
             'worker_id' => ['sometimes', 'integer', 'min:1'],
             'worker_status' => ['sometimes', Rule::in(['all', 'active', 'inactive'])], 'settlement' => ['sometimes', Rule::in(['all', 'unpaid', 'paid'])],
             'include_profit' => ['sometimes', 'boolean'],
+            'account_role' => ['sometimes', Rule::in(['all', 'admin', 'supervisor', 'inventory_worker', 'shopper'])],
         ]);
         [$label, $period, $roles] = self::TYPES[$input['type']];
         abort_unless(in_array($context['role'], $roles, true), 403, 'This report is not available to your role.');
         if (!$period) abort_if(isset($input['from']) || isset($input['until']), 422, 'Current snapshots do not accept historical dates.');
+        $storeScoped = in_array($input['type'], ['financial', 'subscriptions', 'worker_incentives', 'cop'], true);
+        abort_if(isset($input['store_id']) && !$storeScoped, 422, 'Store selection is not applicable to this report.');
         $today = CarbonImmutable::now('Asia/Manila');
         $filters = ['type' => $input['type'], 'store_id' => $context['role'] === 'admin' ? ($input['store_id'] ?? null) : $context['store_id']];
         if ($period) {
@@ -79,8 +86,10 @@ class ReportAccess
             $filters += ['from' => $from->format('Y-m-d'), 'until' => $until->format('Y-m-d')];
         }
         $inventory = in_array($input['type'], ['current_stock', 'batches', 'stock_changes', 'availability'], true);
-        abort_if(isset($input['search']) && !$inventory && $input['type'] !== 'worker_incentives', 422, 'Search is not applicable to this report.');
-        if ($inventory) $filters['search'] = trim($input['search'] ?? '');
+        $searchable = [...($inventory ? ['current_stock', 'batches', 'stock_changes', 'availability'] : []),
+            'worker_incentives', 'subscriptions', 'registered_stores', 'user_accounts'];
+        abort_if(isset($input['search']) && !in_array($input['type'], $searchable, true), 422, 'Search is not applicable to this report.');
+        if (in_array($input['type'], $searchable, true)) $filters['search'] = trim($input['search'] ?? '');
         abort_if(isset($input['worker_id']) && $input['type'] !== 'worker_incentives', 422, 'Worker selection applies only to the incentive summary.');
         abort_if((isset($input['worker_status']) || isset($input['settlement'])) && $input['type'] !== 'worker_incentives', 422, 'Worker filters apply only to the incentive summary.');
         if ($input['type'] === 'worker_incentives') {
@@ -92,25 +101,31 @@ class ReportAccess
                 $filters['worker_id'] = (int) $input['worker_id'];
             }
         }
-        abort_if(isset($input['mode']) && !in_array($input['type'], ['payments', 'daily_sales', 'financial', 'worker_incentives'], true), 422, 'Mode is not applicable to this report.');
+        abort_if(isset($input['mode']) && !in_array($input['type'], ['payments', 'daily_sales', 'financial', 'subscriptions', 'worker_incentives'], true), 422, 'Mode is not applicable to this report.');
         if ($input['type'] === 'daily_sales') {
             $filters['mode'] = $input['mode'] ?? 'all';
             $filters['include_profit'] = $request->boolean('include_profit');
         }
         abort_if(array_key_exists('include_profit', $input) && $input['type'] !== 'daily_sales', 422, 'Cost/profit view applies only to Daily Sales.');
-        if (in_array($input['type'], ['financial', 'worker_incentives'], true)) {
+        if (in_array($input['type'], ['financial', 'subscriptions', 'worker_incentives'], true)) {
             abort_if(isset($input['mode']) && !in_array($input['mode'], ['actual', 'test'], true), 422, 'Select Actual or Test for financial reports.');
-            $filters['mode'] = $input['mode'] ?? 'actual';
+            $filters['mode'] = $input['mode'] ?? app(\App\Services\AccountingContext::class)->mode();
         }
         if ($input['type'] === 'payments') $filters['mode'] = $input['mode'] ?? 'all';
-        if (app(\App\Services\AccountingContext::class)->demo() && in_array($input['type'], ['financial','worker_incentives'], true)) $filters['mode'] = app(\App\Services\AccountingContext::class)->mode();
+        if (app(\App\Services\AccountingContext::class)->demo() && in_array($input['type'], ['financial', 'subscriptions', 'worker_incentives'], true)) $filters['mode'] = app(\App\Services\AccountingContext::class)->mode();
         $statuses = match ($input['type']) {
             'batches' => ['all', 'active', 'expired', 'depleted', 'on_hold', 'inactive', 'expiring_30'],
             'stock_changes' => ['all', 'approved', 'pending', 'rejected'],
+            'subscriptions' => ['all', 'paid', 'pending', 'overdue', 'voided'],
+            'registered_stores' => ['all', 'active', 'inactive'],
+            'user_accounts' => ['all', 'active', 'inactive'],
             default => ['all'],
         };
-        abort_if(isset($input['status']) && (!in_array($input['type'], ['batches', 'stock_changes'], true) || !in_array($input['status'], $statuses, true)), 422, 'This status filter is not applicable.');
+        abort_if(isset($input['status']) && count($statuses) === 1, 422, 'This status filter is not applicable.');
+        abort_if(isset($input['status']) && !in_array($input['status'], $statuses, true), 422, 'This status filter is not applicable.');
         if (count($statuses) > 1) $filters['status'] = $input['status'] ?? 'all';
+        abort_if(isset($input['account_role']) && $input['type'] !== 'user_accounts', 422, 'Account role applies only to the User Accounts report.');
+        if ($input['type'] === 'user_accounts') $filters['account_role'] = $input['account_role'] ?? 'all';
         return $filters;
     }
 }

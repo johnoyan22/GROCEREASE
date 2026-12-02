@@ -60,4 +60,25 @@ class AccountStatusTest extends TransactionTestCase
         $this->getJson('/api/inventory/items')->assertForbidden();
         $this->assertSame('active', $this->inventoryWorker->fresh()->account_status);
     }
+
+    public function test_account_search_filters_and_pagination_are_server_scoped(): void
+    {
+        for ($index = 1; $index <= 52; $index++) {
+            User::factory()->unverified()->create([
+                'email' => 'account-page-'.$index.'@example.test',
+                'role_id' => $this->shopper->role_id,
+            ]);
+        }
+        $target = User::where('email', 'account-page-52@example.test')->firstOrFail();
+        $target->forceFill(['account_status' => 'inactive'])->save();
+
+        $this->signIn($this->admin)->getJson('/api/admin/accounts?page=6')->assertOk()
+            ->assertJsonPath('pagination.current_page', 6)
+            ->assertJsonPath('pagination.per_page', 10)
+            ->assertJsonPath('pagination.total', User::count());
+        $this->getJson('/api/admin/accounts?q=account-page-52%40example.test&role=shopper&status=inactive&page=1')
+            ->assertOk()->assertJsonPath('pagination.total', 1)
+            ->assertJsonPath('accounts.0.id', $target->id)
+            ->assertJsonPath('accounts.0.account_status', 'inactive');
+    }
 }

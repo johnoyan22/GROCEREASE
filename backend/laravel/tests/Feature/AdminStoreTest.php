@@ -94,7 +94,23 @@ class AdminStoreTest extends TestCase
     public function test_empty_store_list_is_a_successful_empty_response(): void
     {
         $this->signIn($this->admin);
-        $this->getJson('/api/admin/stores')->assertOk()->assertExactJson(['stores' => []]);
+        $this->getJson('/api/admin/stores')->assertOk()->assertJsonCount(0, 'stores')
+            ->assertJsonPath('pagination.total', 0)->assertJsonPath('summary.registered', 0);
+    }
+
+    public function test_store_search_status_and_pagination_are_server_scoped(): void
+    {
+        for ($index = 1; $index <= 25; $index++) {
+            $this->store(['store_name' => 'Branch '.str_pad((string) $index, 2, '0', STR_PAD_LEFT),
+                'address' => 'Address '.str_pad((string) $index, 2, '0', STR_PAD_LEFT),
+                'status' => $index === 25 ? 'inactive' : 'active']);
+        }
+        $this->signIn($this->admin);
+        $this->getJson('/api/admin/stores?page=3')->assertOk()->assertJsonPath('pagination.current_page', 3)
+            ->assertJsonPath('pagination.total', 25)->assertJsonCount(5, 'stores');
+        $this->getJson('/api/admin/stores?q=Branch%2025&status=inactive&page=1')->assertOk()
+            ->assertJsonPath('pagination.total', 1)->assertJsonPath('stores.0.store_name', 'Branch 25')
+            ->assertJsonPath('stores.0.subscription_status', 'not configured');
     }
 
     public function test_admin_creates_an_active_store_that_is_available_for_assignment(): void

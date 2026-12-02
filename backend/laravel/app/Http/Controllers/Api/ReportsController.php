@@ -15,9 +15,11 @@ class ReportsController extends Controller
     {
         return DB::transaction(function () use ($request, $access) {
             abort_unless($access->context($request)['role'] === 'admin', 403);
-            abort_if(array_diff(array_keys($request->all()), ['q', 'page']), 422, 'Unexpected store search field.');
-            $input = $request->validate(['q' => ['nullable', 'string', 'max:80'], 'page' => ['sometimes', 'integer', 'between:1,100000']]);
+            abort_if(array_diff(array_keys($request->all()), ['q', 'page', 'status']), 422, 'Unexpected store search field.');
+            $input = $request->validate(['q' => ['nullable', 'string', 'max:80'], 'page' => ['sometimes', 'integer', 'between:1,100000'],
+                'status' => ['sometimes', 'in:active']]);
             $stores = \App\Models\Store::query()->when(!empty($input['q']), fn ($q) => $q->where('store_name', 'like', '%'.$input['q'].'%'))
+                ->when(isset($input['status']), fn ($q) => $q->where('status', $input['status']))
                 ->orderBy('store_name')->orderBy('store_id')->paginate(15, ['store_id', 'store_name']);
             return $this->json(['stores' => $stores]);
         });

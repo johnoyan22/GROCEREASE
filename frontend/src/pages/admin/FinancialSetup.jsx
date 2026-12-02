@@ -32,7 +32,8 @@ function Table({ columns, rows, render }) {
 export default function FinancialSetup() {
   const [params, setParams] = useSearchParams();
   const requestedStore = /^[1-9][0-9]*$/.test(params.get('store') ?? '') ? params.get('store') : '';
-  const [options, setOptions] = useState(null), [store, setStore] = useState(''), [mode] = useState('test');
+  const [options, setOptions] = useState(null), [store, setStore] = useState(''), [selectedMode, setSelectedMode] = useState('actual');
+  const mode = options?.accounting_context === 'demo' ? options.accounting_mode : selectedMode;
   const [tab, setTab] = useState('subscriptions'), [history, setHistory] = useState(false), [page, setPage] = useState(1);
   const [status, setStatus] = useState('all'), [from, setFrom] = useState(''), [until, setUntil] = useState('');
   const [data, setData] = useState(null), [loading, setLoading] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
@@ -42,20 +43,22 @@ export default function FinancialSetup() {
   useEffect(() => {
     if (options) return;
     const controller = new AbortController();
-    getFinancialOptions({ signal: controller.signal }).then(result => { setOptions(result); setStore(requestedStore || String(result.stores[0]?.store_id ?? '')); })
+    getFinancialOptions({ signal: controller.signal }).then(result => {
+      setOptions(result); setSelectedMode(result.accounting_mode); setStore(requestedStore || String(result.stores[0]?.store_id ?? ''));
+    })
       .catch(e => { if (e.name !== 'AbortError') setError(e.message); });
     return () => controller.abort();
   }, [options, reload, requestedStore]);
   useEffect(() => {
-    if (!store) return;
+    if (!store || !options) return;
     const controller = new AbortController(); let current = true;
-    const filters = { mode, section: history ? 'history' : tab, page };
+    const filters = { ...(options.accounting_context === 'demo' ? {} : { mode }), section: history ? 'history' : tab, page };
     if (tab === 'subscriptions' && !history) { filters.status = status; if (from) filters.from = from; if (until) filters.until = until; }
     getFinancialWorkspace(store, filters, { signal: controller.signal }).then(result => { if (current) { setData(result); setError(''); } })
       .catch(e => { if (current && e.name !== 'AbortError') { setData(null); setError(e.message); } })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; controller.abort(); };
-  }, [store, mode, tab, history, page, status, from, until, reload]);
+  }, [store, options, mode, tab, history, page, status, from, until, reload]);
   function refresh() { setData(null); setError(''); setLoading(true); setReload(n => n + 1); }
   function scopeChange(setter, value) { setData(null); setLoading(Boolean(store)); setError(''); setNotice(''); setModal(null); setDetails(null); setPage(1); setter(value); }
   function open(action, values = {}) { setDetails(null); setUncertain(false); setFormError(''); requestKey.current = null; setForm({ reason: '', ...values }); setModal(action); }
@@ -65,14 +68,16 @@ export default function FinancialSetup() {
     posting.current = true; setBusy(true); setFormError('');
     try {
       requestKey.current ??= financialKey();
-      await postFinancial(store, modal, financialPayload(modal, form, mode, requestKey.current));
+      const payload = financialPayload(modal, form, mode, requestKey.current);
+      if (options.accounting_context === 'demo') delete payload.mode;
+      await postFinancial(store, modal, payload);
       setModal(null); setNotice('Financial record saved.'); refresh();
     } catch (e) { setUncertain(!e.status || e.status >= 500); setFormError([e.message, ...Object.values(e.errors ?? {}).flat()].filter((v, i, a) => a.indexOf(v) === i).join(' ')); }
     finally { posting.current = false; setBusy(false); }
   }
   async function viewBill(id, next = 1) {
     setBusy(true); setFormError(''); setModal('details'); setDetails(null);
-    try { setDetails(await getFinancialBill(store, id, mode, next)); }
+    try { setDetails(await getFinancialBill(store, id, options.accounting_context === 'demo' ? undefined : mode, next)); }
     catch (e) { setFormError(e.message); }
     finally { setBusy(false); }
   }
@@ -91,6 +96,9 @@ export default function FinancialSetup() {
   return <div className="max-w-7xl space-y-5">
     <h1 className="text-2xl font-bold">Financial Setup</h1>
     <StoreSearch selected={store} label={options?.stores.find(s => String(s.store_id) === store)?.store_name} choose={value => { if (!busy && !uncertain) { const next = new URLSearchParams(params); value ? next.set('store',value) : next.delete('store'); setParams(next); scopeChange(setStore,value); } }} />
+    {options?.accounting_context === 'demo'
+      ? <p className="text-sm text-gray-600">Deployment accounting mode: {mode === 'test' ? 'Test / Sandbox' : 'Actual'}</p>
+      : options && <label className="block max-w-xs text-sm">Accounting mode<select aria-label="Accounting mode" value={mode} onChange={event => scopeChange(setSelectedMode, event.target.value)} className={field}><option value="actual">Actual</option><option value="test">Test / Sandbox</option></select></label>}
     <button type="button" disabled={busy || !store} onClick={() => scopeChange(setHistory,!history)} className={secondary}>{history ? 'Back to workspace' : 'View history'}</button>
     <nav aria-label="Financial sections" className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">{[['subscriptions','Subscriptions'],['funding','Incentive Funding'],['settings','Settings']].map(([key, name]) => <button key={key} type="button" aria-current={!history && tab === key ? 'page' : undefined} disabled={busy} onClick={() => { setHistory(false); scopeChange(setTab, key); }} className={!history && tab === key ? primary : secondary}>{name}</button>)}</nav>
     {notice && <p role="status" className="text-sm text-green-800">{notice}</p>}

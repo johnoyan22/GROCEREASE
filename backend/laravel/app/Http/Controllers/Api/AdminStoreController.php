@@ -9,20 +9,62 @@ use App\Services\StoreCoordinates;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class AdminStoreController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $stores = Store::query()
+        abort_if(array_diff(array_keys($request->all()), ['q', 'status', 'page']), 422, 'Unexpected store filters.');
+        $input = $request->validate([
+            'q' => ['sometimes', 'nullable', 'string', 'max:80'],
+            'status' => ['sometimes', Rule::in(['all', Store::STATUS_ACTIVE, Store::STATUS_INACTIVE])],
+            'page' => ['sometimes', 'integer', 'min:1', 'max:100000'],
+        ]);
+        $query = Store::query();
+        if (($input['status'] ?? 'all') !== 'all') $query->where('status', $input['status']);
+        $search = trim($input['q'] ?? '');
+        if ($search !== '') {
+            $needle = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
+            $query->where(function ($q) use ($needle, $search) {
+                $q->whereRaw("store_name LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("address LIKE ? ESCAPE '!'", [$needle]);
+                if (ctype_digit($search)) $q->orWhere('store_id', (int) $search);
+            });
+        }
+        $records = $query
             ->withCount(['staffStoreAssignments as assigned_staff_count'])
             ->orderBy('store_name')->orderBy('store_id')
-            ->get()->map(fn (Store $store): array => $this->storeData($store));
+            ->paginate(10, ['*'], 'page', (int) ($input['page'] ?? 1));
+        $stores = $records->getCollection();
+        $storeIds = $stores->pluck('store_id');
+        abort_unless(Schema::hasTable('subscription_bills') && Schema::hasTable('subscription_payments')
+            && Schema::hasTable('subscription_payment_verifications') && Schema::hasTable('subscription_payment_reversals'),
+            503, 'Subscription status data is unavailable until financial migrations are complete.');
+        $mode = app(\App\Services\AccountingContext::class)->mode();
+        $bills = DB::table('subscription_bills')->whereIn('store_id', $storeIds)->where('mode', $mode)
+            ->whereNotNull('active_period_key')->orderBy('id')->get();
+        $latestBills = $bills->groupBy('store_id')->map(fn ($items) => $items->last());
+        $paidBillIds = DB::table('subscription_payments as p')
+            ->join('subscription_payment_verifications as v', 'v.payment_id', '=', 'p.id')
+            ->leftJoin('subscription_payment_reversals as r', 'r.payment_id', '=', 'p.id')
+            ->whereIn('p.bill_id', $bills->pluck('id'))->where('p.mode', $mode)->whereNull('r.id')
+            ->distinct()->pluck('p.bill_id')->flip();
+        $today = now('Asia/Manila')->format('Y-m-d');
+        $data = $stores->map(function (Store $store) use ($latestBills, $paidBillIds, $today, $mode): array {
+            $bill = $latestBills->get($store->store_id);
+            $status = !$bill ? 'not configured' : ($paidBillIds->has($bill->id) ? 'paid' : ($bill->due_on < $today ? 'overdue' : 'pending'));
+            return $this->storeData($store) + ['subscription_status' => $status, 'subscription_mode' => $mode];
+        });
 
-        return response()->json(['stores' => $stores]);
+        return response()->json(['stores' => $data, 'accounting_mode' => $mode,
+            'summary' => ['registered' => Store::count(), 'active' => Store::where('status', Store::STATUS_ACTIVE)->count(),
+                'inactive' => Store::where('status', Store::STATUS_INACTIVE)->count()],
+            'pagination' => ['current_page' => $records->currentPage(), 'last_page' => $records->lastPage(),
+                'per_page' => $records->perPage(), 'total' => $records->total()]]);
     }
 
     public function store(Request $request): JsonResponse

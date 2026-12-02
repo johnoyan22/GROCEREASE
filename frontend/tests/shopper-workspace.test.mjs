@@ -299,18 +299,30 @@ test('Admin dashboard renders genuine zero totals and an empty role distribution
 });
 
 test('transaction drill-down filters records by Philippine confirmation dates and supermarket', async t => {
-  t.mock.method(globalThis, 'fetch', async () => json({ transactions: [
+  const calls = [];
+  const transactions = [
     { transaction_id: 1, order_id: 9, order_reference: 'GE-ORD-00000009', store_id: 1, store_name: 'Store A', shopper_name: 'Account A', payment_method: 'cash_on_pickup', status: 'waiting', payment_status: 'paid', subtotal_centavos: 10000, service_fee_centavos: 0, amount_centavos: 10000, refund_status: 'not_required', confirmed_at: '2026-10-20 15:59:00' },
     { transaction_id: 2, order_id: 10, store_id: 2, store_name: 'Store B', shopper_name: 'Account B', payment_method: 'digital', status: 'waiting', payment_status: 'paid', subtotal_centavos: 20000, service_fee_centavos: 0, amount_centavos: 20000, refund_status: 'not_required', confirmed_at: '2026-10-20 16:01:00' },
-  ] }));
+  ];
+  t.mock.method(globalThis, 'fetch', async url => {
+    const request = new URL(url, 'http://localhost:8000');
+    if (request.pathname.endsWith('/reports/stores')) return json({ stores: { data: [{ store_id: 1, store_name: 'Store A' }], current_page: 1, last_page: 1 } });
+    calls.push(request);
+    let rows = transactions;
+    if (request.searchParams.get('from') === '2026-10-21') rows = rows.filter(row => row.order_id === 10);
+    if (request.searchParams.get('store_id') === '1') rows = rows.filter(row => row.store_id === 1);
+    return json({ transactions: rows, pagination: { current_page: 1, last_page: 1, per_page: 20, total: rows.length } });
+  });
   root = createRoot(document.getElementById('root'));
   await act(async () => root.render(createElement(TransactionRecords, { role: 'admin' })));
-  await settle(); assert.ok(text().includes('Transaction #1')); assert.ok(text().includes('Transaction #2'));
+  await settle(); assert.ok(text().includes('Transaction #1'), text()); assert.ok(text().includes('Transaction #2'));
   await input(document.querySelector('[aria-label="Payment report from date"]'), '2026-10-21');
   assert.ok(text().includes('200.00')); assert.equal(text().includes('Transaction #1'), false);
-  const stores = document.querySelector('[aria-label="Report supermarket"]');
+  const stores = document.querySelector('[aria-label="Filter by store"]');
   await act(async () => { stores.value = '1'; stores.dispatchEvent(new Event('change', { bubbles: true })); });
-  assert.ok(text().includes('No confirmed transactions match this view.'));
+  assert.ok(text().includes('No confirmed transactions match these filters.'));
+  assert.ok(calls.some(request => request.searchParams.get('from') === '2026-10-21'));
+  assert.ok(calls.some(request => request.searchParams.get('from') === '2026-10-21' && request.searchParams.get('store_id') === '1'));
 });
 
 test('AI requires a selected supermarket and opens the existing store selector', async () => {

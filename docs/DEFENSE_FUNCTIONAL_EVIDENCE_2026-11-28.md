@@ -244,3 +244,25 @@ Browser observations use production components/routes in Edge with intercepted H
 Run from `frontend`: `npm.cmd test`, `npm.cmd run lint`, `npm.cmd run build`, `node tests/shopper-responsive-browser-smoke.mjs`, `node tests/store-location-browser-smoke.mjs`, `node tests/inventory-worker-browser-smoke.mjs`, `node tests/inventory-ui-browser-smoke.mjs`, `node tests/stock-browser-smoke.mjs`, `node tests/batch-correction-browser-smoke.mjs`, and `node tests/categories-low-stock-browser-smoke.mjs`.
 
 Actual iPhone/Android touch, keyboard/safe-area and GPS observations, and hosted Xendit completion/return observations remain manual checks. Supervisor/Admin redesigns, email, PWA and manuscript work remain deferred. Product-substitution logging and assigned-order notifications remain separate functional work items.
+
+## December 2, 2026: Admin workspace and reporting follow-up
+
+This supplement records only the current implementation and isolated validation. No live database cleanup, production financial operation, deployment or UAT was performed.
+
+- Admin account, store and staff lists now use server-side search/filtering and pagination. Staff Accounts and cashier personnel remain separate; active-store choices are searchable and bounded. Existing Admin routes and the `/admin/cashiers` alias remain.
+- Admin Reports expose only Financial, Subscriptions, Registered Stores, User Accounts, Worker Incentives and COP. Report snapshots recheck current role authorization for preview and export. The Worker Incentive report can select a worker from a searchable, store-scoped, 20-row API; the backend rejects a worker belonging to a different store.
+- Financial Setup now reads its accounting context from the backend. Operational mode can be explicitly selected as Actual or Test / Sandbox. Demo mode is shown as deployment-controlled and client requests omit the mode; operational reads and writes carry the selected mode. This preserves separation of the two ledgers.
+- Admin transaction records support server-side search, Manila confirmation-date bounds, store filtering and 20-row pages. Only verified payment evidence is included; the existing receipt and physical-handover safeguards remain. A 51-record isolated fixture verified third-page totals and cross-page search without exposing private evidence.
+
+### Verification actually performed
+
+| Check | Result and limits |
+| --- | --- |
+| Admin report, account, store, staff, transaction, financial and demo-context Laravel tests | Passed in targeted isolated SQLite runs; report worker selection rejects a foreign-store worker. No full Laravel suite was run for this supplement. |
+| Frontend automated tests | Full `npm test -- --test-concurrency=1` passed. Serial execution avoids test fixtures racing over their shared Vite/WebSocket port. |
+| ESLint and production build | Passed. Vite still reports the existing large-chunk advisory; it does not fail the build. |
+| Financial Setup browser workflow | Passed at 1440 px and 390 px with controlled HTTP fixtures, including deployment-locked demo mode and mode-free demo requests. |
+| Reports browser checks | Passed for Admin, Supervisor and Inventory Worker at 1440 px, 390 px and 320 px. Covered report scope, pagination, stale snapshots, empty results, exports and store-scoped worker selection. All HTTP writes were intercepted. |
+| Database | Laravel feature fixtures use isolated in-memory SQLite. Browser fixtures intercept API calls. The working database was not modified. |
+
+These are automated/component observations, not live financial records, real provider responses, physical-device checks or user acceptance. The manuscript remains unchanged.

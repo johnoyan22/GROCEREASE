@@ -22,7 +22,7 @@ test('admin staff reads use the real assignment endpoint with session and cancel
   const controller = new AbortController();
   const data = { staff: [{ id: 2, approved: false, assignment: null }], stores: [{ store_id: 1 }] };
   t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(url, 'http://localhost:8000/api/admin/staff-store-assignments');
+    assert.equal(url, 'http://localhost:8000/api/admin/staff-store-assignments?q=&role=all&approval=all&page=1');
     assert.equal(options.credentials, 'include');
     assert.equal(options.headers.Accept, 'application/json');
     assert.equal(options.signal, controller.signal);

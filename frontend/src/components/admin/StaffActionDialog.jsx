@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { X } from 'lucide-react';
+import ReportStorePicker from '../reports/ReportStorePicker';
 
 const inputClass = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100';
 
@@ -131,14 +132,10 @@ export default function StaffActionDialog({ action, stores, onClose, onSave }) {
             <p>{currentStore ? `${currentStore.store_name} (#${currentStore.store_id})` : 'Unassigned'}{currentStore?.status === 'inactive' ? ' — Inactive' : ''}</p>
             {currentStore?.address && <p className="mt-1 text-xs text-slate-500">{currentStore.address}</p>}
           </div>
-          <label className="block text-sm font-medium">Assign to active store
-            <select name="store_id" value={form.store_id} onChange={change} required disabled={saving || stores.length === 0} aria-invalid={Boolean(errors.store_id)} aria-describedby={errors.store_id ? `${id}-store_id-error` : undefined} className={inputClass}>
-              <option value="">Choose a store</option>
-              {currentStore?.status === 'inactive' && !stores.some((store) => store.store_id === currentStore.store_id) && <option value={currentStore.store_id} disabled>{currentStore.store_name} (Inactive)</option>}
-              {stores.map((store) => <option key={store.store_id} value={store.store_id}>{store.store_name} (#{store.store_id}) — {store.address}</option>)}
-            </select>
+          <div aria-invalid={Boolean(errors.store_id)} aria-describedby={errors.store_id ? `${id}-store_id-error` : undefined}>
+            <ReportStorePicker activeOnly label="Find an active store" value={form.store_id} onChange={value => setForm(current => ({ ...current, store_id: value }))} />
             {fieldError('store_id')}
-          </label>
+          </div>
           {stores.length === 0 && <p className="text-sm text-amber-800">No active stores are available.</p>}
           {selectedStore && !unchangedStore && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{currentStore ? `Transfer this staff account from ${currentStore.store_name} (#${currentStore.store_id}) to` : 'Assign this staff account to'} {selectedStore.store_name} (#{selectedStore.store_id}). Their store access will follow this assignment.</p>}
           {unchangedStore && <p className="text-xs text-slate-500">This account is already assigned to the selected store.</p>}

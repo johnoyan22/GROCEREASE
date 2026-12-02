@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Order;
 use App\Models\PickupCredential;
 use App\Services\CopRestrictions;
+use App\Services\OrderReference;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\TransactionTestCase;
 
@@ -108,6 +109,40 @@ class OrderResolutionRecordsTest extends TransactionTestCase
         $this->signIn($this->admin)->getJson('/api/admin/transactions')->assertOk()->assertJsonCount(1, 'transactions')
             ->assertJsonMissingPath('transactions.0.evidence_reference');
         $this->getJson('/api/admin/orders/'.$this->orderId.'/receipt')->assertOk();
+    }
+
+    public function test_admin_transaction_search_and_pagination_handle_more_than_fifty_verified_records(): void
+    {
+        $this->finish();
+        $order = (array) DB::table('orders')->where('order_id', $this->orderId)->first();
+        $payment = (array) DB::table('order_payments')->where('order_id', $this->orderId)->first();
+        $targetId = null;
+        for ($index = 1; $index <= 50; $index++) {
+            $copy = $order;
+            unset($copy['order_id']);
+            $copy['idempotency_key'] = 'qa-transaction-'.$index;
+            $copy['created_at'] = '2026-10-19 02:00:00';
+            $copy['updated_at'] = '2026-10-19 02:00:00';
+            $newId = DB::table('orders')->insertGetId($copy);
+            $receipt = $payment;
+            unset($receipt['id']);
+            $receipt['order_id'] = $newId;
+            $receipt['cashier_name'] = 'QA Cashier';
+            $receipt['evidence_reference'] = 'QA transaction '.$index;
+            $receipt['confirmed_at'] = '2026-10-19 02:00:00';
+            $receipt['created_at'] = '2026-10-19 02:00:00';
+            $receipt['updated_at'] = '2026-10-19 02:00:00';
+            DB::table('order_payments')->insert($receipt);
+            $targetId = $newId;
+        }
+
+        $this->signIn($this->admin)->getJson('/api/admin/transactions?page=3&from=2026-10-19&until=2026-10-19')
+            ->assertOk()->assertJsonPath('pagination.total', 51)->assertJsonPath('pagination.current_page', 3)
+            ->assertJsonPath('pagination.per_page', 20)->assertJsonCount(11, 'transactions');
+        $reference = OrderReference::format($targetId);
+        $this->getJson('/api/admin/transactions?q='.$reference.'&store_id='.$this->store->store_id.'&page=1')
+            ->assertOk()->assertJsonPath('pagination.total', 1)->assertJsonPath('transactions.0.order_id', $targetId)
+            ->assertJsonMissing(['evidence_reference' => 'QA transaction 50']);
     }
 
     public function test_trusted_paid_order_still_needs_code_claimant_and_physical_handover(): void

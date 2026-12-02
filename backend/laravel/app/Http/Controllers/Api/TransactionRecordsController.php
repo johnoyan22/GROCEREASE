@@ -5,18 +5,70 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Services\PaymentEvidence;
+use App\Services\OrderReference;
 use App\Services\PickupPolicy;
 use App\Services\StoreStaffAccess;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class TransactionRecordsController extends Controller
 {
-    public function adminIndex(PickupPolicy $pickup): JsonResponse
+    public function adminIndex(Request $request, PickupPolicy $pickup): JsonResponse
     {
         $pickup->requireSchema();
-        return response()->json(['transactions' => $this->verifiedRecords($this->records()->get())]);
+        abort_if(array_diff(array_keys($request->all()), ['q', 'from', 'until', 'store_id', 'page']), 422, 'Unexpected transaction filters.');
+        $input = $request->validate([
+            'q' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'from' => ['sometimes', 'date_format:Y-m-d'],
+            'until' => ['sometimes', 'date_format:Y-m-d'],
+            'store_id' => ['sometimes', 'integer', 'exists:stores,store_id'],
+            'page' => ['sometimes', 'integer', 'min:1', 'max:100000'],
+        ]);
+        if (isset($input['from'], $input['until'])) {
+            abort_if($input['until'] < $input['from'], 422, 'The end date must be on or after the start date.');
+            abort_if(CarbonImmutable::parse($input['from'])->diffInDays(CarbonImmutable::parse($input['until'])) >= 93, 422, 'Narrow the transaction period to 93 days or less.');
+        }
+        $query = $this->records()->reorder('order_payments.id', 'desc');
+        if (isset($input['store_id'])) $query->where('orders.store_id', $input['store_id']);
+        if (isset($input['from'])) $query->where('order_payments.confirmed_at', '>=', CarbonImmutable::parse($input['from'], 'Asia/Manila')->startOfDay()->utc());
+        if (isset($input['until'])) $query->where('order_payments.confirmed_at', '<', CarbonImmutable::parse($input['until'], 'Asia/Manila')->addDay()->startOfDay()->utc());
+        $search = trim($input['q'] ?? '');
+        if ($search !== '') {
+            $needle = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search).'%';
+            $referenceId = OrderReference::parse(strtoupper($search));
+            $query->where(function ($q) use ($needle, $search, $referenceId) {
+                $q->whereRaw("orders.store_name LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("orders.shopper_name LIKE ? ESCAPE '!'", [$needle])
+                    ->orWhereRaw("orders.payment_method LIKE ? ESCAPE '!'", [$needle]);
+                if (ctype_digit($search)) $q->orWhere('orders.order_id', (int) $search)->orWhere('order_payments.id', (int) $search);
+                elseif ($referenceId !== null) $q->orWhere('orders.order_id', $referenceId);
+            });
+        }
+        $candidateCount = (clone $query)->reorder()->count('order_payments.id');
+        abort_if($candidateCount > config('reports.max_source_rows'), 422, 'Too many transaction records. Narrow the date, store or search filters; records were not truncated.');
+        $page = (int) ($input['page'] ?? 1);
+        $perPage = 20;
+        $offset = ($page - 1) * $perPage;
+        $validCount = 0;
+        $transactions = [];
+        $query->reorder('order_payments.id', 'desc')->chunkByIdDesc(250, function ($records) use (&$validCount, &$transactions, $offset, $perPage) {
+            $orders = Order::whereIn('order_id', $records->pluck('order_id'))->get()->keyBy('order_id');
+            $payments = DB::table('order_payments')->whereIn('id', $records->pluck('transaction_id'))->get()->keyBy('id');
+            foreach ($records as $record) {
+                $order = $orders->get($record->order_id);
+                $payment = $payments->get($record->transaction_id);
+                if (!$order || !app(PaymentEvidence::class)->valid($order, $payment)) continue;
+                if ($validCount >= $offset && $validCount < $offset + $perPage) $transactions[] = (array) $record;
+                $validCount++;
+            }
+        }, 'order_payments.id', 'transaction_id');
+        $lastPage = max(1, (int) ceil($validCount / $perPage));
+        abort_if($page > $lastPage, 422, 'That transaction page does not exist.');
+        return response()->json(['transactions' => $transactions,
+            'pagination' => ['current_page' => $page, 'last_page' => $lastPage, 'per_page' => $perPage, 'total' => $validCount]])
+            ->header('Cache-Control', 'no-store, private')->header('Pragma', 'no-cache');
     }
 
     public function supervisorIndex(Request $request, StoreStaffAccess $access, PickupPolicy $pickup): JsonResponse

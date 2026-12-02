@@ -22,7 +22,7 @@ test('store listing uses the authenticated session and forwards cancellation', a
   const controller = new AbortController();
   const data = { stores: [{ store_id: 1, store_name: 'A', status: 'inactive', assigned_staff_count: 2 }] };
   t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(url, 'http://localhost:8000/api/admin/stores');
+    assert.equal(url, 'http://localhost:8000/api/admin/stores?q=&status=all&page=1');
     assert.equal(options.credentials, 'include');
     assert.equal(options.headers.Accept, 'application/json');
     assert.equal(options.signal, controller.signal);

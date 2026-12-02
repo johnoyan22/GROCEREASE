@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { downloadReportPdf, generateReport, getReportOptions, getReportPreview } from '../src/services/api.js';
+import { downloadReportPdf, generateReport, getReportOptions, getReportPreview, getReportWorkers } from '../src/services/api.js';
 let previous;
 beforeEach(() => { previous = Object.getOwnPropertyDescriptor(globalThis, 'document'); Object.defineProperty(globalThis, 'document', { configurable: true, value: { cookie: 'XSRF-TOKEN=reports%3Dqa' } }); });
 afterEach(() => { if (previous) Object.defineProperty(globalThis, 'document', previous); else delete globalThis.document; });
@@ -12,7 +12,7 @@ test('report generation uses CSRF, session, cancellation and filters without a f
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (url.endsWith('/sanctum/csrf-cookie')) return json({});
     assert.ok(url.endsWith('/reports')); assert.equal(options.method, 'POST'); assert.equal(options.credentials, 'include'); assert.equal(options.cache, 'no-store'); assert.equal(options.signal, signal);
-    assert.equal(options.headers['X-XSRF-TOKEN'], 'reports=qa'); assert.deepEqual(JSON.parse(options.body), { type: filters.type, from: filters.from, until: filters.until }); return json({ report: { id: 'a'.repeat(64) } });
+    assert.equal(options.headers['X-XSRF-TOKEN'], 'reports=qa'); assert.deepEqual(JSON.parse(options.body), filters); return json({ report: { id: 'a'.repeat(64) } });
   });
   assert.equal((await generateReport(filters, { signal })).report.id, 'a'.repeat(64));
 });
@@ -21,6 +21,23 @@ test('report options and pagination are authenticated uncached reads of one snap
   t.mock.method(globalThis, 'fetch', async (url, options) => { calls.push(url); assert.equal(options.credentials, 'include'); assert.equal(options.cache, 'no-store'); assert.equal(options.signal, signal); return json({}); });
   await getReportOptions({ signal }); await getReportPreview('a'.repeat(64), { stock: 2 }, { signal });
   assert.ok(calls[0].endsWith('/reports/options')); const target = new URL(calls[1], 'http://localhost'); assert.equal(target.searchParams.get('pages[stock]'), '2');
+});
+test('report worker options reuse bounded store-scoped searches for Admin and Supervisor', async t => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push(new URL(url, 'http://localhost'));
+    assert.equal(options.cache, 'no-store');
+    return json({ records: { data: [], current_page: 1, last_page: 1 } });
+  });
+  await getReportWorkers('admin', 7, { q: 'Ana', page: 2, mode: 'actual' });
+  await getReportWorkers('supervisor', null, { q: '', page: 1 });
+  assert.equal(calls[0].pathname, '/api/admin/worker-incentives/stores/7');
+  assert.equal(calls[0].searchParams.get('section'), 'workers');
+  assert.equal(calls[0].searchParams.get('q'), 'Ana');
+  assert.equal(calls[0].searchParams.get('page'), '2');
+  assert.equal(calls[0].searchParams.get('mode'), 'actual');
+  assert.equal(calls[1].pathname, '/api/supervisor/worker-incentives');
+  assert.equal(calls[1].searchParams.get('mode'), null);
 });
 test('PDF uses an authenticated binary read and a safe backend filename', async t => {
   t.mock.method(globalThis, 'fetch', async (url, options) => {

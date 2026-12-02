@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getAdminStores } from '../services/api';
 
-const initialState = { stores: [], loading: true, error: '', errorStatus: null };
+const initialState = { stores: [], summary: null, pagination: null, accountingMode: 'actual', loading: true, error: '', errorStatus: null };
 
-export default function useAdminStores() {
+export default function useAdminStores({ q = '', status = 'all', page = 1 } = {}) {
   const [state, setState] = useState(initialState);
   const [version, setVersion] = useState(0);
 
@@ -11,10 +11,10 @@ export default function useAdminStores() {
     const controller = new AbortController();
     let active = true;
 
-    getAdminStores({ signal: controller.signal })
+    getAdminStores({ q, status, page, signal: controller.signal })
       .then((data) => {
-        if (!Array.isArray(data.stores)) throw new Error('Unexpected store response.');
-        if (active) setState({ stores: data.stores, loading: false, error: '', errorStatus: null });
+        if (!Array.isArray(data.stores) || !data.pagination || !data.summary) throw new Error('Unexpected store response.');
+        if (active) setState({ stores: data.stores, summary: data.summary, pagination: data.pagination, accountingMode: data.accounting_mode, loading: false, error: '', errorStatus: null });
       })
       .catch((error) => {
         if (!active || error.name === 'AbortError') return;
@@ -23,14 +23,14 @@ export default function useAdminStores() {
           : error.status === 403
             ? 'Only an Admin can manage stores.'
             : 'Could not load stores. Check your connection and retry.';
-        setState({ stores: [], loading: false, error: message, errorStatus: error.status });
+        setState({ ...initialState, loading: false, error: message, errorStatus: error.status });
       });
 
     return () => {
       active = false;
       controller.abort();
     };
-  }, [version]);
+  }, [q, status, page, version]);
 
   const reload = useCallback(() => {
     setState(initialState);

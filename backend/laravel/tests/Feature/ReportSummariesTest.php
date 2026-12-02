@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\StockAdjustment;
 use App\Models\StockReceipt;
 use App\Models\StoreInventory;
+use App\Models\Worker;
 use App\Services\Reports\ReportAccess;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -68,6 +69,15 @@ class ReportSummariesTest extends TransactionTestCase
         $this->signIn($this->supervisor)->report('cop')->assertForbidden();
     }
 
+    public function test_worker_incentive_report_worker_filter_is_store_scoped(): void
+    {
+        $worker = Worker::create(['store_id' => $this->store->store_id, 'full_name' => 'Store A Worker', 'work_type' => 'picker_packer', 'created_by_user_id' => $this->admin->id]);
+        $foreign = Worker::create(['store_id' => $this->otherStore->store_id, 'full_name' => 'Store B Worker', 'work_type' => 'picker_packer', 'created_by_user_id' => $this->admin->id]);
+        $this->signIn($this->admin)->report('worker_incentives', ['store_id' => $this->store->store_id, 'mode' => 'test', 'worker_id' => $worker->worker_id])
+            ->assertCreated()->assertJsonPath('report.filters.worker_id', $worker->worker_id);
+        $this->report('worker_incentives', ['store_id' => $this->store->store_id, 'mode' => 'test', 'worker_id' => $foreign->worker_id])->assertNotFound();
+    }
+
     public static function deniedTypes(): array
     {
         $cases = [];
@@ -92,6 +102,7 @@ class ReportSummariesTest extends TransactionTestCase
             [['type' => 'batches', 'status' => 'made_up']], [['type' => 'current_stock', 'from' => '2026-10-01']],
             [['type' => 'availability', 'search' => str_repeat('a', 101)]], [['type' => 'availability', 'rows' => []]],
             [['type' => 'availability', 'mode' => 'actual']], [['type' => 'payments', 'search' => 'Rice']],
+            [['type' => 'current_stock', 'account_role' => 'admin']],
         ];
     }
     #[DataProvider('invalidFilters')]
@@ -345,12 +356,12 @@ class ReportSummariesTest extends TransactionTestCase
             $this->orderId = $this->placeOrder(); $this->ready(); $this->cash();
             DB::table('order_payments')->where('order_id', $this->orderId)->update(['confirmed_at' => $at]);
         }
-        $r = $this->signIn($this->admin)->report('payments', $this->period())->assertCreated()->json('report');
+        $r = $this->signIn($this->supervisor)->report('payments', $this->period())->assertCreated()->json('report');
         $this->assertSame(26800, $this->metrics($r)['Gross actual payments collected']);
         $this->assertSame(2, $this->metrics($r)['Actual verified collections']);
     }
 
-    public function test_operations_separate_placed_cohort_events_and_current_inventory_by_store(): void
+    public function test_operations_separate_placed_cohort_events_and_admin_report_scope_is_restricted(): void
     {
         $secret = $this->ready(); $this->cash();
         $this->postJson($this->path('claim'), ['method' => 'pin', 'credential' => $secret['pin'], 'claiming_as' => 'shopper', 'identity_checked' => true, 'physically_handed_over' => true])->assertOk();
@@ -359,8 +370,107 @@ class ReportSummariesTest extends TransactionTestCase
         $this->assertSame(0, $this->metrics($r)['Orders placed in period']);
         $this->assertSame(1, $this->section($r, 'events')['rows'][0]['completed']);
         $this->assertSame(1, $this->section($r, 'events')['rows'][0]['handovers']);
-        $admin = $this->signIn($this->admin)->report('store_operations', [...$this->period(), 'store_id' => $this->otherStore->store_id])->assertCreated()->json('report');
-        $this->assertSame('Store B', $admin['store_label']); $this->assertSame(0, $this->metrics($admin)['Orders placed in period']);
-        $this->assertSame(0, $this->section($admin, 'inventory')['rows'][0]['active']);
+        $this->signIn($this->admin)->report('store_operations', [...$this->period(), 'store_id' => $this->otherStore->store_id])->assertUnprocessable();
+    }
+
+    private function addSubscriptionFixture(string $mode, int $amount, bool $reversed = false): array
+    {
+        $now = '2026-10-19 02:00:00';
+        $agreement = DB::table('subscription_agreements')->insertGetId([
+            'store_id' => $this->store->store_id, 'mode' => $mode, 'amount_centavos' => $amount,
+            'period' => 'monthly', 'starts_on' => '2026-10-01', 'status' => 'active', 'version' => 1,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $bill = DB::table('subscription_bills')->insertGetId([
+            'agreement_id' => $agreement, 'store_id' => $this->store->store_id, 'mode' => $mode,
+            'amount_centavos' => $amount, 'period' => 'monthly', 'agreement_version' => 1,
+            'coverage_from' => '2026-10-01', 'coverage_until' => '2026-10-31', 'due_on' => '2026-10-19',
+            'active_period_key' => hash('sha256', $mode.'-'.$agreement), 'actor_id' => $this->admin->id, 'created_at' => $now,
+        ]);
+        $payment = DB::table('subscription_payments')->insertGetId([
+            'bill_id' => $bill, 'store_id' => $this->store->store_id, 'mode' => $mode,
+            'amount_centavos' => $amount, 'paid_on' => '2026-10-19', 'method' => 'cash',
+            'evidence' => 'PRIVATE SUBSCRIPTION EVIDENCE', 'evidence_hash' => hash('sha256', $mode.'-evidence'),
+            'active_evidence_key' => hash('sha256', $mode.'-evidence-key'),
+            'active_bill_key' => $bill, 'version' => 1, 'actor_id' => $this->admin->id, 'created_at' => $now,
+        ]);
+        DB::table('subscription_payment_verifications')->insert([
+            'payment_id' => $payment, 'actor_id' => $this->admin->id, 'reason' => 'Fixture verification', 'created_at' => $now,
+        ]);
+        if ($reversed) {
+            DB::table('subscription_payments')->where('id', $payment)->update(['active_bill_key' => null, 'active_evidence_key' => null]);
+            DB::table('subscription_payment_reversals')->insert([
+                'payment_id' => $payment, 'actor_id' => $this->admin->id, 'reason' => 'Fixture reversal', 'created_at' => $now,
+            ]);
+        }
+        return ['bill' => $bill, 'payment' => $payment];
+    }
+
+    public function test_admin_options_are_limited_and_subscription_reports_separate_modes_and_private_evidence(): void
+    {
+        $this->signIn($this->admin);
+        $options = $this->getJson('/api/reports/options')->assertOk()->json('types');
+        $this->assertEqualsCanonicalizing(['financial', 'subscriptions', 'registered_stores', 'user_accounts', 'worker_incentives', 'cop'], array_column($options, 'id'));
+        $this->report('payments', $this->period())->assertForbidden();
+
+        $actual = $this->addSubscriptionFixture('actual', 50000);
+        $test = $this->addSubscriptionFixture('test', 70000);
+        $report = $this->report('subscriptions', [...$this->period(), 'mode' => 'test'])->assertCreated()->json('report');
+        $metrics = $this->metrics($report);
+        $this->assertSame(70000, $metrics['Amount billed in period (including later-voided bills)']);
+        $this->assertSame(70000, $metrics['Verified receipts in period']);
+        $this->assertSame('#'.$test['bill'], $this->section($report, 'subscription_bills')['rows'][0]['bill']);
+        $this->assertSame('#'.$test['payment'], $this->section($report, 'subscription_receipts')['rows'][0]['receipt']);
+        $this->assertStringNotContainsString('PRIVATE SUBSCRIPTION EVIDENCE', json_encode($report));
+
+        $actualReport = $this->report('subscriptions', [...$this->period(), 'mode' => 'actual'])->assertCreated()->json('report');
+        $this->assertSame(50000, $this->metrics($actualReport)['Verified receipts in period']);
+        $this->assertSame('#'.$actual['bill'], $this->section($actualReport, 'subscription_bills')['rows'][0]['bill']);
+    }
+
+    public function test_store_and_user_reports_search_filter_and_use_current_accounting_counts(): void
+    {
+        $this->addSubscriptionFixture('actual', 50000);
+        $stores = $this->signIn($this->admin)->report('registered_stores', ['search' => 'Store A'])->assertCreated()->json('report');
+        $this->assertSame(1, $this->section($stores, 'registered_stores')['row_count']);
+        $this->assertSame('Paid', $this->section($stores, 'registered_stores')['rows'][0]['subscription']);
+        $this->assertSame(1, $this->metrics($stores)['Active stores']);
+
+        $this->admin->forceFill(['created_at' => '2026-10-19 02:00:00'])->save();
+        $accounts = $this->report('user_accounts', [...$this->period(), 'account_role' => 'admin', 'search' => $this->admin->email])->assertCreated()->json('report');
+        $this->assertSame(1, $this->section($accounts, 'user_accounts')['row_count']);
+        $this->assertSame('Admin', $this->section($accounts, 'user_accounts')['rows'][0]['role']);
+        $this->assertSame(1, $this->metrics($accounts)['Admin accounts']);
+        $this->assertSame(DB::table('users')->whereBetween('created_at', ['2026-10-18 16:00:00', '2026-10-19 15:59:59'])->count(),
+            $this->metrics($accounts)['New registrations in selected period']);
+    }
+
+    public function test_worker_incentive_report_reconciles_funding_without_adding_unpaid_earnings_twice(): void
+    {
+        DB::table('incentive_budgets')->insert([
+            'store_id' => $this->store->store_id, 'mode' => 'test', 'available_centavos' => 900,
+            'reserved_centavos' => 200, 'disbursed_centavos' => 100, 'version' => 1,
+        ]);
+        $report = $this->signIn($this->admin)->report('worker_incentives', [...$this->period(), 'store_id' => $this->store->store_id, 'mode' => 'test'])->assertCreated()->json('report');
+        $metrics = $this->metrics($report);
+        $this->assertSame(900, $metrics['Current available funding']);
+        $this->assertSame(200, $metrics['Current reserved funding']);
+        $this->assertSame(100, $metrics['Current net recorded worker disbursements']);
+        $this->assertSame(1200, $metrics['Current net funded']);
+        $this->assertSame(0, $metrics['Current unpaid balance']);
+        $this->assertStringContainsString('not added a second time', implode(' ', $report['notes']));
+    }
+
+    public function test_snapshot_type_permissions_are_rechecked_for_preview_pdf_and_csv(): void
+    {
+        $report = $this->signIn($this->admin)->report('financial', [...$this->period(), 'mode' => 'actual'])->assertCreated()->json('report');
+        $snapshot = Cache::store('array')->get('report:'.$report['id']);
+        $snapshot['type'] = 'payments';
+        $snapshot['filters']['type'] = 'payments';
+        Cache::store('array')->put('report:'.$report['id'], $snapshot, now()->addMinutes(15));
+
+        $this->getJson('/api/reports/'.$report['id'])->assertForbidden();
+        $this->get('/api/reports/'.$report['id'].'/pdf')->assertForbidden();
+        $this->get('/api/reports/'.$report['id'].'/csv')->assertForbidden();
     }
 }

@@ -32,6 +32,10 @@ class ReportSnapshots
         abort_unless($snapshot, 410, 'This report expired or is unavailable. Generate the report again.');
         abort_unless($snapshot['_owner'] === $context['user']->id && $snapshot['role'] === $context['role']
             && $snapshot['_assigned_store'] === $context['store_id'] && hash_equals($snapshot['_session'], $context['session']), 403, 'This report is unavailable to your current session or store assignment. Generate again.');
+        $type = $snapshot['type'] ?? null;
+        abort_unless(is_string($type) && isset(ReportAccess::TYPES[$type])
+            && in_array($context['role'], ReportAccess::TYPES[$type][2], true)
+            && ($snapshot['filters']['type'] ?? null) === $type, 403, 'This report type is no longer available to your role. Generate an authorized report.');
         abort_unless(CarbonImmutable::parse($snapshot['expires_at'])->isFuture(), 410, 'This report expired. Generate again.');
         if ($snapshot['filters']['store_id']) abort_unless(Store::whereKey($snapshot['filters']['store_id'])->exists(), 403);
         return $snapshot;

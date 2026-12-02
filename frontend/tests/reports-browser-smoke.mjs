@@ -18,8 +18,10 @@ await server.listen();const origin=server.resolvedUrls.local[0].replace(/\/$/,''
 const catalog = [
   ['current_stock','Current Stock Summary',false,['inventory_worker','supervisor']],['batches','Batches and Expiry',false,['inventory_worker','supervisor']],
   ['stock_changes','Stock Requests and Changes',true,['inventory_worker','supervisor']],['availability','Availability Activity',true,['inventory_worker','supervisor']],
-  ['payments','Payments and Pickup Summary',true,['admin','supervisor']],['order_operations','Order Operations Summary',true,['supervisor']],
-  ['store_operations','Store Operations Summary',true,['admin']],['cop','COP Summary',true,['admin']],['financial','Admin Financial Summary',true,['admin']],
+  ['payments','Payments and Pickup Summary',true,['supervisor']],['daily_sales','Sales',true,['supervisor']],['top_products','Top 20 Most Purchased Products',true,['supervisor']],
+  ['tax_sales','Tax Reference Summary',true,['supervisor']],['order_operations','Order Operations Summary',true,['supervisor']],
+  ['financial','Platform Financial Report',true,['admin']],['subscriptions','Subscription Report',true,['admin']],['registered_stores','Registered Stores',false,['admin']],
+  ['user_accounts','User Accounts',true,['admin']],['worker_incentives','Worker Incentive Summary',true,['admin','supervisor']],['cop','COP Summary',true,['admin']],
 ];
 let browser;
 try {
@@ -34,7 +36,9 @@ try {
       const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true','Access-Control-Allow-Headers':'Accept, Content-Type, X-XSRF-TOKEN','Access-Control-Allow-Methods':'GET, POST, OPTIONS'};
       const respond=(data,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(data)});
       if(request.method()==='OPTIONS'||path==='/sanctum/csrf-cookie')return respond({});
-      if(path==='/api/reports/options')return respond({types:catalog.filter(row=>row[3].includes(role)).map(([id,label,period])=>({id,label,period})),from:'2026-11-01',until:'2026-11-17',store:role==='admin'?null:{store_id:1,store_name:'Saved Store'},stores:role==='admin'?[{store_id:1,store_name:'Saved Store'}]:[]});
+      if(path==='/api/reports/options')return respond({types:catalog.filter(row=>row[3].includes(role)).map(([id,label,period])=>({id,label,period})),from:'2026-11-01',until:'2026-11-17',accounting_mode:'actual',accounting_context:'operational',store:role==='admin'?null:{store_id:1,store_name:'Saved Store'},stores:role==='admin'?[{store_id:1,store_name:'Saved Store'}]:[]});
+      if(path==='/api/reports/stores')return respond({stores:{data:[{store_id:1,store_name:'Saved Store'}],current_page:1,last_page:1,total:1}});
+      if(path.startsWith('/api/admin/worker-incentives/stores/')||path==='/api/supervisor/worker-incentives')return respond({records:{data:[{worker_id:8,full_name:'Long Worker Name',work_type:'picker_packer',status:'active'}],current_page:1,last_page:1,total:1}});
       if(path==='/api/reports'){
         const body=request.postDataJSON();writes.push(body);generation++;
         if(role!=='admin')assert.equal(body.store_id,undefined);
@@ -68,7 +72,7 @@ try {
     failPdf=true;await exportButton.click();await page.getByRole('alert').filter({hasText:'PDF renderer temporarily unavailable'}).waitFor();assert.equal(await page.getByRole('region',{name:'Generated report',exact:true}).count(),1);
     failPdf=false;const downloadEvent=page.waitForEvent('download');await exportButton.click();const downloaded=await downloadEvent;assert.equal(downloaded.suggestedFilename(),'GrocerEase-report.pdf');assert.equal(downloads.length,1);
     if(role!=='admin'){
-      assert.equal(await page.getByLabel('Report from date',{exact:true}).isDisabled(),true);
+      assert.equal(await page.getByLabel('Report from date',{exact:true}).count(),0);
       await type.selectOption('availability');assert.equal(await page.getByLabel('Report from date',{exact:true}).isDisabled(),false);
     }
     empty=true;await generate.click();await page.getByText('No matching records.',{exact:true}).waitFor();
@@ -79,9 +83,16 @@ try {
     await generate.click();await page.getByRole('button',{name:'Next Saved grouped summary page',exact:true}).waitFor();expiredPdf=true;await exportButton.click();await page.getByRole('alert').filter({hasText:'expired'}).waitFor();assert.equal(await page.getByRole('region',{name:'Generated report',exact:true}).count(),0);
     if(role==='admin'){
       expiredPdf=false;await type.selectOption('financial');
-      assert.equal(await page.getByLabel('Report payment mode',{exact:true}).count(),0);
+      assert.equal(await page.getByLabel('Accounting mode',{exact:true}).inputValue(),'actual');
       await generate.click();await page.getByRole('region',{name:'Generated report',exact:true}).waitFor();
-      assert.equal(Object.hasOwn(writes.at(-1),'mode'),false);
+      assert.equal(writes.at(-1).mode,'actual');
+    }
+    if(role==='admin'||role==='supervisor'){
+      await type.selectOption('worker_incentives');
+      if(role==='admin')await page.getByLabel('Report store',{exact:true}).selectOption('1');
+      await page.getByLabel('Report worker',{exact:true}).selectOption('8');
+      await generate.click();await page.getByRole('region',{name:'Generated report',exact:true}).waitFor();
+      assert.equal(writes.at(-1).worker_id,8);
     }
     assert.deepEqual(errors,[]);await context.close();console.log(`PASS ${role} ${width}px: types/scope, snapshot pagination/totals, stale/reverted/late filters, empty state, PDF retry/download/expiry and overflow.`);
   }

@@ -17,7 +17,7 @@ try{
   browser=await chromium.launch({channel:process.env.QA_BROWSER_CHANNEL||'msedge',headless:true});
   for(const width of [1440,390]){
     const context=await browser.newContext({viewport:{width,height:950},timezoneId:'America/Los_Angeles'});await context.addCookies([{name:'XSRF-TOKEN',value:'qa',url:origin}]);
-    const writes=[],reads=[],errors=[];let bill=null,payment=null,rule={plan:null,effective:null},uncertain=true;
+    const writes=[],reads=[],errors=[];let bill=null,payment=null,rule={plan:null,effective:null},uncertain=true,accountingContext='demo',accountingMode='test';
     const agreement={amount_centavos:100000,period:'monthly',starts_on:'2026-11-01',status:'active',version:1};
     let markup={version:0,rate_bps:null},policy={version:0,fee_enabled:false,rate_bps:0,cap_centavos:null,digital_enabled:true,digital_methods:null};
     await context.route(/\/(?:api|sanctum)\//,async route=>{
@@ -41,13 +41,15 @@ try{
       reads.push(url.toString());
       const stores=[{store_id:1,store_name:'First Store',status:'active'},{store_id:2,store_name:'Second Store',status:'active'}];
       if(path.endsWith('/worker-incentives/options'))return respond({stores:paged(stores.filter(s=>s.store_name.toLowerCase().includes((url.searchParams.get('q')||'').toLowerCase()))),today:'2026-11-29'});
-      if(path.endsWith('/financial/options'))return respond({stores,today:'2026-11-29'});
+      if(path.endsWith('/financial/options'))return respond({stores,today:'2026-11-29',accounting_mode:accountingMode,accounting_context:accountingContext});
       if(path.endsWith('/batches'))return respond({store:{store_id:1},store_inventory_id:4,batches:[],pagination:{current_page:1,last_page:1,per_page:5,total:0},pricing_suggestion:{unit_cost_centavos:8000,received_date:'2026-11-29',rate_bps:2000,suggested_centavos:9600}});
       if(path.includes('/bills/'))return respond({bill,payments:paged([payment]),void:null});
       if(url.searchParams.get('section')==='settings')return respond({policy,markup,merchant_methods:['gcash','card'],gateway:{available:true,provider:'xendit',channels:['gcash','card']}});
       return respond({agreement,incentive_rule:rule,earned_unpaid_centavos:0,records:paged(path.endsWith('/1')&&bill?[bill]:[])});
     });
     const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/__financial-ui?fixture');
+    await page.getByText('Deployment accounting mode: Test / Sandbox',{exact:true}).waitFor();
+    assert.ok(reads.some(value=>value.includes('/financial/1?section=subscriptions&page=1')));
     await page.getByRole('button',{name:'Record Paid Subscription',exact:true}).click();
     await page.getByLabel('Allocate to worker incentives (\u20b1)').fill('1.50');await page.getByLabel('Initial amount per credit (\u20b1)').fill('0.50');
     await page.getByText(/Covers 3 full orders/).waitFor();await page.getByLabel('Receipt reference').fill('Fixture subscription reference');await page.getByLabel('Reason',{exact:true}).fill('Approved receipt and allocation');
@@ -68,6 +70,14 @@ try{
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);
     await page.goto(origin+'/__financial-ui?screen=price');await page.getByRole('button',{name:'Use suggested price',exact:true}).click();assert.equal(await page.getByLabel('Selling price (\u20b1)',{exact:true}).inputValue(),'96.00');
     await page.getByLabel('Selling price (\u20b1)',{exact:true}).fill('95.00');await page.screenshot({path:output+'price-'+width+'.png',fullPage:true});await page.getByRole('button',{name:'Save selling price',exact:true}).click();await page.getByText('Price saved',{exact:true}).waitFor();assert.deepEqual(writes.at(-1).body,{selling_price:'95.00',expected_price:'80.00'});
+    accountingContext='operational';accountingMode='actual';
+    const actualRead=page.waitForResponse(response=>response.url().includes('/financial/1?mode=actual'));
+    await page.goto(origin+'/__financial-ui?store=1');await actualRead;
+    const mode=page.getByLabel('Accounting mode',{exact:true});assert.equal(await mode.inputValue(),'actual');
+    const testRead=page.waitForResponse(response=>response.url().includes('/financial/1?mode=test'));
+    await mode.selectOption('test');await testRead;
+    assert.ok(reads.some(value=>value.includes('/financial/1?mode=actual')));
+    assert.ok(reads.some(value=>value.includes('/financial/1?mode=test')));
     assert.deepEqual(errors,[]);console.log('PASS: paid receipt/allocation, uncertain retry, later allocation, percentage settings, store search and 96 to 95 price override at '+width+'px.');await context.close();
   }
 }finally{await browser?.close();await server.close();}

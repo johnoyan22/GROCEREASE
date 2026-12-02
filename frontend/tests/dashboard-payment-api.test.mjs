@@ -12,7 +12,7 @@ test('dashboard, account and sandbox reads preserve authenticated uncached acces
   const paths = []; const signal = new AbortController().signal;
   t.mock.method(globalThis, 'fetch', async (url, options) => { paths.push(url.replace('http://localhost:8000/api', '')); assert.equal(options.credentials, 'include'); assert.equal(options.signal, signal); assert.equal(options.cache, 'no-store'); return json({}); });
   await getDashboardSummary({ signal }); await getPaymentOptions(2, { signal }); await getPaymentSession(9, { signal }); await getAdminAccounts({ signal });
-  assert.deepEqual(paths, ['/dashboard/summary', '/shopper/stores/2/payment-options', '/shopper/orders/9/payment-session', '/admin/accounts']);
+  assert.deepEqual(paths, ['/dashboard/summary', '/shopper/stores/2/payment-options', '/shopper/orders/9/payment-session', '/admin/accounts?q=&status=all&role=all&page=1']);
 });
 
 test('payment session creation sends no payment claim, amount, reference or merchant identity', async t => {

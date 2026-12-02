@@ -21,6 +21,7 @@ class DemoAccountingContextTest extends TransactionTestCase
         $this->assertSame('actual',app(AccountingContext::class)->orderMode(Order::findOrFail($this->orderId)));
         config(['demo.enabled'=>true]);
         $base='/api/admin/financial/'.$this->store->store_id;
+        $this->signIn($this->admin)->getJson('/api/admin/financial/options')->assertOk()->assertJsonPath('accounting_mode','test')->assertJsonPath('accounting_context','demo');
         $this->signIn($this->admin)->getJson($base.'?section=funding')->assertOk()->assertJsonPath('mode','test');
         $this->getJson($base.'?section=funding&mode=actual')->assertUnprocessable();
         $input=['amount'=>'100.00','period'=>'monthly','starts_on'=>'2026-10-01','status'=>'active','expected_version'=>0,'reason'=>'Simulated agreement','idempotency_key'=>(string)Str::uuid()];
