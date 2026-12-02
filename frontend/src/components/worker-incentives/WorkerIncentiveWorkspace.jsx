@@ -22,7 +22,7 @@ function State({ result, retry }) {
   return result.loading ? <p role="status" className="py-6 text-sm">Loading incentive records…</p> : result.error ? <p role="alert" className="py-4 text-sm text-red-700">{result.error} <button type="button" className="underline" onClick={retry}>Retry</button></p> : null;
 }
 function Table({ columns, rows, render }) {
-  return rows.length ? <div className="max-w-full overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-b border-gray-300"><tr>{columns.map(c => <th className="px-3 py-3 font-semibold" key={c} scope="col">{c}</th>)}</tr></thead><tbody className="divide-y divide-gray-200">{rows.map(render)}</tbody></table></div> : <p className="py-8 text-sm text-gray-600">No matching incentive records. Rewards appear only for newly funded, eligible orders.</p>;
+  return rows.length ? <div className="max-w-full overflow-x-auto rounded-lg border border-slate-200"><table className="w-full min-w-[760px] text-left text-sm"><thead><tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">{columns.map(c => <th className="px-3 py-3 font-semibold" key={c} scope="col">{c}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{rows.map(render)}</tbody></table></div> : <p className="py-8 text-sm text-gray-600">No matching incentive records. Rewards appear only for newly funded, eligible orders.</p>;
 }
 function Dialog({ title, blocked = false, close, children }) {
   const ref = useRef(null);

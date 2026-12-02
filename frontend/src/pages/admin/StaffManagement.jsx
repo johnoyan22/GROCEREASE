@@ -82,12 +82,12 @@ export default function StaffManagement() {
           <div className="overflow-x-auto p-4 pt-2">
             <table className="w-full min-w-[850px] text-left text-sm">
               <caption className="sr-only">Staff accounts, Admin approval, current store assignments and available actions</caption>
-              <thead><tr className="border-b border-slate-200 text-xs text-slate-500"><th scope="col" className="py-3 pr-4">Staff account</th><th scope="col" className="py-3 pr-4">Role</th><th scope="col" className="py-3 pr-4">Admin approval</th><th scope="col" className="py-3 pr-4">Current store</th><th scope="col" className="py-3 text-right">Actions</th></tr></thead>
+              <thead><tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500"><th scope="col" className="py-3 pr-4">Staff account</th><th scope="col" className="py-3 pr-4">Role</th><th scope="col" className="py-3 pr-4">Admin approval</th><th scope="col" className="py-3 pr-4">Current store</th><th scope="col" className="py-3 text-right">Actions</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {staff.map(person => {
                   const store = person.assignment?.store;
                   const name = [person.first_name, person.last_name].filter(Boolean).join(' ') || 'Staff account';
-                  return <tr key={person.id} className="align-top">
+                  return <tr key={person.id} className="align-top hover:bg-slate-50/70">
                     <td className="max-w-72 break-words py-4 pr-4"><p className="font-semibold text-slate-800">{name} <span className="text-xs font-normal text-slate-400">#{person.id}</span></p><p className="mt-1 break-all text-xs text-slate-500">{person.email}</p></td>
                     <td className="py-4 pr-4 text-slate-600">{roleLabels[person.role] || person.role}</td>
                     <td className="py-4 pr-4"><span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${person.approved ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{person.approved ? 'Approved' : 'Pending approval'}</span></td>

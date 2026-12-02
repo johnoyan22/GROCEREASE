@@ -58,9 +58,9 @@ export default function StoreManagement() {
           <div className="overflow-x-auto p-5 pt-2">
             <table className="w-full min-w-[1050px] text-left text-sm">
               <caption className="sr-only">Registered stores, subscription status, assigned staff count and management actions</caption>
-              <thead><tr className="border-b border-slate-200 text-xs text-slate-500"><th scope="col" className="py-3 pr-4">Store</th><th scope="col" className="py-3 pr-4">Address</th><th scope="col" className="py-3 pr-4">Registered</th><th scope="col" className="py-3 pr-4">Status</th><th scope="col" className="py-3 pr-4">Subscription</th><th scope="col" className="py-3 pr-4">Assigned staff</th><th scope="col" className="py-3">Pickup</th><th scope="col" className="py-3 text-right">Actions</th></tr></thead>
+              <thead><tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500"><th scope="col" className="py-3 pr-4">Store</th><th scope="col" className="py-3 pr-4">Address</th><th scope="col" className="py-3 pr-4">Registered</th><th scope="col" className="py-3 pr-4">Status</th><th scope="col" className="py-3 pr-4">Subscription</th><th scope="col" className="py-3 pr-4">Assigned staff</th><th scope="col" className="py-3">Pickup</th><th scope="col" className="py-3 text-right">Actions</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {stores.map((store) => <tr key={store.store_id}>
+                {stores.map((store) => <tr key={store.store_id} className="hover:bg-slate-50/70">
                   <td className="py-4 pr-4"><div className="flex items-center gap-3"><StoreLogo store={store} className="h-10 w-10" /><div className="min-w-0"><p className="max-w-64 break-words font-semibold">{store.store_name}</p><p className="mt-1 text-xs text-slate-400">Store #{store.store_id}</p></div></div></td>
                   <td className="max-w-72 break-words py-4 pr-4 text-slate-600">{store.address}<p className="mt-1 text-xs">{store.location_ready ? 'Map location confirmed' : 'Location needed for nearby discovery'}{store.is_demo ? ' · Demo store' : ''}</p></td>
                   <td className="py-4 pr-4 text-slate-600">{store.created_at ? new Date(store.created_at).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }) : 'Not recorded'}</td>

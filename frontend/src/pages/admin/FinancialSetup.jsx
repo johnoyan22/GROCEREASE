@@ -26,7 +26,7 @@ function Pages({ records, onPage, disabled }) {
   return records && <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm"><p>{records.total} records | Page {records.current_page} of {records.last_page}</p><div className="flex gap-2"><button type="button" disabled={disabled || records.current_page <= 1} onClick={() => onPage(records.current_page - 1)} className={secondary}>Previous</button><button type="button" disabled={disabled || records.current_page >= records.last_page} onClick={() => onPage(records.current_page + 1)} className={secondary}>Next</button></div></div>;
 }
 function Table({ columns, rows, render }) {
-  return rows.length ? <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-sm"><thead className="border-b border-gray-300"><tr>{columns.map(c => <th key={c} scope="col" className="px-3 py-3 font-semibold">{c}</th>)}</tr></thead><tbody className="divide-y divide-gray-200">{rows.map(render)}</tbody></table></div> : <p className="py-8 text-sm text-gray-600">No records in this store.</p>;
+  return rows.length ? <div className="overflow-x-auto rounded-lg border border-slate-200"><table className="w-full min-w-[620px] text-left text-sm"><thead><tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">{columns.map(c => <th key={c} scope="col" className="px-3 py-3 font-semibold">{c}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{rows.map(render)}</tbody></table></div> : <p className="py-8 text-sm text-gray-600">No records in this store.</p>;
 }
 
 export default function FinancialSetup() {

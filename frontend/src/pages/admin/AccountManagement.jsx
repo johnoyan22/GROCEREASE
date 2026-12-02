@@ -100,7 +100,7 @@ export default function AccountManagement() {
 
     {selected && <form onSubmit={save} className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm">
       <h2 className="font-semibold">{selected.account_status === 'active' ? 'Deactivate' : 'Activate'} {selected.email}</h2>
-      <p className="mt-2">Deactivation prevents further access and revokes existing tokens and database sessions.</p>
+      <p className="mt-2">Deactivation prevents this account from signing in and signs it out of active sessions.</p>
       <label className="mt-3 block">Reason<textarea required maxLength="500" value={reason} onChange={event => setReason(event.target.value)} disabled={pending} className="mt-1 w-full rounded-lg border border-gray-300 p-2.5" /></label>
       <div className="mt-3 flex flex-wrap gap-3">
         <button disabled={pending || !reason.trim()} className="rounded-lg bg-green-700 px-4 py-2 text-white disabled:opacity-50">Confirm account status</button>
@@ -113,12 +113,12 @@ export default function AccountManagement() {
       <div className="overflow-x-auto">
         <table className="w-full min-w-[820px] text-left text-sm">
           <caption className="sr-only">Login accounts, role, current activation status, account details and authorized activation controls</caption>
-          <thead><tr className="border-b border-slate-200 text-xs text-slate-500"><th scope="col" className="p-3">Account</th><th scope="col" className="p-3">Login role</th><th scope="col" className="p-3">Status</th><th scope="col" className="p-3">Details</th><th scope="col" className="p-3 text-right">Action</th></tr></thead>
+          <thead><tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500"><th scope="col" className="p-3">Account</th><th scope="col" className="p-3">Login role</th><th scope="col" className="p-3">Status</th><th scope="col" className="p-3">Details</th><th scope="col" className="p-3 text-right">Action</th></tr></thead>
           <tbody className="divide-y divide-slate-100">
             {state.accounts.map(account => {
               const name = [account.first_name, account.last_name].filter(Boolean).join(' ') || 'Name not provided';
               const ownAccount = Number(account.id) === Number(state.actorId);
-              return <tr key={account.id} className="align-top">
+              return <tr key={account.id} className="align-top hover:bg-slate-50/70">
                 <td className="max-w-72 break-words p-3"><p className="font-semibold">{name}</p><p className="mt-1 break-all text-xs text-slate-600">{account.email}</p><p className="mt-1 text-xs text-slate-400">Account #{account.id}</p></td>
                 <td className="p-3">{account.role}</td>
                 <td className="p-3"><span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${account.account_status === 'active' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{account.account_status}</span></td>
