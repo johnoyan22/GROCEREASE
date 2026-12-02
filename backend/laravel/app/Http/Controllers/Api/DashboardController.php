@@ -101,12 +101,33 @@ class DashboardController extends Controller
             ->orderBy('store_id')->orderBy('store_inventory_id')->get()->filter(fn ($row) => $row->isLowStock());
         $today = $start->setTimezone('Asia/Manila')->format('Y-m-d');
         $completed = app(\App\Services\Reports\DailySales::class)->build(['from' => $today, 'until' => $today, 'store_id' => null, 'mode' => 'all', 'include_profit' => false]);
+        $mode = app(\App\Services\AccountingContext::class)->mode();
+        $activeBills = DB::table('subscription_bills as b')->where('b.mode', $mode)->whereNotNull('b.active_period_key');
+        $verifiedPaymentForBill = function ($query) use ($mode): void {
+            $query->selectRaw('1')->from('subscription_payments as p')
+                ->join('subscription_payment_verifications as v', 'v.payment_id', '=', 'p.id')
+                ->where('p.mode', $mode)->whereColumn('p.active_bill_key', 'b.id');
+        };
+        $paidSubscriptions = (clone $activeBills)->whereExists($verifiedPaymentForBill)->count();
+        $overdueSubscriptions = (clone $activeBills)->where('b.due_on', '<', $today)
+            ->whereNotExists($verifiedPaymentForBill)->count();
+        $pendingSubscriptions = (clone $activeBills)->where('b.due_on', '>=', $today)
+            ->whereNotExists($verifiedPaymentForBill)->count();
+        $financial = app(\App\Services\FinancialDashboardSummary::class)->read();
+        $totalIncentiveFunding = $financial['incentive_available_centavos']
+            + $financial['incentive_reserved_centavos'] + $financial['incentive_disbursed_centavos'];
+
         return ['total_users' => User::count(), 'active_orders' => Order::active()->count(),
+            'registered_stores' => DB::table('stores')->count(),
+            'active_stores' => DB::table('stores')->where('status', 'active')->count(),
+            'paid_subscriptions' => $paidSubscriptions, 'pending_subscriptions' => $pendingSubscriptions,
+            'overdue_subscriptions' => $overdueSubscriptions,
+            'incentive_total_funding_centavos' => $totalIncentiveFunding,
             'low_stock_products' => $low->count(), 'cop_restricted_accounts' => $restricted->count(),
             'todays_sales_centavos' => $sales, 'service_charge_pool_centavos' => $fees,
             'todays_completed_sales_centavos' => (int) $completed['metrics'][1]['value'],
             'todays_completed_orders' => (int) $completed['metrics'][0]['value'],
-            ...app(\App\Services\FinancialDashboardSummary::class)->read(),
+            ...$financial,
             'roles' => DB::table('roles')->leftJoin('users', 'users.role_id', '=', 'roles.role_id')
                 ->groupBy('roles.role_id', 'roles.name', 'roles.slug')->selectRaw('roles.name, roles.slug, COUNT(users.id) as user_count')->get(),
             'low_stock_records' => $low->take(5)->values()->map(fn ($row) => [

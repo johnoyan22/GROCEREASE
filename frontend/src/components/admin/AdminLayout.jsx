@@ -9,7 +9,6 @@ import {
 import {
   LayoutDashboard,
   KeyRound,
-  Package,
   CircleDollarSign,
   Ban,
   FileBarChart2,
@@ -21,6 +20,7 @@ import {
   X
 } from 'lucide-react';
 import { logout } from '../../services/api';
+import logo from '../../assets/images/Logo.png';
 
 const navItems = [
   { path: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -76,9 +76,7 @@ export default function AdminLayout({ children }) {
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="flex items-center gap-3 px-6 py-5 border-b border-slate-100">
             <button type="button" aria-label="Close navigation" onClick={() => setMenuOpen(false)} className="md:hidden"><X size={20} /></button>
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
-              <Package size={22} className="text-emerald-700" />
-            </div>
+            <img src={logo} alt="" className="h-10 w-10 shrink-0 object-contain" />
             <div>
               <h1 className="text-lg font-bold leading-tight">
                 Grocer <span className="text-emerald-600">Ease</span>

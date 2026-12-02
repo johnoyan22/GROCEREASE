@@ -96,6 +96,9 @@ class DashboardSummaryTest extends TransactionTestCase
             'strike_number_at_issue' => $index + 1, 'issued_at' => now()->subDays(40), 'created_at' => now(), 'updated_at' => now(),
         ]);
         $this->signIn($this->admin)->getJson($this->endpoint)->assertOk()->assertJsonPath('total_users', User::count())
+            ->assertJsonPath('registered_stores', 2)->assertJsonPath('active_stores', 2)
+            ->assertJsonPath('paid_subscriptions', 0)->assertJsonPath('pending_subscriptions', 0)->assertJsonPath('overdue_subscriptions', 0)
+            ->assertJsonPath('incentive_total_funding_centavos', 0)
             ->assertJsonPath('active_orders', 3)->assertJsonPath('low_stock_products', 1)->assertJsonPath('cop_restricted_accounts', 1)
             ->assertJsonPath('todays_sales_centavos', 0)->assertJsonPath('service_charge_pool_centavos', 0)
             ->assertJsonPath('subscription_revenue_centavos', 0);
@@ -103,6 +106,68 @@ class DashboardSummaryTest extends TransactionTestCase
         $this->getJson($this->endpoint)->assertOk()->assertJsonPath('cop_restricted_accounts', 0);
         DB::table('cop_strikes')->where('order_id', $ids[1])->update(['issued_at' => now()]);
         $this->getJson($this->endpoint)->assertOk()->assertJsonPath('cop_restricted_accounts', 1);
+    }
+
+    public function test_admin_dashboard_summarizes_stores_subscription_statuses_and_current_incentive_funding(): void
+    {
+        $mode = app(\App\Services\AccountingContext::class)->mode();
+        $otherMode = $mode === 'actual' ? 'test' : 'actual';
+        $today = now('Asia/Manila')->format('Y-m-d');
+        $this->otherStore->update(['status' => 'inactive']);
+        DB::table('subscription_agreements')->insert([
+            'store_id' => $this->store->store_id, 'mode' => $mode, 'amount_centavos' => 10000,
+            'period' => 'monthly', 'starts_on' => $today, 'status' => 'active', 'version' => 1,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $agreementId = DB::table('subscription_agreements')->where(['store_id' => $this->store->store_id, 'mode' => $mode])->value('id');
+        $makeBill = function (string $dueOn, bool $active = true) use ($agreementId, $mode, $today): int {
+            return DB::table('subscription_bills')->insertGetId([
+                'agreement_id' => $agreementId, 'store_id' => $this->store->store_id, 'mode' => $mode,
+                'amount_centavos' => 10000, 'period' => 'monthly', 'agreement_version' => 1,
+                'coverage_from' => $today, 'coverage_until' => $today, 'due_on' => $dueOn,
+                'active_period_key' => $active ? hash('sha256', (string) \Illuminate\Support\Str::uuid()) : null,
+                'actor_id' => $this->admin->id, 'created_at' => now(),
+            ]);
+        };
+        $paidBill = $makeBill($today);
+        $makeBill($today);
+        $makeBill(now('Asia/Manila')->subDay()->format('Y-m-d'));
+        $makeBill(now('Asia/Manila')->subDay()->format('Y-m-d'), false);
+        DB::table('subscription_payments')->insert([
+            'bill_id' => $paidBill, 'store_id' => $this->store->store_id, 'mode' => $mode,
+            'amount_centavos' => 10000, 'paid_on' => $today, 'method' => 'cash', 'evidence' => 'Fixture receipt',
+            'evidence_hash' => hash('sha256', 'Fixture receipt'), 'active_bill_key' => $paidBill,
+            'actor_id' => $this->admin->id, 'created_at' => now(),
+        ]);
+        $paymentId = DB::table('subscription_payments')->where('active_bill_key', $paidBill)->value('id');
+        DB::table('subscription_payment_verifications')->insert([
+            'payment_id' => $paymentId, 'actor_id' => $this->admin->id,
+            'reason' => 'Verified test receipt', 'created_at' => now(),
+        ]);
+        DB::table('subscription_agreements')->insert([
+            'store_id' => $this->otherStore->store_id, 'mode' => $otherMode, 'amount_centavos' => 10000,
+            'period' => 'monthly', 'starts_on' => $today, 'status' => 'active', 'version' => 1,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $otherAgreementId = DB::table('subscription_agreements')->where(['store_id' => $this->otherStore->store_id, 'mode' => $otherMode])->value('id');
+        DB::table('subscription_bills')->insert([
+            'agreement_id' => $otherAgreementId, 'store_id' => $this->otherStore->store_id, 'mode' => $otherMode,
+            'amount_centavos' => 10000, 'period' => 'monthly', 'agreement_version' => 1,
+            'coverage_from' => $today, 'coverage_until' => $today, 'due_on' => now('Asia/Manila')->subDay()->format('Y-m-d'),
+            'active_period_key' => hash('sha256', (string) \Illuminate\Support\Str::uuid()),
+            'actor_id' => $this->admin->id, 'created_at' => now(),
+        ]);
+        DB::table('incentive_budgets')->insert([
+            'store_id' => $this->store->store_id, 'mode' => $mode, 'available_centavos' => 12000,
+            'reserved_centavos' => 3400, 'disbursed_centavos' => 600, 'version' => 1,
+        ]);
+
+        $this->signIn($this->admin)->getJson($this->endpoint)->assertOk()
+            ->assertJsonPath('registered_stores', 2)->assertJsonPath('active_stores', 1)
+            ->assertJsonPath('paid_subscriptions', 1)->assertJsonPath('pending_subscriptions', 1)
+            ->assertJsonPath('overdue_subscriptions', 1)->assertJsonPath('incentive_available_centavos', 12000)
+            ->assertJsonPath('incentive_reserved_centavos', 3400)->assertJsonPath('incentive_disbursed_centavos', 600)
+            ->assertJsonPath('incentive_total_funding_centavos', 16000);
     }
 
     public function test_sales_use_manila_payment_confirmation_day_and_require_exact_evidence(): void

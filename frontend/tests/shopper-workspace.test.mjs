@@ -248,21 +248,54 @@ for (const method of ['cash_on_pickup', 'wallet', 'card']) test('Checkout requir
   assert.ok(body.idempotency_key); assert.equal(body.payment_status, undefined);
 });
 
-test('Admin dashboard shows loading, real zeros, and unavailable errors without sample growth or sales', async t => {
+test('Admin dashboard shows actual platform statistics and financial balances without supermarket sales', async t => {
   let finish;
   t.mock.method(globalThis, 'fetch', async () => new Promise(resolve => { finish = resolve; }));
   root = createRoot(document.getElementById('root'));
   await act(async () => root.render(createElement(MemoryRouter, null, createElement(AdminDashboard))));
   assert.ok(text().includes('Loading dashboard data...'));
-  const data = { role: 'admin', server_time: '2026-10-20T08:00:00Z', total_users: 0, active_orders: 0, low_stock_products: 0, cop_restricted_accounts: 0, todays_sales_centavos: 0, roles: [], low_stock_records: [], restricted_accounts: [],
-    ...Object.fromEntries(['todays_completed_sales_centavos','service_charge_pool_centavos','subscription_revenue_centavos','unallocated_subscription_centavos','incentive_contributions_centavos','incentive_available_centavos','incentive_reserved_centavos','incentive_unpaid_centavos','incentive_recorded_payouts_centavos','active_incentive_plans','service_fee_enabled_stores','financial_store_count'].map(key => [key, 0])),
+  const data = { role: 'admin', server_time: '2026-10-20T08:00:00Z', total_users: 12, registered_stores: 5, active_stores: 3,
+    paid_subscriptions: 2, pending_subscriptions: 3, overdue_subscriptions: 1, incentive_total_funding_centavos: 26000,
+    subscription_revenue_centavos: 100000, incentive_available_centavos: 8000, incentive_reserved_centavos: 14000, incentive_disbursed_centavos: 4000,
+    roles: [
+      { slug: 'admin', name: 'Admin', user_count: 1 },
+      { slug: 'supervisor', name: 'Supervisor', user_count: 3 },
+      { slug: 'inventory_worker', name: 'Inventory Worker', user_count: 2 },
+      { slug: 'shopper', name: 'Shopper', user_count: 6 },
+    ],
   };
   await act(async () => finish(json(data))); await settle();
-  assert.ok(text().includes('0.00')); assert.ok(text().includes('Verified Subscriptions')); assert.equal(text().includes('Not configured'), false);
-  assert.equal(text().includes('vs yesterday'), false); assert.equal(text().includes('125,340'), false); assert.equal(text().includes('Maria Santos'), false);
+  assert.ok(text().includes('Admin Dashboard')); assert.ok(text().includes('Registered Stores')); assert.ok(text().includes('5'));
+  assert.ok(text().includes('3 active')); assert.ok(text().includes('Paid')); assert.ok(text().includes('Pending')); assert.ok(text().includes('Overdue'));
+  assert.ok(text().includes('₱1,000.00')); assert.ok(text().includes('₱260.00')); assert.ok(text().includes('₱180.00'));
+  assert.ok(text().includes('₱80.00')); assert.ok(text().includes('₱140.00')); assert.ok(text().includes('₱40.00'));
+  assert.ok(text().includes('Users by role')); assert.ok(text().includes('Inventory Worker')); assert.ok(text().includes('Shopper'));
+  assert.equal(text().includes('Low Stock'), false); assert.equal(text().includes("Today's Sales"), false);
   t.mock.method(globalThis, 'fetch', async () => json({ message: 'Database unavailable' }, 503));
   await click(button('Refresh dashboard'));
-  assert.ok(text().includes('Database unavailable')); assert.ok(text().includes('Not available'));
+  assert.ok(text().includes('Database unavailable')); assert.equal(text().includes('Financial summary'), false);
+});
+
+test('Admin dashboard renders genuine zero totals and an empty role distribution', async t => {
+  const roles = [
+    { slug: 'admin', name: 'Admin', user_count: 0 },
+    { slug: 'supervisor', name: 'Supervisor', user_count: 0 },
+    { slug: 'inventory_worker', name: 'Inventory Worker', user_count: 0 },
+    { slug: 'shopper', name: 'Shopper', user_count: 0 },
+  ];
+  t.mock.method(globalThis, 'fetch', async () => json({
+    role: 'admin', total_users: 0, registered_stores: 0, active_stores: 0,
+    paid_subscriptions: 0, pending_subscriptions: 0, overdue_subscriptions: 0,
+    incentive_total_funding_centavos: 0, subscription_revenue_centavos: 0,
+    incentive_available_centavos: 0, incentive_reserved_centavos: 0, incentive_disbursed_centavos: 0, roles,
+  }));
+  root = createRoot(document.getElementById('root'));
+  await act(async () => root.render(createElement(MemoryRouter, null, createElement(AdminDashboard))));
+  await settle();
+  assert.ok(text().includes('Admin Dashboard')); assert.ok(text().includes('Registered Stores'));
+  assert.ok(text().includes('Users by role'));
+  assert.match(document.querySelector('[role="img"]').getAttribute('aria-label'), /Admin 0, Supervisor 0, Inventory Worker 0, Shopper 0/);
+  assert.equal(document.querySelector('[role="alert"]'), null);
 });
 
 test('transaction drill-down filters records by Philippine confirmation dates and supermarket', async t => {
