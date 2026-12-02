@@ -78,7 +78,7 @@ class OrderData
         ];
     }
 
-    private function pickupSummary(Order $order, bool $staff = false): array
+    public function pickupSummary(Order $order, bool $staff = false): array
     {
         $summary = [
             'enabled' => $order->pickup_window_start_at !== null,

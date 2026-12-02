@@ -61,6 +61,7 @@ function AppRoutes() {
 
       <Route element={<ProtectedRoute allowedRoles={['supervisor']}/>}>
         <Route path="/supervisor/*" element={<SupervisorApp />} />
+        <Route path="/staff/*" element={<SupervisorApp basePath="/staff" />} />
       </Route>
 
       <Route element={<ProtectedRoute allowedRoles={['admin']}/>}>

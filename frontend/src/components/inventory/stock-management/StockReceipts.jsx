@@ -3,7 +3,7 @@ import { decideStockReceipt } from '../../../services/api';
 import { sellingUnits } from '../../../services/product-units';
 import { formatCentavos } from '../../../services/money';
 
-function ReceiptDecision({ receipt, onSaved, onFailure }) {
+export function ReceiptDecision({ receipt, onSaved, onFailure, onPending }) {
   const [note, setNote] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -11,10 +11,10 @@ function ReceiptDecision({ receipt, onSaved, onFailure }) {
   async function decide(decision) {
     if (busy.current) return;
     if (decision === 'rejected' && !note.trim()) { setError('Enter a reason for rejection.'); return; }
-    busy.current = true; setPending(true); setError('');
+    busy.current = true; setPending(true); onPending?.(true); setError('');
     try { const result = await decideStockReceipt(receipt.id, decision, note.trim()); onSaved(result.message); }
     catch (failure) { setError(Object.values(failure.errors ?? {}).flat().join(' ') || failure.message); onFailure(failure); }
-    finally { busy.current = false; setPending(false); }
+    finally { busy.current = false; setPending(false); onPending?.(false); }
   }
   return <div className="mt-3 border-t pt-3">
     <label className="block text-sm">Reason / decision note (required for rejection)<textarea maxLength="1000" rows="2" disabled={pending} value={note} onChange={(event) => setNote(event.target.value)} className="mt-1 w-full rounded-lg border p-2" /></label>

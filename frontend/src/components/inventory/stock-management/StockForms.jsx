@@ -4,7 +4,7 @@ import { decideStockAdjustment, updateInventoryPolicy } from '../../../services/
 const inputClass = 'mt-1 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm';
 const buttonClass = 'rounded-lg bg-green-700 px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50';
 
-export function StockDecisionForm({ adjustment, onSaved, onFailure }) {
+export function StockDecisionForm({ adjustment, onSaved, onFailure, onPending }) {
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -18,6 +18,7 @@ export function StockDecisionForm({ adjustment, onSaved, onFailure }) {
     }
     saving.current = true;
     setPending(true);
+    onPending?.(true);
     setError('');
     try {
       const result = await decideStockAdjustment(adjustment.id, decision, note.trim());
@@ -28,6 +29,7 @@ export function StockDecisionForm({ adjustment, onSaved, onFailure }) {
     } finally {
       saving.current = false;
       setPending(false);
+      onPending?.(false);
     }
   }
 

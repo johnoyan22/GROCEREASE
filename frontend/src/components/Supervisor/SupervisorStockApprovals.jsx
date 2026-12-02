@@ -1,5 +1,5 @@
-import StockWorkspace from '../inventory/stock-management/StockWorkspace';
+import SupervisorApprovalQueue from './SupervisorApprovalQueue';
 
 export function SupervisorStockApprovals() {
-  return <StockWorkspace title="Stock Approvals" initialView="requests" supervisor />;
+  return <SupervisorApprovalQueue />;
 }

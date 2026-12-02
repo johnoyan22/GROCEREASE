@@ -307,6 +307,10 @@ Route::middleware(['auth:sanctum', 'verified', 'role:shopper'])->group(function 
 
 Route::get('/staff/orders', [OrderController::class, 'staffIndex'])
     ->middleware(['auth:sanctum', 'role:inventory_worker,supervisor'])->name('staff.orders.index');
+Route::get('/supervisor/order-queue', [\App\Http\Controllers\Api\SupervisorOrderController::class, 'index'])
+    ->middleware(['auth:sanctum','role:supervisor']);
+Route::get('/supervisor/order-queue/{order}', [\App\Http\Controllers\Api\SupervisorOrderController::class, 'show'])
+    ->whereNumber('order')->middleware(['auth:sanctum','role:supervisor']);
 Route::put('/staff/orders/{order}/preparation', [WorkerAssignmentController::class, 'prepare'])
     ->whereNumber('order')->middleware(['auth:sanctum', 'role:inventory_worker,supervisor', 'throttle:30,1,preparation:']);
 Route::put('/supervisor/orders/{order}/worker', [WorkerAssignmentController::class, 'assign'])

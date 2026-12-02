@@ -79,9 +79,9 @@ try {
     await generate.click();await page.getByRole('button',{name:'Next Saved grouped summary page',exact:true}).waitFor();expiredPdf=true;await exportButton.click();await page.getByRole('alert').filter({hasText:'expired'}).waitFor();assert.equal(await page.getByRole('region',{name:'Generated report',exact:true}).count(),0);
     if(role==='admin'){
       expiredPdf=false;await type.selectOption('financial');
-      const mode=page.getByLabel('Report payment mode',{exact:true});assert.deepEqual(await mode.locator('option').evaluateAll(nodes=>nodes.map(n=>n.value)),['actual','test']);assert.equal(await mode.inputValue(),'actual');
-      await generate.click();await page.getByRole('region',{name:'Generated report',exact:true}).waitFor();assert.equal(writes.at(-1).mode,'actual');
-      await mode.selectOption('test');assert.equal(await exportButton.isDisabled(),true);await generate.click();await page.getByRole('region',{name:'Generated report',exact:true}).waitFor();assert.equal(writes.at(-1).mode,'test');
+      assert.equal(await page.getByLabel('Report payment mode',{exact:true}).count(),0);
+      await generate.click();await page.getByRole('region',{name:'Generated report',exact:true}).waitFor();
+      assert.equal(Object.hasOwn(writes.at(-1),'mode'),false);
     }
     assert.deepEqual(errors,[]);await context.close();console.log(`PASS ${role} ${width}px: types/scope, snapshot pagination/totals, stale/reverted/late filters, empty state, PDF retry/download/expiry and overflow.`);
   }

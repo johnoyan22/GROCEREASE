@@ -2,7 +2,8 @@ import { useRef, useState } from 'react';
 import { getCategories, createCategory, updateCategory, deleteCategory } from '../../services/api';
 import useStorePage from '../../hooks/useStorePage';
 import useModalFocus from '../../hooks/useModalFocus';
-import StoreSelector from '../inventory/layout/StoreSelector';
+import InventoryPageHeader from '../inventory/shared/InventoryPageHeader';
+import RecordPager from '../inventory/shared/RecordPager';
 
 const button = 'shrink-0 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-40';
 const primary = 'rounded-xl bg-green-700 px-5 py-3 text-sm font-semibold text-white hover:bg-green-800 disabled:opacity-40';
@@ -47,8 +48,8 @@ export default function CategoryManagement() {
     finally { busy.current = false; setPending(null); }
   }
   return <div>
-    <div className="mb-5 flex flex-col justify-between gap-4 md:flex-row"><h1 className="text-2xl font-bold">Category Management</h1><StoreSelector store={state.store} loading={state.loading} error={state.error} /></div>
-    <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row"><div className="flex min-w-0 flex-1 flex-wrap gap-3"><input type="search" aria-label="Search categories" maxLength={100} placeholder="Search category name" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="min-w-0 flex-1 rounded-lg border bg-white p-2.5 text-sm" /><select aria-label="Category status filter" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className="rounded-lg border bg-white p-2.5 text-sm"><option value="">All</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div><button disabled={!state.store || Boolean(state.error)} onClick={() => setModal({ category: null })} className={primary}>+ Add Category</button></div>
+<InventoryPageHeader title="Category Management"><button disabled={!state.store || Boolean(state.error)} onClick={() => setModal({ category: null })} className={primary}>+ Add Category</button></InventoryPageHeader>
+    <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row"><div className="flex min-w-0 flex-1 flex-wrap gap-3"><input type="search" aria-label="Search categories" maxLength={100} placeholder="Search category name" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="min-w-0 flex-1 rounded-lg border bg-white p-2.5 text-sm" /><select aria-label="Category status filter" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className="rounded-lg border bg-white p-2.5 text-sm"><option value="">All</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div></div>
     {notice && <p role="status" className="mb-4 rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
     {(state.error || failure) && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{failure || state.error}<button onClick={state.reload} className="ml-3 underline">Retry</button></p>}
     {state.loading && <p role="status">Loading categories…</p>}
@@ -87,10 +88,7 @@ export default function CategoryManagement() {
             </tbody>
           </table>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 bg-gray-50/50 px-4 py-4 text-sm sm:px-6">
-          <p className="text-gray-600">Showing {meta.from ?? 0}–{meta.to ?? 0} of {meta.total} · Page {meta.current_page} of {meta.last_page}</p>
-          <div className="flex gap-2"><button className={button} disabled={meta.current_page <= 1} onClick={() => setPage(meta.current_page - 1)}>Previous</button><button className={button} disabled={meta.current_page >= meta.last_page} onClick={() => setPage(meta.current_page + 1)}>Next</button></div>
-        </div>
+        <RecordPager meta={meta} noun="categories" onChange={setPage} />
       </section>
     )}
     {modal && <CategoryModal {...modal} onClose={() => setModal(null)} onSaved={saved} />}

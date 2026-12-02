@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 
 const output = fileURLToPath(new URL('../../tmp/inventory-ui-browser/', import.meta.url));
 await mkdir(output, { recursive: true });
-const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
+const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' });
 await server.listen();
 const origin = server.resolvedUrls.local[0].replace(/\/$/, '');
 const store = { store_id: 1, store_name: 'QA Store', address: 'Mocked browser QA', status: 'active' };
@@ -49,8 +49,8 @@ try {
       if(path==='/api/reports/options')return respond({types:[{id:'availability',label:'Availability'}],from:'2026-11-01',until:'2026-11-28',store});
       if (path === '/sanctum/csrf-cookie') return respond({});
       if (path === '/api/inventory/items') return respond({ store, inventory: [] });
-      if (path === '/api/inventory/stock-adjustments') return respond({ store, adjustments });
-      if (path === '/api/inventory/stock-receipts') return respond({ store, receipts });
+      if (path === '/api/inventory/stock-adjustments') return respond({ store, adjustments, ...(url.searchParams.has('page')?{pagination:{current_page:1,last_page:1,total:adjustments.length,from:1,to:adjustments.length,per_page:10},pending_counts:{total:4,addition:1,correction:3}}:{}) });
+      if (path === '/api/inventory/stock-receipts') return respond({ store, receipts, ...(url.searchParams.has('page')?{pagination:{current_page:1,last_page:1,total:receipts.length,from:1,to:receipts.length,per_page:10},pending_counts:{total:4,addition:1,correction:3}}:{}) });
       if (path === '/api/inventory/low-stock') return respond({ store, inventory: [], pagination: { current_page: 1, last_page: 1, total: 0 } });
       if (path === '/api/staff/low-stock-notifications') return respond({ store, notifications: [], pagination: { current_page: 1, last_page: 1, total: 0 } });
       if (path === '/api/inventory/low-stock-reports') return respond({ store, reports: [] });
@@ -58,6 +58,8 @@ try {
       if (path === '/api/dashboard/summary') return respond({ store, role, products_managed: 2, inventory_records: 2,
         physical_units: 150, reserved_units: 2, available_units: 148, low_stock_products: 0, pending_stock_approvals: 3, active_orders: 1,
         stock_statuses: { in_stock: 2, low_stock: 0, out_of_stock: 0, inactive: 0 }, recent_adjustments: [], recent_reports: [], recent_activity: [] });
+      if(path==='/api/supervisor/order-queue')return respond({store,orders:[{...order,order_reference:'GE-ORD-00000090'}],pagination:{current_page:1,last_page:1,total:1,from:1,to:1,per_page:10}});
+      if(path==='/api/supervisor/order-queue/90')return respond({store,order:{...order,order_reference:'GE-ORD-00000090'}});
       if (path === '/api/staff/orders') return respond({ store, server_time: '2026-11-17T01:00:00Z', orders: [order] });
       if(path==='/api/supervisor/worker-options')return respond({store,records:{data:[{worker_id:5,full_name:'QA Picker',availability:'Available',busy_order_id:null}],current_page:1,last_page:1,total:1}});
       if (path === '/api/supervisor/workers') return respond({ store, workers: [{ worker_id: 5, full_name: 'QA Picker', work_type: 'picker_packer',
@@ -166,9 +168,10 @@ try {
     await page.goto(origin + '/inventory/orders'); await page.getByRole('heading', { name: 'Store Orders', exact: true }).waitFor();
     // The Supervisor retains the complete order/preparation UI and existing stock tabs.
     role = 'supervisor'; await page.goto(origin + '/supervisor/orders');
+    await page.getByRole('button',{name:'View details for GE-ORD-00000090',exact:true}).click();
     await page.getByRole('button', { name: 'Assign worker', exact: true }).waitFor();
     const accountLinks = page.locator('aside a').filter({ hasText: /^\s*(Notification|Profile|Logout)\s*$/ });
-    assert.deepEqual(await accountLinks.allTextContents().then((v) => v.map((t) => t.trim())), ['Notification', 'Profile', 'Logout']);
+    assert.deepEqual(await accountLinks.allTextContents().then((v) => v.map((t) => t.trim())), ['Logout']);
     await page.getByRole('combobox',{name:/Store worker/}).selectOption('5');
     await page.getByRole('button', { name: 'Assign worker', exact: true }).click();
     await page.getByRole('button', { name: 'Start preparing', exact: true }).click();
@@ -181,9 +184,8 @@ try {
     await page.getByRole('button', { name: 'Confirm pickup / QR or PIN', exact: true }).waitFor();
     await screenshot('supervisor-preparation');
     await page.goto(origin + '/supervisor/stock-approvals?section=addition');
-    await page.getByRole('heading', { name: 'Correction requests and decisions' }).waitFor();
-    assert.equal(await page.getByRole('group', { name: 'Stock request sections' }).count(), 0);
-    await page.getByRole('button', { name: 'Stock additions (1 pending)', exact: true }).click();
+    await page.getByRole('tab',{name:'Stock Additions',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Review addition #1',exact:true}).click();
     await page.getByRole('button', { name: 'Approve addition of 100 bottles', exact: true }).waitFor();
     assert.deepEqual(errors, []);
     await context.close(); console.log(`PASS: ${width}px Worker request URL/Back/refresh, navigation/bell/drawer, tracker audit and Supervisor preparation/pickup UI.`);

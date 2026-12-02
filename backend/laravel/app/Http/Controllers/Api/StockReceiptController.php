@@ -20,6 +20,11 @@ class StockReceiptController extends Controller
         return DB::transaction(function () use ($request, $access) {
             $context = $access->resolve($request->user(), ['inventory_worker', 'supervisor']);
             $request->validate($this->protectedFields());
+            if ($request->has('page')) {
+                $list=app(\App\Services\StockRequestListing::class)->page($request,StockReceipt::where('store_id',$context['store']->store_id),$context['store']->store_id,true);
+                return response()->json(['store'=>$context['store']->only(['store_id','store_name','logo_url']),
+                    'receipts'=>$list['rows']->map(fn($row)=>$this->data($row)), 'pagination'=>$list['pagination'],'pending_counts'=>$list['pending_counts']])->header('Cache-Control','no-store, private');
+            }
             $rows = StockReceipt::where('store_id', $context['store']->store_id)->orderByDesc('id')->get()->map(fn ($r) => $this->data($r));
             return response()->json(['store' => $context['store']->only(['store_id', 'store_name', 'logo_url']), 'receipts' => $rows])->header('Cache-Control', 'no-store, private');
         }, 3);

@@ -100,7 +100,7 @@ try {
     role = 'supervisor'; await page.goto(origin + '/supervisor/categories');
     await page.getByRole('heading', { name: 'Category Management', exact: true }).waitFor();
     await page.getByRole('button', { name: '+ Add Category', exact: true }).waitFor();
-    assert.equal(await page.locator('aside nav a').evaluateAll((links) => links.findIndex((a) => a.textContent === 'Category Management') - links.findIndex((a) => a.textContent === 'Store Products')), 1);
+    assert.equal(await page.locator('aside nav a').evaluateAll((links) => links.findIndex((a) => a.textContent === 'Categories') - links.findIndex((a) => a.textContent === 'Store Products')), 1);
     await page.getByRole('button', { name: 'Next', exact: true }).click(); await page.getByText(/Page 2 of 2/).waitFor();
     await page.getByLabel('Search categories').fill('Staples'); await page.getByRole('table').getByRole('paragraph').filter({ hasText: /^Staples$/ }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Delete Staples', exact: true }).count(), 0);

@@ -1,5 +1,5 @@
-import OrderWorkspace from '../orders/OrderWorkspace';
+import SupervisorOrderQueue from './SupervisorOrderQueue';
 
 export function SupervisorOrders() {
-  return <OrderWorkspace role="supervisor" title="Store Orders" />;
+  return <SupervisorOrderQueue />;
 }

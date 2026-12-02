@@ -53,12 +53,13 @@ class DashboardController extends Controller
             $adjustments = DB::table('stock_adjustments')->where('store_id', $storeId);
             $pendingCorrections = (clone $adjustments)->where('status', 'pending')->count();
             $pendingReceipts = DB::table('stock_receipts')->where('store_id', $storeId)->where('status', 'pending')->count();
+            $queues = app(\App\Services\SupervisorOrderQueue::class);
             return response()->json([...$base,
                 'store' => $context['store']->only(['store_id', 'store_name', 'logo_url', 'address']),
                 'active_orders' => (clone $orders)->count(), 'waiting_orders' => (clone $orders)->where('status', 'waiting')->count(),
                 'preparing_orders' => (clone $orders)->where('status', 'preparing')->count(),
-                'ready_orders' => (clone $orders)->where('status', 'ready_for_pickup')->count(),
-                'schedule_reviews' => Order::where('store_id', $storeId)->where('reservation_status', 'active')->where('pickup_schedule_review_required', true)->count(),
+                'ready_orders' => $role === 'supervisor' ? $queues->filter(Order::where('store_id',$storeId),'ready')->count() : (clone $orders)->where('status','ready_for_pickup')->count(),
+                'schedule_reviews' => $queues->filter(Order::where('store_id',$storeId),'schedule_reviews')->count(),
                 'busy_workers' => (clone $busy)->count(),
                 'available_workers' => DB::table('workers')->where('store_id', $storeId)->where('status', 'active')->count() - (clone $busy)->count(),
                 'products_managed' => $active->count(), 'inventory_records' => $inventory->count(),

@@ -35,19 +35,19 @@
   .shopper-app #shopper-content { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
 }
 
-.inventory-app { overflow-wrap: anywhere; }
-.inventory-app :where(button, a, input, select, textarea, summary):focus-visible {
+:where(.inventory-app, .supervisor-app) { overflow-wrap: anywhere; }
+:where(.inventory-app, .supervisor-app) :where(button, a, input, select, textarea, summary):focus-visible {
   outline: 2px solid #15803d;
   outline-offset: 3px;
 }
-.inventory-app :where(button, input:not([type="checkbox"]):not([type="radio"]), select) {
+:where(.inventory-app, .supervisor-app) :where(button, input:not([type="checkbox"]):not([type="radio"]), select) {
   min-height: 2.5rem;
   touch-action: manipulation;
 }
-.inventory-app :where(input, select, textarea) { max-width: 100%; min-width: 0; }
-.inventory-app .inventory-records :where(th, td) { overflow-wrap: anywhere; }
+:where(.inventory-app, .supervisor-app) :where(input, select, textarea) { max-width: 100%; min-width: 0; }
+:where(.inventory-app, .supervisor-app) .inventory-records :where(th, td) { overflow-wrap: anywhere; }
 @media screen and (max-width: 639px) {
-  .inventory-app :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { font-size: 1rem; }
+  :where(.inventory-app, .supervisor-app) :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { font-size: 1rem; }
 }
 
 @media screen and (max-width: 639px) {

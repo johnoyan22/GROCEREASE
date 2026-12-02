@@ -1,5 +1,5 @@
-import TransactionRecords from '../orders/TransactionRecords';
+import SupervisorTransactions from './SupervisorTransactions';
 
 export function SupervisorDigitalPayments() {
-  return <TransactionRecords role="supervisor" />;
+  return <SupervisorTransactions />;
 }

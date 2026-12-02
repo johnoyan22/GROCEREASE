@@ -341,6 +341,17 @@ export function getCorrectionBatches({ page = 1, search = '', product = '', cond
 export function getStockAdjustments({ signal } = {}) {
   return sendRequest('/inventory/stock-adjustments', { signal });
 }
+export function getSupervisorStockAdditions(query) { return supervisorRequests('stock-receipts',query); }
+export function getSupervisorStockCorrections(query) { return supervisorRequests('stock-adjustments',query); }
+function supervisorRequests(type,{page=1,search='',status='pending',signal}={}) {
+  const params=new URLSearchParams({page:String(page),search,request_status:status});
+  return sendRequest('/inventory/'+type+'?'+params,{signal,cache:'no-store'});
+}
+export function getSupervisorOrders({page=1,search='',queue='active',status='',case_status='all',signal}={}) {
+  const params=new URLSearchParams({page:String(page),search,queue,case_status});if(status)params.set('status',status);
+  return sendRequest('/supervisor/order-queue?'+params,{signal,cache:'no-store'});
+}
+export function getSupervisorOrder(id,{signal,resolutionOnly=false}={}) {return sendRequest('/supervisor/order-queue/'+encodeURIComponent(id)+(resolutionOnly?'?resolution_only=1':''),{signal,cache:'no-store'});}
 
 export function getStockReceipts({ signal } = {}) {
   return sendRequest('/inventory/stock-receipts', { signal });

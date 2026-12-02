@@ -11,7 +11,7 @@ function receivedDates(product) {
   return [...new Set((product.batches??[]).filter(batch=>batch.remaining_quantity>0&&batch.status==='active'&&(product.nearest_expiry?batch.expiry_date===product.nearest_expiry:!batch.expiry_date)).map(batch=>batch.received_date||'Unknown'))].join(', ') || (product.hard_stock_qty>0?'Unknown':'—');
 }
 
-export default function InventoryProductTable({ products, filterKey, onEdit, stock = false }) {
+export default function InventoryProductTable({ products, filterKey, onEdit, stock = false, supervisor = false, onReload }) {
   const [paging,setPaging]=useState({key:filterKey,page:1}), [details,setDetails]=useState(null);
   const meta=recordPage(products.length,paging.key===filterKey?paging.page:1);
   const cells=products.slice((meta.current_page-1)*meta.per_page,meta.current_page*meta.per_page);
@@ -30,6 +30,6 @@ export default function InventoryProductTable({ products, filterKey, onEdit, sto
     </table></div>
     {!products.length&&<p className="p-6 text-sm text-gray-600">No matching store products.</p>}
     <RecordPager meta={meta} noun="products" onChange={page=>setPaging({key:filterKey,page})} />
-    {details&&<ProductDetailsModal key={details.store_inventory_id} product={details} onClose={()=>setDetails(null)} />}
+    {details&&<ProductDetailsModal key={details.store_inventory_id} product={details} supervisor={supervisor} onClose={()=>setDetails(null)} onSaved={message=>{setDetails(null);onReload?.(message);}} />}
   </section>;
 }

@@ -13,9 +13,9 @@ export default function OrderResolution({ order, onSaved, onFailure }) {
   const [hours, setHours] = useState(null);
   const [hoursError, setHoursError] = useState('');
   const busy = useRef(false);
-  const canReschedule = ['waiting', 'preparing', 'ready_for_pickup'].includes(order.status) && ['awaiting_preparation', 'claimable'].includes(order.claim_status) && !order.pickup.verified_at;
-  const canResell = order.claim_status === 'no_show' && order.reservation_status === 'active' && order.payment_status === 'unpaid';
-  const needsRefundReview = order.claim_status === 'unclaimed_pending_resolution' && order.refund_status === 'pending_decision';
+  const canReschedule = order.operations?.can_reschedule ?? (['waiting', 'preparing', 'ready_for_pickup'].includes(order.status) && ['awaiting_preparation', 'claimable'].includes(order.claim_status) && !order.pickup.verified_at);
+  const canResell = order.operations?.can_resell ?? (order.claim_status === 'no_show' && order.reservation_status === 'active' && order.payment_status === 'unpaid');
+  const needsRefundReview = order.operations?.can_request_refund_review ?? (order.claim_status === 'unclaimed_pending_resolution' && order.payment_status === 'paid' && order.refund_status === 'pending_decision');
   const bounds = pickupWindowBounds(hours, selection.pickup_start);
 
   useEffect(function () {

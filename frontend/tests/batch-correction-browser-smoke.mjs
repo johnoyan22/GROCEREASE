@@ -58,7 +58,7 @@ try {
       if (path === '/api/inventory/stock-receipts') return respond({ store, receipts: [] });
       if (path === '/api/inventory/low-stock-reports') return respond({ store, reports: [] });
       if (path === '/api/inventory/availability-history') return respond({ store, history: [] });
-      if (path === '/api/inventory/stock-adjustments') return respond({ store, adjustments: [{ id: 71, inventory_batch_id: 24, batch_no: 'B-000024',
+      if (path === '/api/inventory/stock-adjustments') return respond({ store, pagination:{current_page:1,last_page:1,total:2,from:1,to:2,per_page:10},pending_counts:{addition:0,correction:2,total:2}, adjustments: [{ id: 71, inventory_batch_id: 24, batch_no: 'B-000024',
         product_name: 'Water', sku: 'WATER-QA', observed_remaining_quantity: 50, requested_remaining_quantity: 40, quantity_change: -10,
         current_remaining_quantity: 50, current_allocated_quantity: 2, observed_allocated_quantity: 2, status: 'pending',
         received_date: '2026-11-10', expiry_date: '2027-01-01', stock_condition: 'expired', reason: 'Recount confirmed', requested_by_name: 'QA Worker' },
@@ -168,9 +168,10 @@ try {
     // Supervisor reviews use the existing Corrections tab, retaining historical labeling.
     role = 'supervisor';
     await page.goto(origin + '/supervisor/stock-approvals');
-    await page.getByRole('button', { name: /Corrections/ }).click();
-    await page.getByText('B-000024 · expired', { exact: true }).waitFor();
-    await page.getByText('Historical whole-product correction', { exact: true }).waitFor();
+    await page.getByRole('tab',{name:'Count Corrections',exact:true}).click();
+    await page.getByText('B-000024',{exact:true}).waitFor();
+    await page.getByText('Historical request',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Review correction #1',exact:true}).click();
     assert.equal(await page.getByRole('button', { name: 'Approve count 95', exact: true }).isDisabled(), true);
     await screenshot('review');
     assert.deepEqual(failures, []);

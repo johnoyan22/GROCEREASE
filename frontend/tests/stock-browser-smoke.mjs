@@ -64,7 +64,7 @@ try {
         await new Promise((resolve) => setTimeout(resolve, 150));
         return respond({ message: 'Stock addition submitted for Supervisor approval. Stock is unchanged.' }, 201);
       }
-      if (path === '/api/inventory/stock-receipts') return respond({ store, receipts });
+      if (path === '/api/inventory/stock-receipts') {const rows=url.searchParams.get('request_status')?receipts.filter(r=>r.status===url.searchParams.get('request_status')):receipts;return respond({store,receipts:rows,pagination:{current_page:1,last_page:1,total:rows.length,from:rows.length?1:0,to:rows.length,per_page:10},pending_counts:{addition:rows.filter(r=>r.status==='pending').length,correction:0,total:rows.filter(r=>r.status==='pending').length}});}
       if (path === '/api/inventory/stock-adjustments') return respond({ store, adjustments: [] });
       if (path === '/api/inventory/low-stock-reports') return respond({ store, reports: [] });
       if (path === '/api/inventory/availability-history') return respond({ store, history: [] });
@@ -221,11 +221,11 @@ try {
     const policy = calls.find((call) => call.path.endsWith('/policy'));
     assert.deepEqual(policy.body, { max_per_order: 50, low_stock_threshold: 0 });
     await page.goto(origin+'/supervisor/stock-approvals');
-    await page.getByRole('button', { name: 'Stock additions (1 pending)', exact: true }).click();
+    await page.getByRole('button',{name:'Review addition #'+receipt.id,exact:true}).click();
     await page.getByRole('button', { name: 'Approve addition of 100 bottles', exact: true }).waitFor();
     await screenshot('approval');
     await page.getByRole('button', { name: 'Approve addition of 100 bottles', exact: true }).click();
-    await page.getByRole('button', { name: 'Stock additions (0 pending)', exact: true }).waitFor();
+    await page.getByLabel('Pending approval total').filter({hasText:'0 pending approvals'}).waitFor();
     await context.close();
     console.log(`PASS ${width}px: 100 batches/20 pages, filters/reset, count changes, failure/retry/stale responses, focus/Escape, receiving and policy regressions.`);
   }

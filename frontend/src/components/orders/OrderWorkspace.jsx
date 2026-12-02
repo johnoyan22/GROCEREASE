@@ -15,7 +15,7 @@ const labels = { waiting: 'Waiting', preparing: 'Preparing', ready_for_pickup: '
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
 const localTime = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' });
 
-function OrderCard({ order, role, workers, onSaved, onFailure, onOpenPickup }) {
+export function OrderCard({ order, role, workers, onSaved, onFailure, onOpenPickup }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -31,6 +31,7 @@ function OrderCard({ order, role, workers, onSaved, onFailure, onOpenPickup }) {
   if (order.status === 'waiting') canChangeStatus = order.assignments.some(function (entry) { return entry.status === 'assigned'; });
   if (order.status === 'preparing') canChangeStatus = order.assignments.some(function (entry) { return entry.status === 'completed'; }) && order.items.every(function (item) { return item.prepared_qty === item.quantity; });
   if (order.status === 'preparing' && order.pickup_schedule_review_required) canChangeStatus = false;
+  if (order.payment_method === 'digital' && order.payment_status !== 'paid') canChangeStatus = false;
 
   async function perform(action) {
     if (busy.current) return;
@@ -74,7 +75,7 @@ function OrderCard({ order, role, workers, onSaved, onFailure, onOpenPickup }) {
       {order.status === 'ready_for_pickup' && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Final release requires confirmed payment, verified claimant, and recorded physical handover.</p>}
       <details className="mt-4 text-sm"><summary className="cursor-pointer font-semibold">Order status history</summary><ol className="mt-3 space-y-2">{order.history.map(function (entry) { return <li key={entry.id}>{new Date(entry.created_at).toLocaleString('en-PH')} · {labels[entry.previous_status] ?? 'Placed'} → {labels[entry.new_status]} · User #{entry.changed_by_user_id}<p className="whitespace-pre-wrap break-words text-xs text-gray-500">{entry.note}</p></li>; })}</ol></details>
       {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
-      <OrderPreparation order={order} role={role} workers={workers} onSaved={onSaved} onFailure={onFailure} />
+      {order.payment_method !== 'digital' || order.payment_status === 'paid' ? <OrderPreparation order={order} role={role} workers={workers} onSaved={onSaved} onFailure={onFailure} /> : <p className="mt-4 text-sm text-amber-900">Await verified digital payment before preparation.</p>}
       {role === 'supervisor' && nextStatus && <button type="button" disabled={pending || !canChangeStatus} onClick={function () { perform('status'); }} className="mt-4 rounded-lg bg-green-700 px-4 py-2 text-sm text-white disabled:opacity-50">{pending ? 'Updating...' : actionLabel}</button>}
       <OrderPickup order={order} role={role} onOpenPickup={onOpenPickup} onFailure={onFailure} />
       {role === 'supervisor' && <OrderResolution order={order} onSaved={onSaved} onFailure={onFailure} />}

@@ -31,6 +31,12 @@ class StockAdjustmentController extends Controller
             $context = $this->access->resolve($request->user(), ['inventory_worker', 'supervisor']);
             $request->validate($this->protectedFields());
             $this->requireStockSchema();
+            if ($request->has('page')) {
+                $list=app(\App\Services\StockRequestListing::class)->page($request,StockAdjustment::where('store_id',$context['store']->store_id)
+                    ->with(['inventory.product','batch','requestedBy.profile','decidedBy.profile']),$context['store']->store_id,false);
+                return response()->json(['store'=>$context['store']->only(['store_id','store_name','logo_url']),
+                    'adjustments'=>$list['rows']->map(fn($row)=>$this->adjustmentData($row)), 'pagination'=>$list['pagination'],'pending_counts'=>$list['pending_counts']])->header('Cache-Control','no-store, private');
+            }
             $adjustments = StockAdjustment::where('store_id', $context['store']->store_id)
                 ->with(['inventory.product', 'batch', 'requestedBy.profile', 'decidedBy.profile'])->orderByDesc('id')->get();
             $rows = [];

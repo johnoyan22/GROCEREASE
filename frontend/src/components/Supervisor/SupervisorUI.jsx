@@ -5,7 +5,7 @@
 
 import { useMemo, useState } from 'react'
 import { ChevronDown, Home, Search } from 'lucide-react'
-import StoreSelector from '../inventory/layout/StoreSelector'
+import InventoryPageHeader from '../inventory/shared/InventoryPageHeader'
 
 // ---------- layout bits ----------
 
@@ -28,16 +28,7 @@ export function StorePicker({ storeName, storeAddress }) {
 }
 
 export function PageHeader({ title, subtitle }) {
-  return (
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <p className="text-xs font-semibold text-green-700">Supervisor</p>
-        <h1 className="font-serif text-3xl text-slate-900">{title}</h1>
-        {subtitle ? <p className="mt-1 max-w-2xl text-sm text-slate-500">{subtitle}</p> : null}
-      </div>
-      <StoreSelector />
-    </div>
-  )
+  return <InventoryPageHeader title={title} description={subtitle} />
 }
 
 export function StatCard({ icon: Icon, label, value, hint, hintTone = 'green' }) {
