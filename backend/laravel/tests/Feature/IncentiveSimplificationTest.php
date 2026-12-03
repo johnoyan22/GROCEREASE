@@ -11,6 +11,7 @@ use Tests\Support\TransactionTestCase;
 
 class IncentiveSimplificationTest extends TransactionTestCase
 {
+    protected bool $legacyPreparation = true;
     protected function setUp(): void
     {
         parent::setUp(); config(['demo.enabled' => true]);

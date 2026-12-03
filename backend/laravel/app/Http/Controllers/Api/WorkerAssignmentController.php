@@ -35,6 +35,8 @@ class WorkerAssignmentController extends Controller
             abort_if($busy, 409, 'This worker is Busy with an active order. Refresh the available workers.');
             $compatible = ['picker' => ['picking'], 'packer' => ['packing'], 'picker_packer' => ['picking', 'packing', 'picking_packing']][$worker->work_type];
             $task = $validated['task_type'] ?? ['picker' => 'picking', 'packer' => 'packing', 'picker_packer' => 'picking_packing'][$worker->work_type];
+            abort_if($record->usesSinglePreparer() && ($worker->work_type !== 'picker_packer' || $task !== 'picking_packing'),
+                422, 'Assign one Picker/Packer to prepare this order.');
             abort_unless(in_array($task, $compatible, true), 422, 'This responsibility is incompatible with the worker role.');
             $roles = WorkerDelegation::roles($task);
             abort_if(DB::table('worker_role_contributions')->where('order_id', $record->order_id)->whereIn('role', $roles)->lockForUpdate()->first(), 409, 'A verified contributor cannot be replaced. Assign only unfinished responsibilities.');
@@ -60,7 +62,8 @@ class WorkerAssignmentController extends Controller
 
     public function complete(Request $request, int $order, StoreStaffAccess $access, WorkerDelegation $delegation, OrderData $data): JsonResponse
     {
-        $validated = $request->validate(['role' => ['required', Rule::in(['picking', 'packing'])], 'packing_confirmed' => ['exclude_unless:role,packing', 'required', 'accepted'],
+        $validated = $request->validate(['role' => ['required', Rule::in(['picking', 'packing', 'preparation'])],
+            'packing_confirmed' => ['exclude_if:role,picking', 'required', 'accepted'],
             'completion_note' => ['nullable', 'string', 'max:500'], 'completed_by_user_id' => ['prohibited'], 'store_id' => ['prohibited']]);
         return DB::transaction(function () use ($request, $order, $access, $delegation, $data, $validated) {
             $context = $access->resolve($request->user(), ['supervisor']);
@@ -68,22 +71,27 @@ class WorkerAssignmentController extends Controller
             $record = Order::where('store_id', $context['store']->store_id)->whereKey($order)->lockForUpdate()->firstOrFail();
             abort_unless($record->status === 'preparing', 409, 'Only a Preparing order can finish its preparation task.');
             $role = $validated['role'];
-            abort_if(DB::table('worker_role_contributions')->where(['order_id' => $record->order_id, 'role' => $role])->lockForUpdate()->first(), 409, 'This contribution is already verified.');
-            $active = DB::table('active_order_worker_roles')->where(['order_id' => $record->order_id, 'role' => $role])->lockForUpdate()->first();
-            abort_unless($active, 409, 'Assign the missing role before reviewing it. Legacy completion alone is not role verification.');
+            abort_if($role === 'preparation' && !$record->usesSinglePreparer(), 422, 'Review separate responsibilities on this order.');
+            $roles = $role === 'preparation' ? ['picking', 'packing'] : [$role];
+            abort_if(DB::table('worker_role_contributions')->where('order_id', $record->order_id)->whereIn('role', $roles)->lockForUpdate()->first(), 409, 'This contribution is already verified.');
+            $active = DB::table('active_order_worker_roles')->where('order_id', $record->order_id)->whereIn('role', $roles)->lockForUpdate()->get();
+            abort_unless($active->count() === count($roles) && $active->pluck('assignment_id')->unique()->count() === 1,
+                409, 'Assign the required preparation responsibilities before reviewing them.');
             if ($role === 'packing') abort_unless(DB::table('worker_role_contributions')->where(['order_id' => $record->order_id, 'role' => 'picking'])->lockForUpdate()->first(), 409, 'Verify picking before reviewing packing.');
             foreach ($record->items()->orderBy('order_item_id')->lockForUpdate()->get() as $item) {
                 $inventory = $access->inventory($context['store'], $item->store_inventory_id);
                 app(\App\Services\BatchStock::class)->validateItem($inventory, $item);
                 abort_unless($item->prepared_qty === $item->quantity, 409, 'Complete the digital item checklist before reviewing preparation.');
             }
-            $assignment = WorkerAssignment::whereKey($active->assignment_id)->lockForUpdate()->firstOrFail();
-            DB::table('worker_role_contributions')->insert(['order_id' => $record->order_id, 'assignment_id' => $assignment->assignment_id,
-                'worker_id' => $assignment->worker_id, 'worker_name' => $assignment->worker_name, 'role' => $role,
-                'verified_by_user_id' => $context['user']->id, 'verified_at' => now(), 'note' => $validated['completion_note'] ?? null]);
+            $assignment = WorkerAssignment::whereKey($active->first()->assignment_id)->lockForUpdate()->firstOrFail();
+            foreach ($roles as $reviewedRole) {
+                DB::table('worker_role_contributions')->insert(['order_id' => $record->order_id, 'assignment_id' => $assignment->assignment_id,
+                    'worker_id' => $assignment->worker_id, 'worker_name' => $assignment->worker_name, 'role' => $reviewedRole,
+                    'verified_by_user_id' => $context['user']->id, 'verified_at' => now(), 'note' => $validated['completion_note'] ?? null]);
+            }
             $assignment->completion_note = $validated['completion_note'] ?? null;
             $assignment->save();
-            DB::table('active_order_worker_roles')->where(['order_id' => $record->order_id, 'role' => $role])->delete();
+            DB::table('active_order_worker_roles')->where('order_id', $record->order_id)->whereIn('role', $roles)->delete();
             $delegation->finish($assignment->assignment_id, $context['user']->id);
             return response()->json(['message' => ucfirst($role).' verified. Earnings require successful paid handover.', 'order' => $data->present($record, true)]);
         }, 3);
@@ -91,8 +99,9 @@ class WorkerAssignmentController extends Controller
 
     public function prepare(Request $request, int $order, StoreStaffAccess $access, WorkerDelegation $delegation, OrderData $data): JsonResponse
     {
-        $validated = $request->validate(['items' => ['required', 'array', 'min:1', 'max:100'], 'items.*' => ['array:order_item_id,prepared_qty'],
+        $validated = $request->validate(['items' => ['required', 'array', 'min:1', 'max:100'], 'items.*' => ['array:order_item_id,prepared_qty,substitution_note'],
             'items.*.order_item_id' => ['required', 'integer', 'distinct'], 'items.*.prepared_qty' => ['required', 'integer', 'min:0', 'max:2147483647'],
+            'items.*.substitution_note' => ['nullable', 'string', 'max:500'],
             'store_id' => ['prohibited'], 'prepared_by_user_id' => ['prohibited'], 'status' => ['prohibited']]);
         return DB::transaction(function () use ($request, $order, $access, $delegation, $data, $validated) {
             $context = $access->resolve($request->user(), ['inventory_worker', 'supervisor']);
@@ -107,9 +116,15 @@ class WorkerAssignmentController extends Controller
                 app(\App\Services\BatchStock::class)->validateItem($inventory, $item);
                 $quantity = (int) $requested['prepared_qty'];
                 abort_if($quantity > $item->quantity, 422, 'Prepared quantity cannot exceed the ordered quantity.');
-                if ($item->prepared_qty === $quantity) continue;
+                $note = trim($requested['substitution_note'] ?? '');
+                if ($item->prepared_qty === $quantity) {
+                    if ($note === '') continue;
+                    $last = DB::table('order_preparation_logs')->where('order_item_id', $item->order_item_id)->orderByDesc('id')->first();
+                    if ($last && $last->substitution_note === $note && (int) $last->recorded_by_user_id === $context['user']->id) continue;
+                }
                 DB::table('order_preparation_logs')->insert(['order_item_id' => $item->order_item_id, 'recorded_by_user_id' => $context['user']->id,
-                    'previous_qty' => $item->prepared_qty, 'prepared_qty' => $quantity, 'created_at' => now(), 'updated_at' => now()]);
+                    'previous_qty' => $item->prepared_qty, 'prepared_qty' => $quantity, 'substitution_note' => $note !== '' ? $note : null,
+                    'created_at' => now(), 'updated_at' => now()]);
                 $item->prepared_qty = $quantity;
                 $item->prepared_by_user_id = $context['user']->id;
                 $item->prepared_at = now();

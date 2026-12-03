@@ -75,7 +75,7 @@ export default function AdminDashboard() {
               <FinancialRow label="Reserved funds" value={amount('incentive_reserved_centavos')} />
               <FinancialRow label="Recorded disbursements" value={amount('incentive_disbursed_centavos')} />
             </dl>
-            <p className="mt-3 text-xs text-gray-500">Receipts are not supermarket sales or profit. Reserved funds include earned-unpaid rewards.</p>
+            <p className="mt-3 text-xs text-gray-500">Subscription receipts are separate from supermarket sales. Worker earnings may exceed the funds reserved for settlement.</p>
           </article>
         </section>
       </>}

@@ -29,7 +29,7 @@ try{
         const body=req.postDataJSON();writes.push({path,body});assert.equal(body.mode,undefined);assert.equal(body.actor_id,undefined);
         if(path.endsWith('/paid_subscription')){
           bill={id:8,amount_centavos:100000,coverage_from:body.coverage_from,coverage_until:'2026-12-28',due_on:body.due_on,status:'paid',payment_id:9,verified_at:'2026-11-29 00:00:00'};
-          payment={id:9,version:2,amount_centavos:100000,paid_on:body.paid_on,method:body.method,evidence:body.evidence,verified_at:'2026-11-29 00:00:00',unallocated_centavos:99850};
+          payment={id:9,version:2,amount_centavos:100000,paid_on:body.paid_on,method:body.method,evidence:body.evidence,verified_at:'2026-11-29 00:00:00',unallocated_centavos:100000};
           rule={plan:{id:3,version:3},effective:{rate_centavos:50},available_for_new_orders_centavos:150};
           if(uncertain){uncertain=false;return route.abort('failed');}
         }
@@ -51,14 +51,16 @@ try{
     await page.getByText('Deployment accounting mode: Test / Sandbox',{exact:true}).waitFor();
     assert.ok(reads.some(value=>value.includes('/financial/1?section=subscriptions&page=1')));
     await page.getByRole('button',{name:'Record Paid Subscription',exact:true}).click();
-    await page.getByLabel('Allocate to worker incentives (\u20b1)').fill('1.50');await page.getByLabel('Initial amount per credit (\u20b1)').fill('0.50');
-    await page.getByText(/Covers 3 full orders/).waitFor();await page.getByLabel('Receipt reference').fill('Fixture subscription reference');await page.getByLabel('Reason',{exact:true}).fill('Approved receipt and allocation');
+    await page.getByLabel('Receipt reference').fill('Fixture subscription reference');
+    await page.getByLabel('Reason',{exact:true}).fill('Approved receipt');
     await page.getByRole('dialog').getByRole('button',{name:'Record Paid Subscription',exact:true}).click();await page.getByRole('button',{name:'Retry same request',exact:true}).waitFor();
     const savedKey=writes.at(-1).body.idempotency_key;assert.equal(await page.getByLabel('Receipt reference').isDisabled(),true);
-    await page.getByRole('button',{name:'Retry same request',exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});assert.equal(writes.at(-1).body.idempotency_key,savedKey);assert.equal(writes.at(-1).body.rate,'0.50');
-    await page.getByRole('button',{name:'Payments / history',exact:true}).click();await page.getByRole('button',{name:'Allocate funds',exact:true}).click();
-    await page.getByLabel('Allocate to worker incentives (\u20b1)').fill('0.50');await page.getByText(/Covers 1 full orders/).waitFor();await page.getByLabel('Reason',{exact:true}).fill('Later approved allocation');
-    await page.getByRole('dialog').getByRole('button',{name:'Allocate funds',exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});assert.equal(writes.at(-1).body.id,9);
+    await page.getByRole('button',{name:'Retry same request',exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});
+    assert.equal(writes.at(-1).body.idempotency_key,savedKey);assert.equal(writes.at(-1).body.allocation,'0.00');
+    await page.getByRole('button',{name:'Payments / history',exact:true}).click();
+    const allocate=page.getByRole('link',{name:'Allocate proceeds in Worker Incentives',exact:true});
+    await allocate.waitFor();assert.equal(await allocate.getAttribute('href'),'/admin/worker-incentives?store=1&tab=rules');
+    await page.getByRole('button',{name:'Close dialog',exact:true}).click();
     await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Edit suggested markup',exact:true}).click();
     await page.getByLabel('Suggested markup (%)').fill('20');await page.getByLabel('Store approval / reference').fill('Store-approved markup');await page.getByLabel('Reason',{exact:true}).fill('Approved optional suggestion');
     await page.getByRole('button',{name:'Save markup',exact:true}).click();await page.getByRole('dialog').waitFor({state:'detached'});assert.equal(writes.at(-1).body.rate_bps,2000);
@@ -78,6 +80,6 @@ try{
     await mode.selectOption('test');await testRead;
     assert.ok(reads.some(value=>value.includes('/financial/1?mode=actual')));
     assert.ok(reads.some(value=>value.includes('/financial/1?mode=test')));
-    assert.deepEqual(errors,[]);console.log('PASS: paid receipt/allocation, uncertain retry, later allocation, percentage settings, store search and 96 to 95 price override at '+width+'px.');await context.close();
+    assert.deepEqual(errors,[]);console.log('PASS: paid receipt, uncertain retry, allocation link, percentage settings, store search and 96 to 95 price override at '+width+'px.');await context.close();
   }
 }finally{await browser?.close();await server.close();}

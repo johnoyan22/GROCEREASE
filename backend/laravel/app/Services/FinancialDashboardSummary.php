@@ -4,7 +4,7 @@ namespace App\Services;
 
 use Illuminate\Support\Facades\DB;
 
-/** Read-only ledger figures. Reserved funding already includes earned-unpaid obligations. */
+/** Read-only funding and earning totals, each measured from its own ledger. */
 class FinancialDashboardSummary
 {
     public function read(): array
@@ -33,6 +33,6 @@ class FinancialDashboardSummary
             'incentive_earned_centavos' => $earned, 'incentive_unpaid_centavos' => $unpaid, 'incentive_recorded_payouts_centavos' => $paid,
             'active_incentive_plans' => DB::table('worker_incentive_plans')->where(['mode' => $mode, 'status' => 'active'])->count(),
             'service_fee_enabled_stores' => $feesEnabled, 'financial_store_count' => $stores->count(),
-            'financial_basis' => 'Subscription figures include verified, unreversed receipts across all stores. Incentive figures show current funding; unpaid rewards are already included in reserved funding. Unallocated receipts are not profit. Service charges are shown separately for today.'];
+            'financial_basis' => 'Subscription figures include verified, unreversed receipts across all stores. Unpaid earnings may exceed reserved funding. Service charges are shown separately for today.'];
     }
 }

@@ -2,7 +2,8 @@ import LegacyAccountingHistory from '../../components/LegacyAccountingHistory';
 import { channelLabel, providerLabel } from '../../services/payments';
 import { useEffect, useRef, useState } from 'react';
 import { StoreSearch } from '../../components/worker-incentives/WorkerIncentiveWorkspace';
-import { ratePreview } from '../../services/worker-incentives';
+import RecordTable from '../../components/admin/RecordTable';
+import RecordPager from '../../components/inventory/shared/RecordPager';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getFinancialBill, getFinancialOptions, getFinancialWorkspace, postFinancial } from '../../services/api';
 import { financialKey, financialPayload, phpInput } from '../../services/financial';
@@ -23,10 +24,10 @@ function Dialog({ title, busy, close, children }) {
   </dialog>;
 }
 function Pages({ records, onPage, disabled }) {
-  return records && <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm"><p>{records.total} records | Page {records.current_page} of {records.last_page}</p><div className="flex gap-2"><button type="button" disabled={disabled || records.current_page <= 1} onClick={() => onPage(records.current_page - 1)} className={secondary}>Previous</button><button type="button" disabled={disabled || records.current_page >= records.last_page} onClick={() => onPage(records.current_page + 1)} className={secondary}>Next</button></div></div>;
+  return <RecordPager meta={records} onChange={onPage} disabled={disabled} />;
 }
 function Table({ columns, rows, render }) {
-  return rows.length ? <div className="overflow-x-auto rounded-lg border border-slate-200"><table className="w-full min-w-[620px] text-left text-sm"><thead><tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">{columns.map(c => <th key={c} scope="col" className="px-3 py-3 font-semibold">{c}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{rows.map(render)}</tbody></table></div> : <p className="py-8 text-sm text-gray-600">No records in this store.</p>;
+  return <RecordTable columns={columns}>{rows.length ? rows.map(render) : <tr><td colSpan={columns.length}>No matching records in this store.</td></tr>}</RecordTable>;
 }
 
 export default function FinancialSetup() {
@@ -36,6 +37,7 @@ export default function FinancialSetup() {
   const mode = options?.accounting_context === 'demo' ? options.accounting_mode : selectedMode;
   const [tab, setTab] = useState('subscriptions'), [history, setHistory] = useState(false), [page, setPage] = useState(1);
   const [status, setStatus] = useState('all'), [from, setFrom] = useState(''), [until, setUntil] = useState('');
+  const [search, setSearch] = useState('');
   const [data, setData] = useState(null), [loading, setLoading] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [reload, setReload] = useState(0), [modal, setModal] = useState(null), [form, setForm] = useState({}), [formError, setFormError] = useState(''), [busy, setBusy] = useState(false);
   const [details, setDetails] = useState(null), [uncertain, setUncertain] = useState(false);
@@ -53,14 +55,15 @@ export default function FinancialSetup() {
     if (!store || !options) return;
     const controller = new AbortController(); let current = true;
     const filters = { ...(options.accounting_context === 'demo' ? {} : { mode }), section: history ? 'history' : tab, page };
-    if (tab === 'subscriptions' && !history) { filters.status = status; if (from) filters.from = from; if (until) filters.until = until; }
+    if (tab === 'subscriptions' && !history) { filters.status = status; if (from) filters.from = from; if (until) filters.until = until; if (search.trim()) filters.q = search.trim(); }
     getFinancialWorkspace(store, filters, { signal: controller.signal }).then(result => { if (current) { setData(result); setError(''); } })
       .catch(e => { if (current && e.name !== 'AbortError') { setData(null); setError(e.message); } })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; controller.abort(); };
-  }, [store, options, mode, tab, history, page, status, from, until, reload]);
+  }, [store, options, mode, tab, history, page, status, from, until, search, reload]);
   function refresh() { setData(null); setError(''); setLoading(true); setReload(n => n + 1); }
   function scopeChange(setter, value) { setData(null); setLoading(Boolean(store)); setError(''); setNotice(''); setModal(null); setDetails(null); setPage(1); setter(value); }
+  function filterBills(setter, value) { setLoading(true); setError(''); setPage(1); setter(value); }
   function open(action, values = {}) { setDetails(null); setUncertain(false); setFormError(''); requestKey.current = null; setForm({ reason: '', ...values }); setModal(action); }
   function change(name, value) { if (uncertain) return; requestKey.current = null; setForm(v => ({ ...v, [name]: value })); }
   async function save(event) {
@@ -71,7 +74,7 @@ export default function FinancialSetup() {
       const payload = financialPayload(modal, form, mode, requestKey.current);
       if (options.accounting_context === 'demo') delete payload.mode;
       await postFinancial(store, modal, payload);
-      setModal(null); setNotice('Financial record saved.'); refresh();
+      setUncertain(false); setModal(null); setNotice('Financial record saved.'); refresh();
     } catch (e) { setUncertain(!e.status || e.status >= 500); setFormError([e.message, ...Object.values(e.errors ?? {}).flat()].filter((v, i, a) => a.indexOf(v) === i).join(' ')); }
     finally { posting.current = false; setBusy(false); }
   }
@@ -90,9 +93,6 @@ export default function FinancialSetup() {
   const label = (text, name, type = 'text', props = {}) => <label className="block text-sm">{text}<input required name={name} type={type} value={form[name] ?? ''} onChange={e => change(name, e.target.value)} className={field} {...props} /></label>;
   const paymentAction = (action, payment) => open(action, { id: payment.id, expected_version: payment.version, amount: '', allocation: '', initial_rate: '', source_amount: payment.unallocated_centavos });
   function paidSubscription(bill) { open('paid_subscription', { bill_id: bill?.id ?? '', amount: phpInput(bill?.amount_centavos ?? agreement?.amount_centavos ?? 0), coverage_from: options.today, due_on: options.today, expected_version: agreement?.version ?? 0, paid_on: options.today, method: 'cash', evidence: '', allocation: '0.00', initial_rate: '' }); }
-  const effectiveRate = data?.incentive_rule?.effective?.rate_centavos ?? 0;
-  const previewRate = effectiveRate || ratePreview(form.initial_rate || '0', 1);
-  const fullOrders = previewRate > 0 ? Math.floor(ratePreview(form.allocation || '0', 1) / previewRate) : 0;
   return <div className="max-w-7xl space-y-5">
     <h1 className="text-2xl font-bold">Financial Setup</h1>
     <StoreSearch selected={store} label={options?.stores.find(s => String(s.store_id) === store)?.store_name} choose={value => { if (!busy && !uncertain) { const next = new URLSearchParams(params); value ? next.set('store',value) : next.delete('store'); setParams(next); scopeChange(setStore,value); } }} />
@@ -100,22 +100,34 @@ export default function FinancialSetup() {
       ? <p className="text-sm text-gray-600">Deployment accounting mode: {mode === 'test' ? 'Test / Sandbox' : 'Actual'}</p>
       : options && <label className="block max-w-xs text-sm">Accounting mode<select aria-label="Accounting mode" value={mode} onChange={event => scopeChange(setSelectedMode, event.target.value)} className={field}><option value="actual">Actual</option><option value="test">Test / Sandbox</option></select></label>}
     <button type="button" disabled={busy || !store} onClick={() => scopeChange(setHistory,!history)} className={secondary}>{history ? 'Back to workspace' : 'View history'}</button>
-    <nav aria-label="Financial sections" className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">{[['subscriptions','Subscriptions'],['funding','Incentive Funding'],['settings','Settings']].map(([key, name]) => <button key={key} type="button" aria-current={!history && tab === key ? 'page' : undefined} disabled={busy} onClick={() => { setHistory(false); scopeChange(setTab, key); }} className={!history && tab === key ? primary : secondary}>{name}</button>)}</nav>
+    <nav aria-label="Financial sections" className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">{[['subscriptions','Subscriptions'],['funding','Incentive Funding'],['settings','Settings']].map(([key, name]) => <button key={key} type="button" aria-current={!history && tab === key ? 'page' : undefined} disabled={busy} onClick={() => { if (history || tab !== key) { setHistory(false); scopeChange(setTab, key); } }} className={!history && tab === key ? primary : secondary}>{name}</button>)}</nav>
+
+    {store && !history && tab === 'subscriptions' && <section aria-label="Subscription filters" className="space-y-4 rounded-xl border bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="font-semibold">Subscription billing</h2><p className="mt-1 text-sm">{agreement ? `${money(agreement.amount_centavos)} / ${agreement.period} · Starts ${agreement.starts_on} · ${agreement.status}` : data ? 'No agreement for this store.' : ''}</p></div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={!data || loading} onClick={() => open('agreement', { amount: agreement ? phpInput(agreement.amount_centavos) : '', period: agreement?.period ?? 'monthly', starts_on: agreement?.starts_on ?? options.today, status: agreement?.status ?? 'active', expected_version: agreement?.version ?? 0 })} className={secondary}>Edit agreement</button>
+          <button type="button" disabled={loading || agreement?.status !== 'active'} onClick={() => paidSubscription()} className={primary}>Record Paid Subscription</button>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="text-sm">Search bills<input type="search" maxLength={80} value={search} onChange={e => filterBills(setSearch, e.target.value)} className={field} placeholder="Bill number or date" /></label>
+        <label className="text-sm">Bill status<select value={status} onChange={e => filterBills(setStatus, e.target.value)} className={field}>{['all','pending','paid','overdue','voided'].map(v => <option key={v} value={v}>{v}</option>)}</select></label>
+        <label className="text-sm">Due from<input type="date" value={from} onChange={e => filterBills(setFrom, e.target.value)} className={field} /></label>
+        <label className="text-sm">Due until<input type="date" min={from} value={until} onChange={e => filterBills(setUntil, e.target.value)} className={field} /></label>
+        <button type="button" disabled={loading || agreement?.status !== 'active'} onClick={() => open('bill', { coverage_from: options.today, due_on: options.today, expected_version: agreement.version })} className={secondary}>+ Add billing record</button>
+      </div>
+    </section>}
     {notice && <p role="status" className="text-sm text-green-800">{notice}</p>}
     {error && <p role="alert" className="text-sm text-red-800">{error} <button type="button" onClick={refresh} className={secondary}>Retry</button></p>}
     {!options && !error && <p role="status">Loading stores...</p>}{options?.stores.length === 0 && <p>Add a store before configuring financial records.</p>}
-    {store && !error && !data && <p role="status">Loading financial records...</p>}
-    {data && <section className="rounded-xl border border-gray-200 bg-white p-4">
+    {store && !error && (loading || !data) && <p role="status">Loading financial records...</p>}
+    {data && !loading && <section className="rounded-xl border border-gray-200 bg-white p-4">
       {history ? <><h2 className="mb-3 font-semibold">History</h2><Table columns={['Date (PH)','Action','Record','Admin','Reason']} rows={rows} render={r => <tr key={r.id}>{[at(r.created_at),r.action.replaceAll('_',' '),r.entity,r.actor,r.reason].map((v,i) => <td key={i} className="max-w-xs break-words px-3 py-3">{v}</td>)}</tr>} /></> : tab === 'subscriptions' ? <>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Subscription agreement</h2><p className="mt-1 text-sm">{agreement ? `${money(agreement.amount_centavos)} / ${agreement.period} | Starts ${agreement.starts_on} | ${agreement.status}` : 'No agreement for this store.'}</p></div>
-          <button type="button" onClick={() => open('agreement', { amount: agreement ? phpInput(agreement.amount_centavos) : '', period: agreement?.period ?? 'monthly', starts_on: agreement?.starts_on ?? options.today, status: agreement?.status ?? 'active', expected_version: agreement?.version ?? 0 })} className={secondary}>Edit agreement</button></div>
-        <div className="mb-4 flex flex-wrap items-end gap-3"><label className="text-sm">Bill status<select value={status} onChange={e => scopeChange(setStatus, e.target.value)} className={field}>{['all','pending','paid','overdue','voided'].map(v => <option key={v} value={v}>{v}</option>)}</select></label>
-          <label className="text-sm">Due from<input type="date" value={from} onChange={e => scopeChange(setFrom,e.target.value)} className={field} /></label><label className="text-sm">Due until<input type="date" min={from} value={until} onChange={e => scopeChange(setUntil,e.target.value)} className={field} /></label>
-          <button type="button" disabled={agreement?.status !== 'active'} onClick={() => open('bill', { coverage_from: options.today, due_on: options.today, expected_version: agreement.version })} className={secondary}>+ Add billing record</button><button type="button" disabled={agreement?.status !== 'active'} onClick={() => paidSubscription()} className={primary}>Record Paid Subscription</button></div>
-        <p className="mb-3 text-sm">Available for new orders: {money(data.incentive_rule?.available_for_new_orders_centavos ?? 0)} | Earned but unpaid: {money(data.earned_unpaid_centavos ?? 0)}</p>
-        <Table columns={['Bill','Coverage','Due','Amount','Status','Actions']} rows={rows} render={r => <tr key={r.id}><td className="px-3 py-3">#{r.id}</td><td className="px-3 py-3">{r.coverage_from} to {r.coverage_until}</td><td className="px-3 py-3">{r.due_on}</td><td className="px-3 py-3">{money(r.amount_centavos)}</td><td className="px-3 py-3 capitalize">{r.status}{r.payment_id && !r.verified_at && <span className="block text-xs">Unverified entry</span>}</td><td className="px-3 py-3"><div className="flex flex-wrap gap-2"><button type="button" onClick={() => viewBill(r.id)} className={secondary}>Payments / history</button>{r.status !== 'voided' && !r.payment_id && <><button type="button" onClick={() => paidSubscription(r)} className={secondary}>Record Paid Subscription</button><button type="button" onClick={() => open('void_bill', { id: r.id })} className={secondary}>Void</button></>}</div></td></tr>} />
+        <p className="mb-3 text-sm">Available for settlement: {money(data.incentive_rule?.available_for_settlement_centavos ?? 0)} · Earned but unpaid: {money(data.earned_unpaid_centavos ?? 0)}</p>
+        <Table columns={['Billing period','Due date',{ title: 'Amount', numeric: true },'Payment status','Actions']} rows={rows} render={r => <tr key={r.id}><td>{r.coverage_from} to {r.coverage_until}<p className="text-xs text-gray-500">Bill #{r.id}</p></td><td className="whitespace-nowrap">{r.due_on}</td><td className="whitespace-nowrap text-right tabular-nums">{money(r.amount_centavos)}</td><td><span className="rounded-full bg-gray-100 px-2 py-1 text-xs capitalize">{r.status}</span>{r.payment_id && !r.verified_at && <span className="block text-xs">Unverified entry</span>}</td><td><div className="flex flex-wrap gap-2"><button type="button" onClick={() => viewBill(r.id)} className={secondary}>Payments / history</button>{r.status !== 'voided' && !r.payment_id && <><button type="button" onClick={() => paidSubscription(r)} className={secondary}>Record Paid Subscription</button><button type="button" onClick={() => open('void_bill', { id: r.id })} className={secondary}>Void</button></>}</div></td></tr>} />
       </> : tab === 'funding' ? <>
-        <h2 className="font-semibold">Incentive Funding</h2><dl className="my-4 flex flex-wrap gap-6">{[['Net funded',data.budget.net_funded_centavos],['Available for new orders',data.incentive_rule?.available_for_new_orders_centavos ?? 0],['Earned but unpaid',data.earned_unpaid_centavos ?? 0],['Unallocated to plans',data.budget.available_centavos],['Reserved',data.budget.reserved_centavos],['Net recorded disbursements',data.budget.disbursed_centavos ?? 0]].map(([name,value]) => <div key={name}><dt className="text-sm text-gray-600">{name}</dt><dd className="font-semibold">{money(value)}</dd></div>)}</dl>
+        <h2 className="font-semibold">Incentive Funding</h2><dl className="my-4 flex flex-wrap gap-6">{[['Net funded',data.budget.net_funded_centavos],['Available for settlement',data.incentive_rule?.available_for_settlement_centavos ?? 0],['Earned but unpaid',data.earned_unpaid_centavos ?? 0],['Unallocated to plans',data.budget.available_centavos],['Reserved',data.budget.reserved_centavos],['Net recorded disbursements',data.budget.disbursed_centavos ?? 0]].map(([name,value]) => <div key={name}><dt className="text-sm text-gray-600">{name}</dt><dd className="font-semibold">{money(value)}</dd></div>)}</dl>
 
         <Table columns={['Movement','Date (PH)','Type','Amount','Source / link','Admin','Actions']} rows={rows} render={r => <tr key={r.id}><td className="px-3 py-3">#{r.id}</td><td className="px-3 py-3">{at(r.created_at)}</td><td className="px-3 py-3">{r.kind.replaceAll('_',' ')}</td><td className="px-3 py-3">{money(r.amount_centavos)}</td><td className="px-3 py-3">{r.payment_id ? `Receipt #${r.payment_id}` : ''}{r.related_id ? ` | Movement #${r.related_id}` : ''}<p className="mt-1 max-w-xs text-xs">{r.reason}</p></td><td className="px-3 py-3">{r.actor}</td><td className="px-3 py-3">{r.kind === 'contribution' && !r.returned_by && <button type="button" onClick={() => open('return_contribution', { id: r.id, source_amount: r.amount_centavos })} className={secondary}>Return in full</button>}</td></tr>} />
       </> : <div className="space-y-5">
@@ -130,7 +142,7 @@ export default function FinancialSetup() {
       {formError && <div className="mb-3 text-sm text-red-800"><p role="alert">{formError}</p><button type="button" disabled={busy || uncertain} onClick={() => { setModal(null); refresh(); }} className={secondary}>Reload latest records</button></div>}
       {modal === 'details' ? <>{busy && <p>Loading payments...</p>}{details && <><p className="mb-4 text-sm">{details.bill.coverage_from} to {details.bill.coverage_until} | {money(details.bill.amount_centavos)}</p>{details.void && <p className="mb-3 text-sm">Voided: {details.void.reason}</p>}{details.payments.data.length === 0 && <p className="text-sm">No payment entries.</p>}
         {details.payments.data.map(p => <article key={p.id} className="mb-3 space-y-2 border-t border-gray-200 py-3 text-sm"><h3 className="font-semibold">Receipt #{p.id} | {money(p.amount_centavos)} | {p.reversed_at ? 'Reversed' : p.verified_at ? 'Verified (Admin attestation)' : 'Unverified'}</h3><p>{p.paid_on} | {p.method.replaceAll('_',' ')} | Entered by {p.actor}</p><p className="break-words">Evidence: {p.evidence}</p>{p.verification_reason && <p>Verification: {p.verification_reason}</p>}{p.reversal_reason && <p>Reversal: {p.reversal_reason}</p>}
-          {!p.reversed_at && <><p>Unallocated verified receipt: {money(p.unallocated_centavos)} (not profit)</p><div className="flex flex-wrap gap-2">{!p.verified_at ? <button type="button" onClick={() => paymentAction('verify',p)} className={primary}>Verify payment</button> : <button type="button" disabled={p.unallocated_centavos <= 0} onClick={() => paymentAction('allocate_receipt',p)} className={primary}>Allocate funds</button>}<button type="button" onClick={() => paymentAction('reverse_payment',p)} className={secondary}>Reverse payment</button></div></>}
+          {!p.reversed_at && <><p>Available subscription proceeds: {money(p.unallocated_centavos)}</p><div className="flex flex-wrap items-center gap-2">{!p.verified_at ? <button type="button" onClick={() => paymentAction('verify',p)} className={primary}>Verify payment</button> : <Link to={'/admin/worker-incentives?store='+store+'&tab=rules'} className="text-green-800 underline">Allocate proceeds in Worker Incentives</Link>}<button type="button" onClick={() => paymentAction('reverse_payment',p)} className={secondary}>Reverse payment</button></div></>}
         </article>)}<Pages records={details.payments} onPage={next => viewBill(details.bill.id,next)} disabled={busy} /></>}</> : <form onSubmit={save} className="space-y-4"><fieldset disabled={busy || uncertain} className="space-y-4">
         {modal === 'paid_subscription' && <>
           <label className="block text-sm">Billing record<select className={field} value={form.bill_id} onChange={e => {
@@ -143,13 +155,7 @@ export default function FinancialSetup() {
           <label className="block text-sm">Method<select value={form.method} onChange={e => change('method',e.target.value)} className={field}>{['cash','bank_transfer','other'].map(v => <option key={v} value={v}>{v.replaceAll('_',' ')}</option>)}</select></label>
           {label('Receipt reference','evidence','text',{minLength:3,maxLength:300})}
         </>}
-        {['paid_subscription','allocate_receipt'].includes(modal) && <>
-          {modal === 'allocate_receipt' && <p className="text-sm">Receipt #{form.id} · Unallocated: {money(form.source_amount)}</p>}
-          {label('Allocate to worker incentives (₱)','allocation','number',{min:modal === 'paid_subscription' ? 0 : '0.01',step:'0.01'})}
-          {!data?.incentive_rule?.plan && label('Initial amount per credit (₱)','initial_rate','number',{min:'0.01',step:'0.01',required:Number(form.allocation)>0})}
-          <p role="status" className="text-sm">{modal === 'paid_subscription' && <>Subscription: {money(ratePreview(form.amount || '0',1))} · </>}Allocation: {money(ratePreview(form.allocation || '0',1))} · Covers {fullOrders} full orders{previewRate > 0 ? ' at '+money(previewRate)+' per credit' : ''}</p>
-          {modal === 'paid_subscription' && <p className="text-sm">Confirm receipt verification and the approved allocation.</p>}
-        </>}
+        {modal === 'paid_subscription' && <p className="text-sm">Verify the receipt here. Allocate available proceeds in Worker Incentives.</p>}
         {modal === 'markup' && <>{label('Suggested markup (%)','markup_percent','number',{min:0,max:1000,step:'0.01',required:false})}{label('Store approval / reference','approval_note','text',{required:form.markup_percent !== '',maxLength:500})}</>}
         {modal === 'agreement' && <>{label('Agreed amount (PHP)','amount','text',{ inputMode:'decimal', maxLength:11 })}<label className="block text-sm">Period<select value={form.period} onChange={e => change('period',e.target.value)} className={field}><option value="monthly">Monthly</option><option value="annual">Annual</option></select></label>{label('Start date','starts_on','date')}<label className="block text-sm">Status<select value={form.status} onChange={e => change('status',e.target.value)} className={field}><option value="active">Active</option><option value="inactive">Inactive</option></select></label><p className="text-sm">Changes apply to future bills.</p></>}
         {modal === 'bill' && <>{label('Coverage starts','coverage_from','date')}{label('Due date','due_on','date')}<p className="text-sm">Full {agreement?.period} coverage and {money(agreement?.amount_centavos)} will be snapshotted from the current agreement.</p></>}

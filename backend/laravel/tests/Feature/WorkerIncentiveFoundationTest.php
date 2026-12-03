@@ -15,6 +15,7 @@ use Tests\Support\TransactionTestCase;
 // Service-boundary invariants, complemented by WorkerIncentiveWorkflowTest's real API lifecycle.
 class WorkerIncentiveFoundationTest extends TransactionTestCase
 {
+    protected bool $legacyPreparation = true;
     protected function setUp(): void
     {
         parent::setUp();

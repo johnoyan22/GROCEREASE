@@ -206,7 +206,14 @@ export default function StorePickupSettings({ store, onClose }) {
     element.showModal();
     return function () { element.close(); };
   }, []);
-  return <dialog ref={dialog} onCancel={function (event) { event.preventDefault(); onClose(); }} className="fixed inset-0 m-auto max-h-[90vh] w-[min(95vw,850px)] overflow-y-auto rounded-2xl bg-white p-6 shadow-xl backdrop:bg-black/40">
+  return <dialog ref={dialog} aria-label="Store details" onCancel={function (event) { event.preventDefault(); onClose(); }} className="fixed inset-0 m-auto max-h-[90vh] w-[min(95vw,850px)] overflow-y-auto rounded-2xl bg-white p-6 shadow-xl backdrop:bg-black/40">
+    <h2 className="break-words text-lg font-semibold">{store.store_name}</h2>
+    <dl className="mb-5 mt-3 grid gap-3 text-sm sm:grid-cols-2">
+      <div><dt className="font-medium">Branch / location</dt><dd className="break-words">{store.address}</dd></div>
+      <div><dt className="font-medium">Coordinates</dt><dd>{store.latitude != null && store.longitude != null ? `${store.latitude}, ${store.longitude}` : 'Not recorded'}</dd></div>
+      <div><dt className="font-medium">Subscription</dt><dd className="capitalize">{store.subscription_status}</dd></div>
+      <div><dt className="font-medium">Assigned staff</dt><dd>{store.assigned_staff_count}</dd></div>
+    </dl>
     <PickupSettingsWorkspace key={store.store_id} readOnly storeId={store.store_id} />
     <button type="button" onClick={onClose} className="mt-6 rounded-lg border border-gray-300 px-4 py-2 text-sm">Close</button>
   </dialog>;

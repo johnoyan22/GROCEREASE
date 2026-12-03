@@ -2,6 +2,7 @@ const API_URL = import.meta.env?.VITE_API_URL || 'http://localhost:8000/api';
 const BACKEND_URL = API_URL.replace('/api', '');
 const withoutMode = input => Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'mode'));
 export const saveCashier = (role, id, body) => writeAction('/'+role+'/cashiers'+(id ? '/'+id : ''), id ? 'PUT' : 'POST', body);
+export const savePreparationPersonnel = (store, id, body) => writeAction(`/admin/stores/${encodeURIComponent(store)}/preparation-personnel${id ? '/' + encodeURIComponent(id) : ''}`, id ? 'PUT' : 'POST', body);
 export const saveRoleAssignment = (id, body) => writeAction('/admin/roles/accounts/'+id, 'PUT', body);
 
 export async function getXsrfToken() {
@@ -614,10 +615,13 @@ export function assignOrderWorker(id, workerId, reason, taskType) {
   return writeAction(`/supervisor/orders/${encodeURIComponent(id)}/worker`, 'PUT', { worker_id: workerId, reason, ...(taskType ? { task_type: taskType } : {}) });
 }
 export function saveOrderPreparation(id, items) {
-  return writeAction(`/staff/orders/${encodeURIComponent(id)}/preparation`, 'PUT', { items: items.map(function (item) { return { order_item_id: item.order_item_id, prepared_qty: item.prepared_qty }; }) });
+  return writeAction(`/staff/orders/${encodeURIComponent(id)}/preparation`, 'PUT', { items: items.map(item => ({
+    order_item_id: item.order_item_id, prepared_qty: item.prepared_qty,
+    ...(item.substitution_note ? { substitution_note: item.substitution_note } : {}),
+  })) });
 }
 export function completeOrderPreparation(id, note, role = 'picking', packingConfirmed = false) {
-  return writeAction(`/supervisor/orders/${encodeURIComponent(id)}/preparation-completion`, 'PUT', { completion_note: note, role, ...(role === 'packing' ? { packing_confirmed: packingConfirmed } : {}) });
+  return writeAction(`/supervisor/orders/${encodeURIComponent(id)}/preparation-completion`, 'PUT', { completion_note: note, role, ...(role !== 'picking' ? { packing_confirmed: packingConfirmed } : {}) });
 }
 
 export function getIncentiveResource(path, query = {}, { signal } = {}) {

@@ -1,3 +1,5 @@
+import RecordTable from '../../components/admin/RecordTable';
+import RecordPager from '../../components/inventory/shared/RecordPager';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getAdminAccounts, updateAccountStatus } from '../../services/api';
@@ -110,11 +112,7 @@ export default function AccountManagement() {
 
     {!state.loading && !state.error && <section aria-label="User account records" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <p className="border-b border-slate-100 px-4 py-3 text-xs text-slate-600">{pagination?.total ?? 0} matching accounts · Page {pagination?.current_page ?? 1} of {pagination?.last_page ?? 1}</p>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[820px] text-left text-sm">
-          <caption className="sr-only">Login accounts, role, current activation status, account details and authorized activation controls</caption>
-          <thead><tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500"><th scope="col" className="p-3">Account</th><th scope="col" className="p-3">Login role</th><th scope="col" className="p-3">Status</th><th scope="col" className="p-3">Details</th><th scope="col" className="p-3 text-right">Action</th></tr></thead>
-          <tbody className="divide-y divide-slate-100">
+      <RecordTable columns={['Account', 'Login role', 'Status', 'Details', 'Action']} caption="User accounts" minWidth={640}>
             {state.accounts.map(account => {
               const name = [account.first_name, account.last_name].filter(Boolean).join(' ') || 'Name not provided';
               const ownAccount = Number(account.id) === Number(state.actorId);
@@ -127,13 +125,8 @@ export default function AccountManagement() {
               </tr>;
             })}
             {state.accounts.length === 0 && <tr><td colSpan={5} className="p-8 text-center text-slate-500">{search || role !== 'all' || status !== 'all' ? 'No accounts match these filters.' : 'No user accounts are registered.'}</td></tr>}
-          </tbody>
-        </table>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-sm">
-        <p>Showing {state.accounts.length} of {pagination?.total ?? 0} accounts</p>
-        <div className="flex items-center gap-3"><button type="button" disabled={!pagination || page <= 1} onClick={() => setPage(value => value - 1)} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-50">Previous</button><span>Page {pagination?.current_page ?? 1} / {pagination?.last_page ?? 1}</span><button type="button" disabled={!pagination || page >= pagination.last_page} onClick={() => setPage(value => value + 1)} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-50">Next</button></div>
-      </div>
+          </RecordTable>
+      <RecordPager meta={pagination} noun="accounts" onChange={setPage} />
     </section>}
   </div>;
 }

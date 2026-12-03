@@ -22,11 +22,11 @@ class WorkerIncentiveQueries
         if (!empty($f['worker_id'])) $q->where('e.worker_id', $f['worker_id']);
         $day = $this->daySql();
         $grouped = (clone $q)->select('e.store_id', 'e.worker_id', 'w.full_name')->selectRaw($day.' as handover_date')
-            ->selectRaw('COUNT(DISTINCT e.order_id) as orders_completed, SUM(e.credit_units) as credit_units, SUM(e.amount_centavos) as earned_centavos, SUM(CASE WHEN i.id IS NULL THEN e.amount_centavos ELSE 0 END) as unpaid_centavos, SUM(CASE WHEN i.id IS NOT NULL THEN e.amount_centavos ELSE 0 END) as paid_centavos')
+            ->selectRaw('COUNT(DISTINCT e.order_id) as orders_completed, SUM(e.credit_units) as credit_units, SUM(e.amount_centavos) as earned_centavos, SUM(CASE WHEN i.id IS NULL THEN e.amount_centavos ELSE 0 END) as unpaid_centavos, SUM(CASE WHEN i.id IS NOT NULL THEN e.amount_centavos ELSE 0 END) as paid_centavos, COUNT(*) - COUNT(i.id) as unpaid_entries, COUNT(i.id) as paid_entries')
             ->groupBy('e.store_id', 'e.worker_id', 'w.full_name')->groupByRaw($day);
-        $rows = DB::query()->fromSub($grouped, 'days')->select('days.*')->selectRaw("CASE WHEN unpaid_centavos = 0 THEN 'Paid' WHEN paid_centavos = 0 THEN 'Unpaid' ELSE 'Partially paid' END as settlement_status");
+        $rows = DB::query()->fromSub($grouped, 'days')->select('days.*')->selectRaw("CASE WHEN unpaid_entries = 0 THEN 'Paid' WHEN paid_entries = 0 THEN 'Unpaid' ELSE 'Partially paid' END as settlement_status");
         if (($f['settlement'] ?? 'all') !== 'all') $rows->whereRaw(match ($f['settlement']) {
-            'paid' => 'unpaid_centavos = 0', 'partial' => 'unpaid_centavos > 0 AND paid_centavos > 0', default => 'paid_centavos = 0 AND unpaid_centavos > 0',
+            'paid' => 'unpaid_entries = 0', 'partial' => 'unpaid_entries > 0 AND paid_entries > 0', default => 'paid_entries = 0',
         });
         // A split order is counted once across the store, even if two daily worker rows participate.
         $orders = (clone $q)->whereIn('e.worker_id', (clone $rows)->select('worker_id')->whereColumn('days.handover_date', DB::raw($day)))->distinct()->count('e.order_id');
@@ -38,8 +38,22 @@ class WorkerIncentiveQueries
         $plan = app(WorkerIncentives::class)->selectedPlan($store, $mode);
         $latest = $plan ? DB::table('worker_incentive_rules')->where('plan_id', $plan->id)->orderByDesc('id')->first() : null;
         $effective = $plan ? DB::table('worker_incentive_rules')->where('plan_id', $plan->id)->where('effective_on', '<=', now('Asia/Manila')->format('Y-m-d'))->orderByDesc('effective_on')->orderByDesc('id')->first() : null;
+        $capacity = $plan ? app(WorkerIncentives::class)->capacity($plan->id) : 0;
         return ['plan' => $plan, 'latest' => $latest, 'effective' => $effective,
-            'available_for_new_orders_centavos' => $plan && $plan->status === 'active' && $effective ? app(WorkerIncentives::class)->capacity($plan->id) : 0];
+            'available_for_new_orders_centavos' => $plan?->status === 'active' && $effective ? $capacity : 0,
+            'available_for_settlement_centavos' => $capacity];
+    }
+
+    public function subscriptionProceeds(int $store, string $mode): array
+    {
+        $receipts = DB::table('subscription_payments as p')->join('subscription_payment_verifications as v', 'v.payment_id', '=', 'p.id')
+            ->join('subscription_bills as b', 'b.id', '=', 'p.bill_id')
+            ->where(['p.store_id' => $store, 'p.mode' => $mode])->whereNotNull('p.active_bill_key')
+            ->select('p.id', 'p.paid_on', 'b.coverage_from', 'b.coverage_until')
+            ->selectRaw("CAST(p.amount_centavos AS DECIMAL(20,0)) - COALESCE((SELECT SUM(CASE WHEN m.kind = 'contribution' THEN CAST(m.amount_centavos AS DECIMAL(20,0)) ELSE -CAST(m.amount_centavos AS DECIMAL(20,0)) END) FROM incentive_movements m WHERE m.payment_id = p.id AND m.kind IN ('contribution','contribution_return')), 0) AS available_centavos");
+
+        return ['records' => DB::query()->fromSub($receipts, 'receipts')->where('available_centavos', '>', 0)
+            ->orderByDesc('paid_on')->orderByDesc('id')->paginate(15)];
     }
 
     public function period(Builder $query, string $column, array $filters): Builder
@@ -99,7 +113,16 @@ class WorkerIncentiveQueries
         if (($f['settlement'] ?? 'all') === 'paid') $q->whereNotNull('i.id');
         $records = $q->orderByDesc('e.id')->paginate(15);
         $records->getCollection()->transform(function ($e) { $e->order_reference = OrderReference::format($e->order_id); return $e; });
-        return ['worker' => $row, 'records' => $records];
+        $settlements = DB::table('worker_incentive_payments as p')
+            ->leftJoin('worker_incentive_payment_corrections as c', 'c.payment_id', '=', 'p.id')
+            ->where(['p.store_id' => $store, 'p.mode' => $mode, 'p.worker_id' => $worker])
+            ->whereExists(function ($query) use ($f) {
+                $query->selectRaw('1')->from('worker_incentive_payment_items as i')
+                    ->join('worker_incentive_earnings as e', 'e.id', '=', 'i.earning_id')->whereColumn('i.payment_id', 'p.id');
+                $this->period($query, 'e.earned_at', $f);
+            })->select('p.id', 'p.paid_on', 'p.method', 'p.amount_centavos', 'c.kind as correction')
+            ->orderByDesc('p.paid_on')->orderByDesc('p.id')->paginate(15, ['*'], 'payment_page');
+        return ['worker' => $row, 'records' => $records, 'settlements' => $settlements];
     }
 
     public function budget(int $store, string $mode): array
@@ -114,13 +137,13 @@ class WorkerIncentiveQueries
         $q = DB::table('worker_incentive_plans as p')->where(['p.store_id' => $store, 'p.mode' => $mode])->select('p.*');
         if (!empty($f['q'])) $q->where('p.name', 'like', '%'.$f['q'].'%');
         if (in_array($f['status'] ?? '', ['active', 'inactive', 'closed'], true)) $q->where('p.status', $f['status']);
-        foreach (['rate_centavos', 'effective_on', 'version'] as $column) $q->selectSub(DB::table('worker_incentive_rules as r')->whereColumn('r.plan_id', 'p.id')->orderByDesc('r.id')->select($column)->limit(1), 'latest_'.$column);
+        foreach (['rate_centavos', 'effective_on', 'version', 'equivalent_credits'] as $column) $q->selectSub(DB::table('worker_incentive_rules as r')->whereColumn('r.plan_id', 'p.id')->orderByDesc('r.id')->select($column)->limit(1), 'latest_'.$column);
         $q->selectSub(DB::table('worker_incentive_rules as r')->whereColumn('r.plan_id', 'p.id')->where('r.effective_on', '<=', now('Asia/Manila')->format('Y-m-d'))->orderByDesc('effective_on')->orderByDesc('id')->select('rate_centavos')->limit(1), 'current_rate_centavos');
         $records = $q->orderByDesc('p.id')->paginate(15);
         $ids = $records->getCollection()->pluck('id');
         $allocations = DB::table('worker_incentive_allocations')->whereIn('plan_id', $ids)->select('plan_id')->selectRaw('SUM(amount_centavos) as total')->groupBy('plan_id')->pluck('total', 'plan_id');
         $returns = DB::table('incentive_reservation_entries as e')->join('worker_incentive_allocations as a', 'a.reservation_id', '=', 'e.reservation_id')->whereIn('a.plan_id', $ids)->where('e.kind', 'plan_release')->select('a.plan_id')->selectRaw('SUM(e.amount_centavos) as total')->groupBy('a.plan_id')->pluck('total', 'plan_id');
-        $commitments = DB::table('worker_incentive_commitments')->whereIn('plan_id', $ids)->whereIn('status', ['committed', 'earned'])->select('plan_id', 'status')->selectRaw('SUM(amount_centavos) as total')->groupBy('plan_id', 'status')->get()->groupBy('plan_id');
+        $commitments = DB::table('worker_incentive_commitments')->whereIn('plan_id', $ids)->where('requires_funding', true)->whereIn('status', ['committed', 'earned'])->select('plan_id', 'status')->selectRaw('SUM(amount_centavos) as total')->groupBy('plan_id', 'status')->get()->groupBy('plan_id');
         $earnings = $this->earnings($store, $mode)->join('worker_incentive_commitments as c', 'c.id', '=', 'e.commitment_id')->whereIn('c.plan_id', $ids)->select('c.plan_id')
             ->selectRaw('SUM(e.amount_centavos) as earned, SUM(CASE WHEN i.id IS NULL THEN e.amount_centavos ELSE 0 END) as unpaid')->groupBy('c.plan_id')->get()->keyBy('plan_id');
         foreach ($records as $p) {
@@ -128,7 +151,7 @@ class WorkerIncentiveQueries
             $p->allocated_centavos = (int) ($allocations[$p->id] ?? 0) - (int) ($returns[$p->id] ?? 0);
             $p->committed_centavos = (int) ($groups->firstWhere('status', 'committed')->total ?? 0);
             $p->earned_centavos = (int) ($earnings[$p->id]->earned ?? 0); $p->unpaid_centavos = (int) ($earnings[$p->id]->unpaid ?? 0);
-            $p->capacity_centavos = $p->allocated_centavos - (int) $groups->sum('total');
+            $p->capacity_centavos = app(WorkerIncentives::class)->capacity($p->id);
         }
         return ['records' => $records, 'budget' => $this->budget($store, $mode)];
     }

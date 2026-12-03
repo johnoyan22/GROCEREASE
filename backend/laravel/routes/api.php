@@ -116,6 +116,9 @@ Route::put('/admin/password', [ShopperProfileController::class, 'updatePassword'
 
 Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
     Route::get('/admin/roles', [\App\Http\Controllers\Api\RoleManagementController::class,'index']);
+    Route::get('/admin/preparation-personnel', [WorkerController::class, 'adminIndex']);
+    Route::post('/admin/stores/{store}/preparation-personnel', [WorkerController::class, 'store'])->whereNumber('store');
+    Route::put('/admin/stores/{store}/preparation-personnel/{worker}', [WorkerController::class, 'adminUpdate'])->whereNumber(['store', 'worker']);
     Route::put('/admin/roles/accounts/{user}', [\App\Http\Controllers\Api\RoleManagementController::class,'update'])->whereNumber('user')->middleware('throttle:20,1,role-assignment:');
     Route::prefix('admin/worker-incentives')->controller(\App\Http\Controllers\Api\WorkerIncentiveController::class)->middleware('throttle:90,1,worker-incentive-read:')->group(function () {
         Route::get('options', 'options');
@@ -124,7 +127,7 @@ Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
         Route::get('stores/{store}/plans/{plan}', 'plan')->whereNumber(['store', 'plan']);
         Route::get('stores/{store}/records/{type}/{record}', 'adminRecord')->whereNumber(['store', 'record'])->whereIn('type', ['commitment', 'earning', 'payment']);
         Route::get('stores/{store}/payments/{payment}/evidence', 'evidence')->whereNumber(['store', 'payment']);
-        Route::post('stores/{store}/{action}', 'write')->whereNumber('store')->whereIn('action', ['configure', 'plan', 'rules', 'allocate', 'return_unused', 'payment', 'correct_payment'])->middleware('throttle:20,1,worker-incentive-write:');
+        Route::post('stores/{store}/{action}', 'write')->whereNumber('store')->whereIn('action', ['configure', 'plan', 'rules', 'allocate', 'allocate_receipt', 'return_unused', 'payment', 'correct_payment'])->middleware('throttle:20,1,worker-incentive-write:');
     });
     Route::prefix('admin/financial')->controller(\App\Http\Controllers\Api\FinancialManagementController::class)->group(function () {
         Route::get('options', 'options');

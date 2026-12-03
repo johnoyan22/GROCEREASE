@@ -66,10 +66,10 @@ export function SupervisorDashboard() {
     </>}
 
     <section aria-labelledby="supervisor-notifications-title" className={panelClass + ' mt-5'}>
-      <div className="flex flex-wrap items-center justify-between gap-3"><h2 id="supervisor-notifications-title" className="font-semibold">Recent notifications</h2><Link to={supervisorPath('notifications')} className={linkClass}>View all</Link></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><h2 id="supervisor-notifications-title" className="font-semibold">Recent stock alerts</h2><Link to={supervisorPath('notifications')} className={linkClass}>View all</Link></div>
       {notices.loading ? <p role="status" className="mt-4 text-sm text-gray-600">Loading notifications...</p>
         : notices.error ? <p role="alert" className="mt-4 text-sm text-red-700">Notifications are unavailable. <button type="button" onClick={notices.reload} className="underline">Retry notifications</button></p>
-          : notices.data.notifications.length === 0 ? <p className="mt-4 text-sm text-gray-600">No recent notifications.</p>
+          : notices.data.notifications.length === 0 ? <p className="mt-4 text-sm text-gray-600">No recent stock alerts.</p>
             : <ul className="mt-3 divide-y divide-gray-100">{notices.data.notifications.slice(0, 3).map(notice => {
               const date = databaseDate(notice.delivered_at);
               return <li key={notice.id} className="flex flex-wrap items-start justify-between gap-2 py-3">

@@ -44,7 +44,7 @@ class DefenseDemoTest extends TransactionTestCase
         $this->assertSame($untouched, $this->inventory->fresh()->getAttributes());
         $this->assertSame('waiting', Order::findOrFail($this->orderId)->status);
         $this->assertSame(0, DB::table('payment_checkout_attempts')->whereIn('order_id', $result['order_ids'])->count());
-        $this->assertSame(6, DB::table('worker_incentive_earnings')->whereIn('order_id', $result['order_ids'])->count());
+        $this->assertSame(3, DB::table('worker_incentive_earnings')->whereIn('order_id', $result['order_ids'])->count());
         foreach (Order::whereIn('order_id', $result['order_ids'])->get() as $order) {
             $this->assertSame('completed', $order->status); $this->assertSame('fulfilled', $order->reservation_status);
             $this->assertSame('demo', $order->accounting_context);
@@ -72,7 +72,7 @@ class DefenseDemoTest extends TransactionTestCase
         $this->assertTrue($repeat['already_exists']); $this->assertSame($result['order_ids'], $repeat['order_ids']);
         $this->assertSame($before['orders'] + 3, Order::count());
         foreach (DB::table('worker_incentive_outbox as e')->join('worker_incentive_commitments as c', 'c.id', '=', 'e.commitment_id')->whereIn('c.order_id', $result['order_ids'])->pluck('e.id') as $event) app(WorkerIncentives::class)->process($event);
-        $this->assertSame(6, DB::table('worker_incentive_earnings')->whereIn('order_id', $result['order_ids'])->count());
+        $this->assertSame(3, DB::table('worker_incentive_earnings')->whereIn('order_id', $result['order_ids'])->count());
         $summary = app(FinancialDashboardSummary::class)->read();
         $this->assertSame(100000, $summary['subscription_revenue_centavos']);
         $this->assertSame(80000, $summary['unallocated_subscription_centavos']);

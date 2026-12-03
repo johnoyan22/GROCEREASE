@@ -93,6 +93,7 @@ class CheckoutController extends Controller
             if ($name === '') $name = 'Shopper #'.$user->id;
             $order = Order::create([
                 ...$resolved['schedule'],
+                'preparation_workflow_version' => 2,
                 'accounting_context' => app(\App\Services\AccountingContext::class)->demo() ? 'demo' : ($cart['payment_method'] === 'digital' ? 'test' : 'actual'),
                 'store_id' => $store->store_id, 'shopper_user_id' => $user->id,
                 'store_name' => $store->store_name, 'store_address' => $store->address,

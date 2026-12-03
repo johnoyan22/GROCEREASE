@@ -48,6 +48,7 @@ beforeEach(t => {
     if (/\/workers\/7$/.test(url.pathname)) return json({ worker, records: paged(earnings) });
     if (/\/records\/payment\/1$/.test(url.pathname)) return json({ record: { id: 1, type: 'payment', status: 'payment_recorded', amount_centavos: 1001, worker_name: worker.full_name }, payment: { id: 1 }, records: paged([]), correction: null });
     const section = url.searchParams.get('section');
+    if (section === 'proceeds') return json({ records: paged([{ id: 42, paid_on: '2026-11-20', available_centavos: 500 }]) });
     if (section === 'allocation_rules') return json({ store: {store_id:1,store_name:'Scoped store'}, today:'2026-11-20', rule:{ plan, latest:{rate_centavos:1001,effective_on:'2026-11-20'}, effective:{rate_centavos:1001} } });
     return json({ store: { store_id: 1, store_name: 'Scoped store' }, today: '2026-11-20', mode: url.searchParams.get('mode'), summary,
       records: section === 'plans' ? paged([plan]) : section === 'records' ? paged([{ type: 'payment', id: 1, reference: 'WIP-00000001', worker_name: worker.full_name, amount_centavos: 1001, status: 'payment_recorded', occurred_at: '2026-11-20 07:20:00' }]) : paged([worker], Number(url.searchParams.get('page') || 1), 25, 2) });
@@ -66,7 +67,7 @@ test('Supervisor opens one daily earnings table with exact columns and no privil
   await mount();
   assert.match(document.body.textContent, /Worker Earnings/);
   assert.equal(btn('Earned Incentives'),undefined); assert.equal(btn('Incentive Records'),undefined);
-  assert.deepEqual([...document.querySelectorAll('thead th')].map(el=>el.textContent), ['Name','Date','Orders Completed','Credits','Amount Earned','Status']);
+  assert.deepEqual([...document.querySelectorAll('thead th')].map(el=>el.textContent), ['Worker','Date','Orders completed','Credits','Amount earned','Status']);
   assert.equal(btn('Allocation Rules'), undefined); assert.equal(btn('Record payment already made'), undefined);
   assert.equal(control('Store'), undefined); assert.match(document.body.textContent, /Casey Worker/);
   assert.equal(document.querySelectorAll('tbody tr').length, 1);
@@ -92,10 +93,10 @@ test('stale worker searches cannot overwrite a newer result and network errors r
 test('an uncertain Admin rule submission keeps its key and immutable fields for a safe same-request retry', async () => {
   const posts = []; write = async (_url, body) => { posts.push(body); return posts.length === 1 ? json({ message: 'Outcome uncertain' }, 503) : json({ result: { id: 3 } }); };
   await mount('admin', '?store=1'); assert.ok(btn('Earnings')); await click('Allocation Rules'); await click('Edit allocation rules');
-  await fill('Amount per credit (\u20b1)', '0.50'); assert.match(document.body.textContent,/3 full credits =.*1\.50/);
+  await fill('Credits', '3'); await fill('Equivalent amount (\u20b1)', '1.50'); assert.match(document.body.textContent,/3 credits =.*1\.50/);
   await click('Save allocation rules'); assert.match(document.body.textContent, /Outcome uncertain/);
-  assert.equal(document.querySelector('button[aria-label="Close dialog"]').disabled, true); assert.equal(control('Amount per credit (\u20b1)').disabled, false);
-  assert.equal(control('Amount per credit (\u20b1)').closest('fieldset').disabled, true);
+  assert.equal(document.querySelector('button[aria-label="Close dialog"]').disabled, true); assert.equal(control('Equivalent amount (\u20b1)').disabled, false);
+  assert.equal(control('Equivalent amount (\u20b1)').closest('fieldset').disabled, true);
   await click('Retry same request'); assert.equal(posts.length, 2); assert.deepEqual(posts[0], posts[1]);
   assert.match(posts[0].idempotency_key, /^[a-f0-9-]{36}$/); assert.equal(posts[0].status, undefined); assert.equal(posts[0].actor_id, undefined);
   assert.equal(document.querySelector('dialog'), null);
@@ -112,6 +113,24 @@ test('selected unpaid entries determine the displayed amount and the payload con
   await act(async () => submit.click()); await settle();
   assert.equal(posts.length, 1); assert.deepEqual(posts[0].earning_ids, [11,12]); assert.equal(posts[0].already_paid, true);
   assert.equal(posts[0].amount, undefined); assert.equal(posts[0].credit_units, undefined); assert.equal(posts[0].worker_id, 7);
+});
+
+test('Admin allocates verified subscription proceeds and daily earnings remain unpaid', async () => {
+  const posts = [];
+  write = async (url, body) => { posts.push({ url, body }); return json({ result: { id: 42 } }); };
+  await mount('admin', '?store=1&tab=rules');
+  await click('Allocate subscription proceeds');
+  await fill('Verified subscription receipt', '42');
+  await fill('Amount to allocate (\u20b1)', '1.50');
+  await fill('Reason', 'Use approved proceeds');
+  const action = [...document.querySelector('dialog').querySelectorAll('button')].find(button => button.textContent === 'Allocate subscription proceeds');
+  await act(async () => action.click()); await settle();
+  assert.equal(posts.length, 1);
+  assert.match(posts[0].url.pathname, /\/stores\/1\/allocate_receipt$/);
+  assert.equal(posts[0].body.id, 42);
+  assert.equal(posts[0].body.allocation, '1.50');
+  await click('Earnings');
+  assert.match(document.querySelector('tbody').textContent, /Casey Worker.*Unpaid/);
 });
 
 test('direct worker details are store-scoped and Supervisor payment details never fetch private evidence', async () => {

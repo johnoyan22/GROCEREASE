@@ -1,5 +1,8 @@
+import RecordTable from '../../components/admin/RecordTable';
+import RecordPager from '../../components/inventory/shared/RecordPager';
 import { useState } from 'react';
 import CashierRoster from '../../components/personnel/CashierRoster';
+import AdminPreparationRoster from '../../components/personnel/AdminPreparationRoster';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
 import StaffActionDialog from '../../components/admin/StaffActionDialog';
@@ -12,6 +15,7 @@ const field = 'rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm f
 export default function StaffManagement() {
   const [params, setParams] = useSearchParams();
   const cashiersOpen = params.get('cashiers') === '1';
+  const preparationOpen = params.get('personnel') === 'preparation';
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('all');
   const [approval, setApproval] = useState('all');
@@ -20,10 +24,12 @@ export default function StaffManagement() {
   const [action, setAction] = useState(null);
   const [success, setSuccess] = useState('');
 
-  function selectTab(showCashiers) {
+  function selectTab(tab) {
     const next = new URLSearchParams(params);
-    if (showCashiers) next.set('cashiers', '1');
+    if (tab === 'cashiers') next.set('cashiers', '1');
     else next.delete('cashiers');
+    if (tab === 'preparation') next.set('personnel', 'preparation');
+    else next.delete('personnel');
     setParams(next);
     setSuccess('');
   }
@@ -48,17 +54,18 @@ export default function StaffManagement() {
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Staff Management</h1>
-        <p className="mt-1 max-w-3xl text-sm text-slate-600">Manage staff login accounts separately from cashier personnel. Only approved Supervisors and Inventory Workers receive store assignments.</p>
+        <p className="mt-1 max-w-3xl text-sm text-slate-600">Manage staff accounts and store personnel. Picker/Packers and Cashiers do not need login accounts.</p>
       </div>
       <div className="flex flex-wrap gap-3 text-sm"><Link to="/admin/accounts" className="text-green-800 underline">User Accounts</Link><Link to="/admin/roles" className="text-green-800 underline">Role Management</Link></div>
     </header>
 
     <div role="tablist" aria-label="Staff management sections" className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-      <button id="staff-accounts-tab" type="button" role="tab" aria-selected={!cashiersOpen} aria-controls="staff-accounts-panel" onClick={() => selectTab(false)} className={`rounded-lg px-4 py-2.5 text-sm font-semibold ${!cashiersOpen ? 'bg-green-700 text-white' : 'border border-slate-300 bg-white'}`}>Staff Accounts</button>
-      <button id="cashiers-tab" type="button" role="tab" aria-selected={cashiersOpen} aria-controls="cashiers-panel" onClick={() => selectTab(true)} className={`rounded-lg px-4 py-2.5 text-sm font-semibold ${cashiersOpen ? 'bg-green-700 text-white' : 'border border-slate-300 bg-white'}`}>Cashiers</button>
+      {[['accounts', 'Staff Accounts', !cashiersOpen && !preparationOpen], ['preparation', 'Picker/Packers', preparationOpen], ['cashiers', 'Cashiers', cashiersOpen]].map(([tab, label, selected]) =>
+        <button key={tab} id={tab+'-tab'} type="button" role="tab" aria-selected={selected} aria-controls={tab+'-panel'} onClick={() => selectTab(tab)} className={`rounded-lg px-4 py-2.5 text-sm font-semibold ${selected ? 'bg-green-700 text-white' : 'border border-slate-300 bg-white'}`}>{label}</button>)}
     </div>
 
-    {cashiersOpen ? <section id="cashiers-panel" role="tabpanel" aria-labelledby="cashiers-tab"><CashierRoster key="admin-cashiers" role="admin" showAddButton /></section> : <section id="staff-accounts-panel" role="tabpanel" aria-labelledby="staff-accounts-tab" className="space-y-5">
+    {preparationOpen ? <section id="preparation-panel" role="tabpanel" aria-labelledby="preparation-tab"><AdminPreparationRoster /></section>
+      : cashiersOpen ? <section id="cashiers-panel" role="tabpanel" aria-labelledby="cashiers-tab"><CashierRoster key="admin-cashiers" role="admin" showAddButton /></section> : <section id="accounts-panel" role="tabpanel" aria-labelledby="accounts-tab" className="space-y-5">
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" disabled={loading || Boolean(action)} onClick={() => { setSuccess(''); reload(); }} className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium disabled:opacity-50"><RefreshCw size={16} /> Refresh</button>
         <button type="button" disabled={loading || Boolean(error) || Boolean(action)} onClick={() => openAction('create')} className="flex items-center gap-2 rounded-lg bg-green-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><Plus size={16} /> Create Staff Account</button>
@@ -79,11 +86,7 @@ export default function StaffManagement() {
             <button type="button" onClick={() => { setSearch(''); setRole('all'); setApproval('all'); setPage(1); }} className="self-end rounded-lg border border-slate-300 px-4 py-2.5 text-sm">Clear filters</button>
           </div>
           <p className="px-4 pt-4 text-xs text-slate-500">{pagination.total} matching staff accounts · Page {pagination.current_page} of {pagination.last_page}</p>
-          <div className="overflow-x-auto p-4 pt-2">
-            <table className="w-full min-w-[850px] text-left text-sm">
-              <caption className="sr-only">Staff accounts, Admin approval, current store assignments and available actions</caption>
-              <thead><tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500"><th scope="col" className="py-3 pr-4">Staff account</th><th scope="col" className="py-3 pr-4">Role</th><th scope="col" className="py-3 pr-4">Admin approval</th><th scope="col" className="py-3 pr-4">Current store</th><th scope="col" className="py-3 text-right">Actions</th></tr></thead>
-              <tbody className="divide-y divide-slate-100">
+          <RecordTable columns={['Name', 'Login role', 'Status', 'Assigned store', 'Actions']} caption="Staff accounts" minWidth={700}>
                 {staff.map(person => {
                   const store = person.assignment?.store;
                   const name = [person.first_name, person.last_name].filter(Boolean).join(' ') || 'Staff account';
@@ -92,14 +95,12 @@ export default function StaffManagement() {
                     <td className="py-4 pr-4 text-slate-600">{roleLabels[person.role] || person.role}</td>
                     <td className="py-4 pr-4"><span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${person.approved ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{person.approved ? 'Approved' : 'Pending approval'}</span></td>
                     <td className="max-w-72 break-words py-4 pr-4">{store ? <><p className="font-medium">{store.store_name} <span className="text-xs text-slate-400">#{store.store_id}</span></p><p className="mt-1 text-xs text-slate-500">{store.address}</p>{store.status === 'inactive' && <p className="mt-1 text-xs font-medium text-amber-800">Inactive store — staff access unavailable</p>}</> : <span className="text-slate-400">Unassigned</span>}</td>
-                    <td className="py-4 text-right"><div className="flex justify-end gap-2">{!person.approved && <button type="button" onClick={() => openAction('approve', person)} aria-label={`Approve account for ${person.email}`} className="rounded-lg bg-green-700 px-3 py-2 text-xs font-semibold text-white">Approve account</button>}<button type="button" onClick={() => openAction('assign', person)} disabled={!person.approved || stores.length === 0} title={!person.approved ? 'Approve this staff account first' : stores.length === 0 ? 'No active stores available' : undefined} aria-label={`${store ? 'Transfer store' : 'Assign store'} for ${person.email}`} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40">{store ? 'Transfer store' : 'Assign store'}</button></div></td>
+                    <td className="py-4 text-right"><div className="flex flex-wrap justify-end gap-2">{!person.approved && <button type="button" onClick={() => openAction('approve', person)} aria-label={`Approve account for ${person.email}`} className="rounded-lg bg-green-700 px-3 py-2 text-xs font-semibold text-white">Approve account</button>}<button type="button" onClick={() => openAction('assign', person)} disabled={!person.approved || stores.length === 0} title={!person.approved ? 'Approve this staff account first' : stores.length === 0 ? 'No active stores available' : undefined} aria-label={`${store ? 'Transfer store' : 'Assign store'} for ${person.email}`} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40">{store ? 'Transfer store' : 'Assign store'}</button></div></td>
                   </tr>;
                 })}
                 {staff.length === 0 && <tr><td colSpan={5} className="py-12 text-center text-slate-500">{summary.total === 0 ? 'No staff accounts yet. Create the first Inventory Worker or Supervisor account.' : 'No staff accounts match these filters.'}</td></tr>}
-              </tbody>
-            </table>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-sm"><p>Showing {staff.length} of {pagination.total} matching staff</p><div className="flex items-center gap-3"><button type="button" disabled={page <= 1} onClick={() => setPage(value => value - 1)} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-50">Previous</button><span>Page {pagination.current_page} / {pagination.last_page}</span><button type="button" disabled={page >= pagination.last_page} onClick={() => setPage(value => value + 1)} className="rounded-lg border border-slate-300 px-3 py-2 disabled:opacity-50">Next</button></div></div>
+              </RecordTable>
+          <RecordPager meta={pagination} noun="staff accounts" onChange={setPage} />
         </section>
       </>}
       {action && <StaffActionDialog action={action} stores={stores} onClose={() => setAction(null)} onSave={saveStaff} />}

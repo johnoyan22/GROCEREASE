@@ -1,5 +1,17 @@
 # Worker Tip Incentive Management
 
+## Current workflow on FINAL-CHANGES
+
+New orders use one Picker/Packer. The supervisor assigns an active person at the order’s store, the Inventory Worker records the checklist and any substitution notes, and the Supervisor reviews preparation. A cashier is selected separately for cash pickup. Earlier split assignments and their original earning and settlement records use the rules described below.
+
+In **Worker Incentives → Allocation Rules**, enter Credits, Equivalent amount in PHP, and an effective date. An assignment saves the effective Manila-date rule. A verified, paid handover earns one full credit for that Picker/Packer, including when settlement funds are zero. For 3 credits = ₱1.50 the first order earns ₱0.50. For a non-divisible example, 3 credits = ₱1.00 posts ₱0.33, ₱0.33, then ₱0.34. Each post is the difference between successive cumulative totals rounded down to centavos. The remainder carries across dates per worker and saved rule version in processing order.
+
+In **Financial Setup**, record and verify the paid subscription. In **Worker Incentives**, select the store and use **Allocate subscription proceeds**. This transfers approved proceeds into reserved funds for settlement. Earned amounts and unpaid statuses do not change when allocating. Use worker-day **View Details** to review order references and record or inspect settlement. A duplicate request with the original operation key returns the original result.
+
+The additive `2026_12_03_000001_separate_preparation_earnings_from_funding.php` migration marks pre-existing orders as legacy, adds rule and commitment fields, and extends the preparation log. It leaves earlier earnings and payment rows intact. The reconciliation command processes existing eligible handovers using their saved rules.
+
+## Historical workflow and verification
+
 Implemented on feature/implementing-changes after checkpoint 510a7db. The module records GrocerEase-funded incentives and payments already made outside the application. It does not collect shopper tips, add checkout charges, send payments, create worker logins or configure additional payment merchants.
 
 ## Screens and permissions

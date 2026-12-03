@@ -39,6 +39,7 @@ try {
         return respond({message:'COP decision saved.',policy,cop});
       }
       reads.push(url);
+      if(path==='/api/reports/stores')return respond({stores:paged([{store_id:1,store_name:'Actual Test Store'}])});
       if(path==='/api/admin/cop/policy')return respond({policy,stores:[{store_id:1,store_name:'Actual Test Store'}],history:paged([{policy,actor_user_id:policy.version===1?null:1,reason:'Approved rule review',effective_at:'2026-11-17 01:00:00'}])});
       if(path==='/api/admin/cop/failed-claims') {
         if(failClaims)return respond({message:'Temporary read error'},503);

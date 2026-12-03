@@ -22,7 +22,11 @@ class WorkerIncentiveController extends Controller
 
     private function only(Request $r, array $rules): array
     {
-        if (isset($rules['mode'])) app(\App\Services\AccountingContext::class)->financialRequest($r);
+        if (isset($rules['mode'])) {
+            $context = app(\App\Services\AccountingContext::class);
+            $context->financialRequest($r);
+            if (!$r->exists('mode')) $r->merge(['mode' => $context->mode()]);
+        }
         abort_if(array_diff(array_keys($r->all()), array_keys($rules)), 422, 'Unsupported incentive field. Refresh and submit only the displayed controls.');
         return $r->validate($rules);
     }
@@ -40,8 +44,9 @@ class WorkerIncentiveController extends Controller
 
     private function filters(Request $r): array
     {
-        $f = $this->only($r, ['mode' => ['required', Rule::in(['actual', 'test'])], 'section' => ['sometimes', Rule::in(['daily', 'allocation_rules', 'plans', 'workers', 'records'])],
+        $f = $this->only($r, ['mode' => ['required', Rule::in(['actual', 'test'])], 'section' => ['sometimes', Rule::in(['daily', 'allocation_rules', 'proceeds', 'plans', 'workers', 'records'])],
             'q' => ['nullable', 'string', 'max:80'], 'worker_id' => ['sometimes', 'integer', 'min:1'], 'page' => ['sometimes', 'integer', 'between:1,100000'],
+            'payment_page' => ['sometimes', 'integer', 'between:1,100000'],
             'from' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:1900-01-01', 'before_or_equal:9998-12-31'], 'until' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:1900-01-01', 'before_or_equal:9998-12-31'],
             'worker_status' => ['sometimes', Rule::in(['all', 'active', 'inactive'])], 'settlement' => ['sometimes', Rule::in(['all', 'unpaid', 'partial', 'paid'])],
             'type' => ['sometimes', Rule::in(['all', 'commitment', 'earning', 'payment'])],
@@ -70,11 +75,12 @@ class WorkerIncentiveController extends Controller
         return DB::transaction(function () use ($r, $store) {
             $context = $this->context($r, $store); app(WorkerIncentives::class)->requireSchema(); $f = $this->filters($r);
             $section = $f['section'] ?? 'daily';
-            abort_if(!$context['admin'] && in_array($section, ['plans', 'allocation_rules'], true), 403);
+            abort_if(!$context['admin'] && in_array($section, ['plans', 'allocation_rules', 'proceeds'], true), 403);
             $queries = app(WorkerIncentiveQueries::class); $store = $context['store'];
             $result = match ($section) {
                 'daily' => $queries->daily($store->store_id, $f['mode'], $f),
                 'allocation_rules' => ['rule' => $queries->allocationRule($store->store_id, $f['mode'])],
+                'proceeds' => $queries->subscriptionProceeds($store->store_id, $f['mode']),
                 'plans' => $queries->plans($store->store_id, $f['mode'], $f),
                 'workers' => $queries->workers($store->store_id, $f['mode'], $f),
                 'records' => $queries->records($store->store_id, $f['mode'], $f),
@@ -91,7 +97,7 @@ class WorkerIncentiveController extends Controller
     {
         return DB::transaction(function () use ($r, $store, $worker) {
             $c = $this->context($r, $store); app(WorkerIncentives::class)->requireSchema(); $f = $this->filters($r);
-            $data = app(WorkerIncentiveQueries::class)->worker($c['store']->store_id, $f['mode'], $worker, array_intersect_key($f, array_flip(['mode', 'page', 'from', 'until', 'settlement'])));
+            $data = app(WorkerIncentiveQueries::class)->worker($c['store']->store_id, $f['mode'], $worker, array_intersect_key($f, array_flip(['mode', 'page', 'from', 'until', 'settlement', 'payment_page'])));
             return $this->json($data + ['mode' => $f['mode']]);
         });
     }
@@ -140,16 +146,17 @@ class WorkerIncentiveController extends Controller
 
     public function write(Request $r, int $store, string $action)
     {
-        abort_unless(in_array($action, ['configure', 'plan', 'rules', 'allocate', 'return_unused', 'payment', 'correct_payment'], true), 404);
+        abort_unless(in_array($action, ['configure', 'plan', 'rules', 'allocate', 'allocate_receipt', 'return_unused', 'payment', 'correct_payment'], true), 404);
         $today = now('Asia/Manila')->format('Y-m-d');
         $id = ['required', 'integer', 'min:1']; $version = ['required', 'integer', 'between:1,4294967294'];
         $date = ['required', 'date_format:Y-m-d', 'after_or_equal:1900-01-01', 'before_or_equal:9998-12-31'];
         $rule = ['rate' => ['required', 'string'], 'effective_on' => [...$date, 'after_or_equal:'.$today]];
         $fields = match ($action) {
-            'configure' => $rule + ['expected_plan_id' => ['present', 'nullable', 'integer', 'min:1'], 'expected_version' => ['required', 'integer', 'between:0,4294967294']],
+            'configure' => $rule + ['credits' => ['sometimes', 'integer', 'between:1,10000'], 'expected_plan_id' => ['present', 'nullable', 'integer', 'min:1'], 'expected_version' => ['required', 'integer', 'between:0,4294967294']],
             'plan' => $rule + ['name' => ['required', 'string', 'max:100', 'regex:/\S/u']],
             'rules' => $rule + ['id' => $id, 'expected_version' => $version, 'status' => ['required', Rule::in(['active', 'inactive', 'closed'])]],
             'allocate', 'return_unused' => ['id' => $id, 'expected_version' => $version, 'amount' => ['required', 'string']],
+            'allocate_receipt' => ['id' => $id, 'allocation' => ['required', 'string']],
             'payment' => ['worker_id' => $id, 'earning_ids' => ['required', 'array', 'min:1', 'max:100'], 'earning_ids.*' => ['required', 'integer', 'min:1', 'distinct'],
                 'paid_on' => [...$date, 'before_or_equal:'.$today], 'method' => ['required', Rule::in(['cash', 'bank_transfer', 'other'])],
                 'reference' => ['required', 'string', 'min:3', 'max:300', 'regex:/\S/u'], 'already_paid' => ['required', 'accepted']],
@@ -157,13 +164,17 @@ class WorkerIncentiveController extends Controller
                 'confirm_no_payment_made' => ['exclude_unless:kind,record_error_no_payment', 'required', 'accepted']],
         };
         $raw = json_decode($r->getContent(), true) ?? [];
-        foreach (['rate', 'amount'] as $field) if (isset($raw[$field]) && is_string($raw[$field])) abort_if(trim($raw[$field]) !== $raw[$field], 422, 'Money inputs cannot contain surrounding whitespace.');
+        foreach (['rate', 'amount', 'allocation'] as $field) if (isset($raw[$field]) && is_string($raw[$field])) abort_if(trim($raw[$field]) !== $raw[$field], 422, 'Money inputs cannot contain surrounding whitespace.');
         $in = $this->only($r, $fields + ['mode' => ['required', Rule::in(['actual', 'test'])], 'idempotency_key' => ['required', 'uuid'], 'reason' => ['required', 'string', 'min:3', 'max:500', 'regex:/\S/u']]);
         $mode = $in['mode']; $key = $in['idempotency_key']; unset($in['mode'], $in['idempotency_key']);
-        foreach (['id', 'worker_id', 'expected_version', 'expected_plan_id'] as $field) if (isset($in[$field])) $in[$field] = (int) $in[$field];
+        foreach (['id', 'worker_id', 'expected_version', 'expected_plan_id', 'credits'] as $field) if (isset($in[$field])) $in[$field] = (int) $in[$field];
         if (isset($in['earning_ids'])) { $in['earning_ids'] = array_map('intval', $in['earning_ids']); sort($in['earning_ids']); }
         foreach (['already_paid', 'confirm_no_payment_made'] as $field) if (isset($in[$field])) $in[$field] = filter_var($in[$field], FILTER_VALIDATE_BOOLEAN);
-        try { $result = app(WorkerIncentives::class)->execute($r->user()->id, $store, $mode, $action, $key, $in); }
+        try {
+            $service = $action === 'allocate_receipt' ? app(FinancialLedger::class) : app(WorkerIncentives::class);
+            if ($action === 'allocate_receipt') $in['funding_only_plan'] = true;
+            $result = $service->execute($r->user()->id, $store, $mode, $action, $key, $in);
+        }
         catch (\Illuminate\Database\QueryException $e) {
             if (in_array((string) $e->getCode(), ['23000', '23505'], true)) abort(409, 'A conflicting incentive entry exists. Refresh and review it before retrying.');
             throw $e;

@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Worker;
 use App\Models\WorkerAssignment;
+use App\Models\Store;
+use App\Services\FinancialLedger;
 use App\Services\StoreStaffAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -44,12 +46,38 @@ class WorkerController extends Controller
         }, 3);
     }
 
-    public function store(Request $request, StoreStaffAccess $access): JsonResponse
+    public function adminIndex(Request $request): JsonResponse
     {
-        return DB::transaction(function () use ($request, $access) {
-            $context = $access->resolve($request->user(), ['supervisor']);
+        $filters = $request->validate(['q' => ['nullable', 'string', 'max:80'], 'page' => ['sometimes', 'integer', 'between:1,100000'],
+            'store_id' => ['sometimes', 'integer', 'min:1'], 'status' => ['sometimes', Rule::in(['all', 'active', 'inactive'])]]);
+        return DB::transaction(function () use ($request, $filters) {
+            app(FinancialLedger::class)->admin($request->user()->id);
             $this->requireSchema();
-            $validated = $request->validate(array_merge($this->rules(), ['status' => ['prohibited']]));
+            $rows = DB::table('workers as w')->join('stores as s', 's.store_id', '=', 'w.store_id')
+                ->select('w.worker_id', 'w.full_name', 'w.work_type', 'w.status', 'w.store_id', 's.store_name');
+            if (isset($filters['store_id'])) $rows->where('w.store_id', $filters['store_id']);
+            if (($filters['status'] ?? 'all') !== 'all') $rows->where('w.status', $filters['status']);
+            $search = trim($filters['q'] ?? '');
+            if ($search !== '') $rows->where(fn ($q) => $q->where('w.full_name', 'like', '%'.$search.'%')->orWhere('s.store_name', 'like', '%'.$search.'%'));
+            return response()->json(['records' => $rows->orderBy('w.full_name')->orderBy('w.worker_id')->paginate(15)])
+                ->header('Cache-Control', 'no-store, private');
+        });
+    }
+
+    private function context(Request $request, StoreStaffAccess $access, ?int $store): array
+    {
+        if ($store === null) return $access->resolve($request->user(), ['supervisor']);
+        app(FinancialLedger::class)->admin($request->user()->id);
+        return ['user' => $request->user(), 'store' => Store::whereKey($store)->lockForUpdate()->firstOrFail()];
+    }
+
+    public function store(Request $request, StoreStaffAccess $access, ?int $store = null): JsonResponse
+    {
+        return DB::transaction(function () use ($request, $access, $store) {
+            $context = $this->context($request, $access, $store);
+            abort_unless($context['store']->status === 'active', 409, 'Select an active store.');
+            $this->requireSchema();
+            $validated = $request->validate(array_merge($this->rules(), ['work_type' => ['required', Rule::in(['picker_packer'])], 'status' => ['prohibited']]));
             $worker = Worker::create([
                 'store_id' => $context['store']->store_id, 'full_name' => $validated['full_name'],
                 'work_type' => $validated['work_type'], 'status' => 'active',
@@ -61,8 +89,18 @@ class WorkerController extends Controller
 
     public function update(Request $request, int $worker, StoreStaffAccess $access): JsonResponse
     {
-        return DB::transaction(function () use ($request, $worker, $access) {
-            $context = $access->resolve($request->user(), ['supervisor']);
+        return $this->save($request, $worker, $access);
+    }
+
+    public function adminUpdate(Request $request, int $store, int $worker, StoreStaffAccess $access): JsonResponse
+    {
+        return $this->save($request, $worker, $access, $store);
+    }
+
+    private function save(Request $request, int $worker, StoreStaffAccess $access, ?int $store = null): JsonResponse
+    {
+        return DB::transaction(function () use ($request, $worker, $access, $store) {
+            $context = $this->context($request, $access, $store);
             $this->requireSchema();
             $record = Worker::where('store_id', $context['store']->store_id)->whereKey($worker)->lockForUpdate()->firstOrFail();
             $validated = $request->validate(array_merge($this->rules(), ['status' => ['required', Rule::in(['active', 'inactive'])]]));

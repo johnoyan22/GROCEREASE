@@ -68,7 +68,7 @@ class WorkerIncentives
         abort_unless((int)($in['expected_version'] ?? -1) === (int)($plan?->version ?? 0), 409, 'The incentive rule changed. Refresh before saving.');
         if (!$plan) return $this->rules($actor, $store, $mode, 'plan', $in + ['name' => 'Store worker incentives']);
         $rate = FinancialMoney::parse($in['rate'], 'rate');
-        $status = $plan->status === 'active' || $this->capacity($plan->id) >= $rate ? 'active' : 'inactive';
+        $status = $plan->status === 'active' || (!isset($in['credits']) && $this->capacity($plan->id) >= $rate) ? 'active' : 'inactive';
         return $this->rules($actor, $store, $mode, 'rules', $in + ['id' => $plan->id, 'status' => $status]);
     }
 
@@ -94,6 +94,7 @@ class WorkerIncentives
                 'active_scope' => $status === 'active' ? hash('sha256', $store->store_id.':'.$mode) : null, 'updated_at' => now()]);
         }
         DB::table('worker_incentive_rules')->insert(['plan_id' => $id, 'version' => $version, 'rate_centavos' => $rate,
+            'equivalent_credits' => $in['credits'] ?? null,
             'effective_on' => $in['effective_on'], 'status' => $status, 'actor_id' => $actor, 'reason' => $in['reason'], 'created_at' => now()]);
         return ['id' => $id, 'version' => $version, 'status' => $status];
     }
@@ -103,9 +104,14 @@ class WorkerIncentives
         $allocated = (int) DB::table('worker_incentive_allocations')->where('plan_id', $plan)->orderBy('id')->lockForUpdate()->get(['amount_centavos'])->sum('amount_centavos');
         $returned = (int) DB::table('incentive_reservation_entries as e')->join('worker_incentive_allocations as a', 'a.reservation_id', '=', 'e.reservation_id')
             ->where('a.plan_id', $plan)->where('e.kind', 'plan_release')->orderBy('e.id')->lockForUpdate()->get(['e.amount_centavos'])->sum('amount_centavos');
-        $promised = (int) DB::table('worker_incentive_commitments')->where('plan_id', $plan)->whereIn('status', ['committed', 'earned'])->orderBy('id')->lockForUpdate()->get(['amount_centavos'])->sum('amount_centavos');
-        abort_if($allocated - $returned - $promised < 0, 409, 'The incentive plan requires accounting review.');
-        return $allocated - $returned - $promised;
+        $promised = (int) DB::table('worker_incentive_commitments')->where('plan_id', $plan)->where('requires_funding', true)
+            ->whereIn('status', ['committed', 'earned'])->orderBy('id')->lockForUpdate()->get(['amount_centavos'])->sum('amount_centavos');
+        $settled = (int) DB::table('worker_incentive_commitments as c')->join('worker_incentive_earnings as e', 'e.commitment_id', '=', 'c.id')
+            ->join('worker_incentive_payment_items as i', 'i.active_earning_id', '=', 'e.id')
+            ->where('c.plan_id', $plan)->where('c.requires_funding', false)->orderBy('i.id')->lockForUpdate()->get(['i.amount_centavos'])->sum('amount_centavos');
+        $capacity = $allocated - $returned - $promised - $settled;
+        abort_if($capacity < 0, 409, 'The incentive plan requires accounting review.');
+        return $capacity;
     }
 
     private function allocation(int $actor, int $store, string $mode, string $action, string $key, array $in): array
@@ -145,26 +151,38 @@ class WorkerIncentives
     public function commitLocked(Order $order, int $actor): void
     {
         if (!Schema::hasTable('worker_incentive_commitments') || DB::table('worker_incentive_commitments')->where('order_id', $order->order_id)->lockForUpdate()->first()) return;
-        $mode = app(AccountingContext::class)->orderMode($order); $reason = 'No active funded plan';
+        $single = $order->usesSinglePreparer();
+        $mode = app(AccountingContext::class)->orderMode($order);
+        $reason = $single ? 'No effective incentive rule at assignment' : 'No active funded plan';
         $legacy = DB::table('worker_assignments')->where('order_id', $order->order_id)->where('role_schema_version', 0)->lockForUpdate()->first() !== null;
         if ($order->payment_method === 'digital') {
             $payment = DB::table('order_payments')->where('order_id', $order->order_id)->first();
             $mode = app(PaymentEvidence::class)->valid($order, $payment) ? app(AccountingContext::class)->orderMode($order, $payment) : null;
         }
-        $plan = $mode ? DB::table('worker_incentive_plans')->where(['store_id' => $order->store_id, 'mode' => $mode, 'status' => 'active'])->lockForUpdate()->first() : null;
-        $rule = $plan ? DB::table('worker_incentive_rules')->where('plan_id', $plan->id)->where('effective_on', '<=', now('Asia/Manila')->format('Y-m-d'))->orderByDesc('effective_on')->orderByDesc('id')->lockForUpdate()->first() : null;
-        $included = !$legacy && $mode !== null && $rule && $this->capacity($plan->id) >= (int) $rule->rate_centavos;
+        $plan = null;
+        if ($mode) {
+            $plan = $single ? $this->selectedPlan($order->store_id, $mode)
+                : DB::table('worker_incentive_plans')->where(['store_id' => $order->store_id, 'mode' => $mode, 'status' => 'active'])->lockForUpdate()->first();
+        }
+        $rule = $plan ? DB::table('worker_incentive_rules')->where('plan_id', $plan->id)
+            ->when(!$single, fn ($query) => $query->whereNull('equivalent_credits'))
+            ->when($single, fn ($query) => $query->where(fn ($rules) => $rules->whereNotNull('equivalent_credits')->orWhere('status', 'active')))
+            ->where('effective_on', '<=', now('Asia/Manila')->format('Y-m-d'))->orderByDesc('effective_on')->orderByDesc('id')->lockForUpdate()->first() : null;
+        $included = !$legacy && $mode !== null && $rule && ($single || $this->capacity($plan->id) >= (int) $rule->rate_centavos);
         if ($legacy) $reason = 'Legacy preparation already started; no retroactive enrollment';
         elseif (!$mode) $reason = 'Verified payment provenance is unavailable';
         elseif ($plan && !$rule) $reason = 'The plan effective date has not started';
         elseif ($rule && !$included) $reason = 'The plan has no capacity for a full order reward';
         $id = DB::table('worker_incentive_commitments')->insertGetId(['order_id' => $order->order_id, 'store_id' => $order->store_id, 'mode' => $mode,
-            'plan_id' => $included ? $plan->id : null, 'rule_id' => $included ? $rule->id : null, 'amount_centavos' => $included ? $rule->rate_centavos : 0,
+            'plan_id' => $included ? $plan->id : null, 'rule_id' => $included ? $rule->id : null,
+            'requires_funding' => !$single, 'amount_centavos' => $included && !$single ? $rule->rate_centavos : 0,
             'rule_snapshot' => $included ? json_encode(['rule_id' => $rule->id, 'version' => $rule->version, 'rate_centavos' => (int) $rule->rate_centavos,
-                'mode' => $mode, 'contribution_rule' => $rule->contribution_rule, 'approved_by_user_id' => $rule->actor_id]) : null,
-            'status' => $included ? 'committed' : 'not_included', 'reason' => $included ? 'One full order reward funded at preparation assignment' : $reason,
+                'equivalent_credits' => (int) ($rule->equivalent_credits ?? 1), 'mode' => $mode,
+                'contribution_rule' => $single ? 'single_preparer_cumulative_centavos' : $rule->contribution_rule, 'approved_by_user_id' => $rule->actor_id]) : null,
+            'status' => $included ? 'committed' : 'not_included', 'reason' => $included
+                ? ($single ? 'Earning rule saved at preparation assignment' : 'One full order reward funded at preparation assignment') : $reason,
             'initiated_by_user_id' => $actor, 'created_at' => now()]);
-        $this->event($id, $included ? 'committed' : 'not_included', $actor, $included ? 'Funded order commitment; not yet earned' : $reason);
+        $this->event($id, $included ? 'committed' : 'not_included', $actor, $included ? 'Rule saved; awaiting verified handover' : $reason);
     }
 
     private function event(int $commitment, string $event, ?int $actor, string $reason): void
@@ -204,7 +222,7 @@ class WorkerIncentives
                 $e = DB::table('worker_incentive_outbox')->where('id', $id)->lockForUpdate()->firstOrFail();
                 if ($e->status === 'processed') return;
                 $c = DB::table('worker_incentive_commitments')->where('id', $e->commitment_id)->lockForUpdate()->firstOrFail();
-                abort_unless(in_array($c->status, ['committed', 'earned'], true) && $c->rule_id && $c->amount_centavos > 0, 409);
+                abort_unless(in_array($c->status, ['committed', 'earned'], true) && $c->rule_id && (!$c->requires_funding || $c->amount_centavos > 0), 409);
                 $handover = DB::table('order_handovers')->where(['id' => $e->handover_id, 'order_id' => $o->order_id])->first();
                 $payment = DB::table('order_payments')->where('order_id', $o->order_id)->first();
                 abort_unless($o->status === 'completed' && $o->claim_status === 'completed' && $o->reservation_status === 'fulfilled' && $handover
@@ -218,13 +236,22 @@ class WorkerIncentives
                     abort_unless($assignment && (int) $assignment->order_id === $o->order_id && (int) $assignment->store_id === $o->store_id
                         && (int) $assignment->worker_id === (int) $contribution->worker_id && in_array($assignment->task_type, [$role, 'picking_packing'], true)
                         && $contribution->verified_at <= $handover->handed_over_at, 409, 'Contribution attribution requires review.');
-                    $amount = IncentiveMath::split((int)$c->amount_centavos)[$role];
-                    DB::table('worker_incentive_earnings')->insertOrIgnore(['commitment_id' => $c->id, 'contribution_id' => $contribution->id,
-                        'order_id' => $o->order_id, 'worker_id' => $contribution->worker_id, 'store_id' => $o->store_id, 'mode' => $c->mode,
-                        'role' => $role, 'credit_units' => 500, 'amount_centavos' => $amount, 'handover_id' => $handover->id, 'earned_at' => $handover->handed_over_at]);
-                    $posted = DB::table('worker_incentive_earnings')->where(['order_id' => $o->order_id, 'role' => $role])->firstOrFail();
-                    abort_unless((int) $posted->commitment_id === (int) $c->id && (int) $posted->worker_id === (int) $contribution->worker_id
-                        && (int) $posted->amount_centavos === $amount && (int) $posted->credit_units === 500, 409, 'Posted earning conflicts with its funded commitment.');
+                }
+                if (!$c->requires_funding) {
+                    abort_unless((int) $roles['picking']->assignment_id === (int) $roles['packing']->assignment_id, 409, 'A single verified Picker/Packer is required.');
+                    $snapshot = json_decode($c->rule_snapshot, true, flags: JSON_THROW_ON_ERROR);
+                    $preparer = $roles['picking'];
+                    $prior = DB::table('worker_incentive_earnings as e')->join('worker_incentive_commitments as c', 'c.id', '=', 'e.commitment_id')
+                        ->where(['e.store_id' => $c->store_id, 'e.mode' => $c->mode, 'e.worker_id' => $preparer->worker_id,
+                            'c.rule_id' => $c->rule_id, 'e.role' => 'preparing'])->count();
+                    $amount = IncentiveMath::nextCredit($snapshot['rate_centavos'], $snapshot['equivalent_credits'], $prior);
+                    $this->postEarning($c, $handover, $preparer, 'preparing', 1000, $amount);
+                    DB::table('worker_incentive_commitments')->where('id', $c->id)->update(['amount_centavos' => $amount]);
+                } else {
+                    $shares = IncentiveMath::split((int) $c->amount_centavos);
+                    foreach ($roles as $role => $contribution) {
+                        $this->postEarning($c, $handover, $contribution, $role, 500, $shares[$role]);
+                    }
                 }
                 DB::table('worker_incentive_commitments')->where('id', $c->id)->update(['status' => 'earned', 'earned_at' => $handover->handed_over_at]);
                 $this->event($c->id, 'earned', $handover->handed_over_by_user_id, 'Verified paid physical handover; one full order credit');
@@ -234,6 +261,16 @@ class WorkerIncentives
             DB::table('worker_incentive_outbox')->where('id', $id)->where('status', 'pending')->update(['last_error' => 'eligibility_verification_retry_required', 'attempted_at' => now(), 'attempts' => DB::raw('attempts + 1')]);
             throw $failure;
         }
+    }
+
+    private function postEarning(object $commitment, object $handover, object $contribution, string $role, int $credits, int $amount): void
+    {
+        DB::table('worker_incentive_earnings')->insertOrIgnore(['commitment_id' => $commitment->id, 'contribution_id' => $contribution->id,
+            'order_id' => $commitment->order_id, 'worker_id' => $contribution->worker_id, 'store_id' => $commitment->store_id, 'mode' => $commitment->mode,
+            'role' => $role, 'credit_units' => $credits, 'amount_centavos' => $amount, 'handover_id' => $handover->id, 'earned_at' => $handover->handed_over_at]);
+        $posted = DB::table('worker_incentive_earnings')->where(['order_id' => $commitment->order_id, 'role' => $role])->firstOrFail();
+        abort_unless((int) $posted->commitment_id === (int) $commitment->id && (int) $posted->worker_id === (int) $contribution->worker_id
+            && (int) $posted->amount_centavos === $amount && (int) $posted->credit_units === $credits, 409, 'Posted earning conflicts with its saved rule.');
     }
 
     public function reconcile(int $limit = 25): array
@@ -268,12 +305,17 @@ class WorkerIncentives
         abort_if(DB::table('worker_incentive_payments')->where('evidence_key', $hash)->lockForUpdate()->first(), 409, 'This payment reference is already recorded.');
         $id = DB::table('worker_incentive_payments')->insertGetId(['store_id' => $store, 'mode' => $mode, 'worker_id' => $in['worker_id'], 'amount_centavos' => $amount,
             'paid_on' => $in['paid_on'], 'method' => $in['method'], 'evidence' => Crypt::encryptString($reference), 'evidence_key' => $hash, 'actor_id' => $actor, 'reason' => $in['reason'], 'created_at' => now()]);
-        $byPlan = [];
+        $byPlan = []; $unfundedByPlan = [];
         foreach ($entries->groupBy('commitment_id') as $commitmentId => $group) {
             $c = DB::table('worker_incentive_commitments')->where('id', $commitmentId)->lockForUpdate()->firstOrFail();
             $this->plan($c->plan_id, $store, $mode);
-            abort_unless($c->status === 'earned' && (int) $c->store_id === $store && $c->mode === $mode, 409, 'Earnings must retain their completed funded commitment.');
-            $byPlan[$c->plan_id] = ($byPlan[$c->plan_id] ?? 0) + (int) $group->sum('amount_centavos');
+            abort_unless($c->status === 'earned' && (int) $c->store_id === $store && $c->mode === $mode, 409, 'Earnings must retain their completed commitment.');
+            $sum = (int) $group->sum('amount_centavos');
+            $byPlan[$c->plan_id] = ($byPlan[$c->plan_id] ?? 0) + $sum;
+            if (!$c->requires_funding) $unfundedByPlan[$c->plan_id] = ($unfundedByPlan[$c->plan_id] ?? 0) + $sum;
+        }
+        foreach ($unfundedByPlan as $planId => $sum) {
+            abort_if($sum > $this->capacity($planId), 409, 'Allocate enough subscription proceeds before recording this settlement.');
         }
         ksort($byPlan);
         foreach ($byPlan as $planId => $sum) if ($sum) $this->consumeAllocations($actor, $store, $mode, $planId, $sum, 'worker_settlement', $in['reason'], $id);

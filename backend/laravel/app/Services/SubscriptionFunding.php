@@ -30,10 +30,16 @@ class SubscriptionFunding
         $plan = $incentives->selectedPlan($store, $mode);
         // Zero allocations need no rule and never change an existing rule implicitly.
         if ($amount && !$plan) {
-            abort_unless(!empty($in['rate']), 422, 'Set the initial amount per credit before allocating funds.');
-            $incentives->execute($actor, $store, $mode, 'configure', $childKey('initial_rule'), [
-                'rate' => $in['rate'], 'effective_on' => now('Asia/Manila')->format('Y-m-d'), 'expected_version' => 0, 'reason' => $in['reason'],
-            ]);
+            if ($in['funding_only_plan'] ?? false) {
+                DB::table('worker_incentive_plans')->insert(['store_id' => $store, 'mode' => $mode,
+                    'name' => 'Store worker incentives', 'status' => 'inactive', 'created_by_user_id' => $actor,
+                    'created_at' => now(), 'updated_at' => now()]);
+            } else {
+                abort_unless(!empty($in['rate']), 422, 'Set the initial amount per credit before allocating funds.');
+                $incentives->execute($actor, $store, $mode, 'configure', $childKey('initial_rule'), [
+                    'rate' => $in['rate'], 'effective_on' => now('Asia/Manila')->format('Y-m-d'), 'expected_version' => 0, 'reason' => $in['reason'],
+                ]);
+            }
             $plan = $incentives->selectedPlan($store, $mode);
         }
         if ($amount) {
@@ -45,7 +51,7 @@ class SubscriptionFunding
             $rule = DB::table('worker_incentive_rules')->where('plan_id', $plan->id)->where('effective_on', '<=', now('Asia/Manila')->format('Y-m-d'))->orderByDesc('effective_on')->orderByDesc('id')->first();
             // A funded rule scheduled for a future day becomes usable on that day without another Admin save.
             $rule ??= DB::table('worker_incentive_rules')->where('plan_id', $plan->id)->where('effective_on', '>', now('Asia/Manila')->format('Y-m-d'))->orderBy('effective_on')->orderByDesc('id')->first();
-            if ($plan->status !== 'active' && $rule && $incentives->capacity($plan->id) >= (int)$rule->rate_centavos) {
+            if ($plan->status !== 'active' && $rule && $rule->equivalent_credits === null && $incentives->capacity($plan->id) >= (int)$rule->rate_centavos) {
                 $incentives->execute($actor, $store, $mode, 'rules', $childKey('activate'), ['id' => $plan->id, 'expected_version' => (int)$plan->version,
                     'rate' => number_format($rule->rate_centavos / 100, 2, '.', ''), 'effective_on' => $rule->effective_on, 'status' => 'active', 'reason' => $in['reason']]);
             }

@@ -33,7 +33,7 @@ try {
     const ready=order=>active(order)&&order.status==='ready_for_pickup'&&!order.pickup_schedule_review_required&&(order.payment_method==='cash_on_pickup'||order.payment_status==='paid');
     const cases=order=>['no_show','unclaimed_pending_resolution'].includes(order.claim_status)||['pending_decision','pending','completed','declined'].includes(order.refund_status);
     const counts=()=>empty?{addition:0,correction:0,total:0}:{addition:additions.filter(r=>r.status==='pending').length,correction:corrections.filter(r=>r.status==='pending').length,total:[...additions,...corrections].filter(r=>r.status==='pending').length};
-    const context=await browser.newContext({viewport:{width,height:768},timezoneId:'America/Los_Angeles'});context.setDefaultTimeout(20000);
+    const context=await browser.newContext({viewport:{width,height:768},hasTouch:width<768,timezoneId:'America/Los_Angeles'});context.setDefaultTimeout(20000);
     await context.addCookies([{name:'XSRF-TOKEN',value:'qa-token',url:origin}]);
     await context.route(/\/(?:api|sanctum)\//,async route=>{
       const request=route.request(),url=new URL(request.url()),path=url.pathname,method=request.method();
@@ -109,14 +109,23 @@ try {
     const chart=page.getByRole('figure',{name:'Daily merchandise sales in PHP'});
     assert.equal(await chart.getByRole('listitem').count(),7);
     assert.deepEqual(await chart.locator('time').evaluateAll(elements=>elements.map(e=>e.dateTime)),Array.from({length:7},(_,i)=>'2026-11-'+(23+i)));
-    assert.match(await chart.getByRole('listitem').last().getAttribute('aria-label'),/Nov 29: ₱100.00, today/);
-    assert.match(await chart.getByRole('listitem').first().getAttribute('aria-label'),/₱0.00/);
-    await chart.getByRole('listitem').last().focus();await noOverflow();
+    await chart.getByText('Today so far · ₱100.00',{exact:true}).waitFor();
+    const zeroDay=chart.getByRole('button',{name:'Nov 23: ₱0.00',exact:true});
+    assert.equal(await zeroDay.locator('[aria-hidden="true"]').count(),0);
+    await zeroDay.focus();await chart.getByText('Nov 23 · ₱0.00',{exact:true}).waitFor();
+    if (width < 768) {
+      await chart.getByRole('button',{name:'Nov 26: ₱345.00',exact:true}).tap();
+      await chart.getByText('Nov 26 · ₱345.00',{exact:true}).waitFor();
+    } else {
+      await chart.getByRole('button',{name:'Nov 24: ₱120.00',exact:true}).hover();
+      await chart.getByText('Nov 24 · ₱120.00',{exact:true}).waitFor();
+    }
+    await noOverflow();
     const low=page.getByRole('region',{name:'Low stock',exact:true});
     assert.equal(await low.getByRole('listitem').count(),3);
     assert.match(await low.getByRole('listitem').first().innerText(),/Out of stock rice/);
     assert.match(await low.getByRole('listitem').nth(1).innerText(),/Physical: 5 bottles · Reorder level: 5 bottles/);
-    const notifications=page.getByRole('region',{name:'Recent notifications',exact:true});
+    const notifications=page.getByRole('region',{name:'Recent stock alerts',exact:true});
     await notifications.getByText('Alert product 4: low stock',{exact:true}).waitFor();
     assert.deepEqual(await notifications.getByRole('listitem').locator('p.font-semibold').allTextContents(),['Alert product 4: low stock','Alert product 3: low stock','Alert product 2: low stock']);
     assert.equal(await notifications.getByText('Unread',{exact:true}).count(),2);
@@ -172,7 +181,7 @@ try {
     summaryFailure=false;await page.getByRole('button',{name:'Refresh dashboard',exact:true}).click();await page.getByRole('article',{name:'Sales today',exact:true}).getByText('₱100.00',{exact:true}).waitFor();
     await noOverflow();empty=true;await goto('/supervisor/dashboard');await page.getByText('Your store has no active orders.').waitFor();
     await page.getByRole('article',{name:'Sales today',exact:true}).getByText('₱0.00',{exact:true}).waitFor();await page.getByRole('article',{name:'Completed today',exact:true}).getByText('0',{exact:true}).waitFor();
-    await page.getByText('No recent notifications.',{exact:true}).waitFor();await page.getByText('No active products are at or below their reorder level.',{exact:true}).waitFor();
+    await page.getByText('No recent stock alerts.',{exact:true}).waitFor();await page.getByText('No active products are at or below their reorder level.',{exact:true}).waitFor();
     assert.equal(await page.getByRole('figure',{name:'Daily merchandise sales in PHP'}).getByRole('listitem').count(),7);
     await page.getByRole('link',{name:'Active orders, 0',exact:true}).click();await page.getByText('No matching orders.').waitFor();await noOverflow();
     role='inventory_worker';await goto('/inventory/dashboard');await page.getByRole('region',{name:'Inventory tasks'}).waitFor();const productsLink=page.getByRole('link',{name:'View products',exact:true});assert.match(await productsLink.locator('..').innerText(),/\b2\b/);await productsLink.click();await page.getByText('Inactive product',{exact:true}).waitFor();

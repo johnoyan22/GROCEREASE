@@ -27,6 +27,7 @@ abstract class TransactionTestCase extends TestCase
     protected Store $store;
     protected Store $otherStore;
     protected int $orderId;
+    protected bool $legacyPreparation = false;
 
     protected function setUp(): void
     {
@@ -88,8 +89,10 @@ abstract class TransactionTestCase extends TestCase
         $this->signIn($this->shopper);
         $cart = $this->cart($schedule);
         $quote = $this->postJson('/api/shopper/checkout/quote', $cart)->assertOk()->json('quote_token');
-        return $this->postJson('/api/shopper/orders', array_merge($cart, ['quote_token' => $quote, 'idempotency_key' => (string) Str::uuid()]))
+        $order = $this->postJson('/api/shopper/orders', array_merge($cart, ['quote_token' => $quote, 'idempotency_key' => (string) Str::uuid()]))
             ->assertCreated()->json('order.order_id');
+        if ($this->legacyPreparation) Order::whereKey($order)->update(['preparation_workflow_version' => 1]);
+        return $order;
     }
 
     protected function assignWorker(?int $id = null, ?Worker $worker = null): Worker

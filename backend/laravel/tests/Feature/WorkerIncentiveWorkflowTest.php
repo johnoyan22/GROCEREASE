@@ -14,6 +14,7 @@ use Tests\Support\TransactionTestCase;
 
 class WorkerIncentiveWorkflowTest extends TransactionTestCase
 {
+    protected bool $legacyPreparation = true;
     private function base(): string { return '/api/admin/worker-incentives/stores/'.$this->store->store_id; }
     private function action(string $action, array $in, string $mode = 'test', ?string $key = null)
     {
@@ -42,6 +43,7 @@ class WorkerIncentiveWorkflowTest extends TransactionTestCase
         $cart = [...$this->cart(), 'payment_method' => 'digital', 'payment_channel' => 'wallet'];
         $token = $this->signIn($this->shopper)->postJson('/api/shopper/checkout/quote', $cart)->assertOk()->json('quote_token');
         $id = $this->postJson('/api/shopper/orders', [...$cart, 'quote_token' => $token, 'idempotency_key' => (string) Str::uuid()])->assertCreated()->json('order.order_id');
+        if ($this->legacyPreparation) Order::whereKey($id)->update(['preparation_workflow_version' => 1]);
         $a = PaymentCheckoutAttempt::where('order_id', $id)->firstOrFail(); $paid = false; $pr = 'pr-'.$a->id; $py = 'py-'.$a->id;
         Http::fake(function ($r) use ($a, &$paid, $pr, $py) {
             $path = parse_url($r->url(), PHP_URL_PATH);

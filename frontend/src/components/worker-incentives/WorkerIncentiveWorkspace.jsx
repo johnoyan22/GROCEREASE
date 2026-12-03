@@ -7,22 +7,24 @@ import { createCheckoutKey } from '../../services/checkout';
 import { phpInput } from '../../services/financial';
 import { formatCentavos as money } from '../../services/money';
 import { creditLabel, incentivePayload, incentiveStatus, workerRole, ratePreview } from '../../services/worker-incentives';
+import RecordTable from '../admin/RecordTable';
+import RecordPager from '../inventory/shared/RecordPager';
 
 const field = 'mt-1 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm';
 const button = 'min-h-11 rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:opacity-50';
 const primary = 'min-h-11 rounded-lg bg-green-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50';
 const at = value => value ? new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }).format(new Date(value.includes('T') ? value : value.replace(' ', 'T')+'Z')) : '—';
 const todayPH = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-const titles = { configure: 'Save allocation rules', plan: 'Create inactive plan', rules: 'Save allocation rules', allocate: 'Allocate approved funding', return_unused: 'Return unused capacity', payment: 'Record payment already made', correct_payment: 'Correct / review payment record' };
+const titles = { configure: 'Save allocation rules', plan: 'Create inactive plan', rules: 'Save allocation rules', allocate: 'Allocate approved funding', allocate_receipt: 'Allocate subscription proceeds', return_unused: 'Return unused capacity', payment: 'Record payment already made', correct_payment: 'Correct / review payment record' };
 
 function Pages({ records, onPage, disabled = false }) {
-  return records && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm"><span>{records.total} records · Page {records.current_page} of {records.last_page}</span><div className="flex gap-2"><button className={button} type="button" disabled={disabled || records.current_page <= 1} onClick={() => onPage(records.current_page - 1)}>Previous</button><button className={button} type="button" disabled={disabled || records.current_page >= records.last_page} onClick={() => onPage(records.current_page + 1)}>Next</button></div></div>;
+  return <RecordPager meta={records} onChange={onPage} disabled={disabled} />;
 }
 function State({ result, retry }) {
   return result.loading ? <p role="status" className="py-6 text-sm">Loading incentive records…</p> : result.error ? <p role="alert" className="py-4 text-sm text-red-700">{result.error} <button type="button" className="underline" onClick={retry}>Retry</button></p> : null;
 }
 function Table({ columns, rows, render }) {
-  return rows.length ? <div className="max-w-full overflow-x-auto rounded-lg border border-slate-200"><table className="w-full min-w-[760px] text-left text-sm"><thead><tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">{columns.map(c => <th className="px-3 py-3 font-semibold" key={c} scope="col">{c}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{rows.map(render)}</tbody></table></div> : <p className="py-8 text-sm text-gray-600">No matching incentive records. Rewards appear only for newly funded, eligible orders.</p>;
+  return <RecordTable columns={columns}>{rows.length ? rows.map(render) : <tr><td colSpan={columns.length} className="text-gray-600">No matching incentive records.</td></tr>}</RecordTable>;
 }
 function Dialog({ title, blocked = false, close, children }) {
   const ref = useRef(null);
@@ -49,10 +51,12 @@ function UnpaidEntries({ base, mode, worker, selected, change, date }) {
 }
 
 function ActionForm({ action, seed, store, mode, base, close, saved, today }) {
-  const [form, setForm] = useState({ ...seed, reason: action === 'configure' ? 'Store-approved incentive rule' : '', name: seed.name ?? '', rate: seed.latest_rate_centavos !== undefined ? phpInput(seed.latest_rate_centavos) : '0.50',
+  const [form, setForm] = useState({ ...seed, reason: action === 'configure' ? 'Store-approved incentive rule' : '', name: seed.name ?? '', rate: seed.latest_rate_centavos !== undefined ? phpInput(seed.latest_rate_centavos) : '1.50', credits: seed.credits ?? 3,
     effective_on: today, expected_version: seed.version, amount: '', worker_id: seed.worker_id ?? '', earning_ids: [], paid_on: today, method: 'cash', reference: '', already_paid: false,
     kind: 'review_external_payment', confirm_no_payment_made: false });
   const [selected, setSelected] = useState({}), [pending, setPending] = useState(false), [uncertain, setUncertain] = useState(false), [error, setError] = useState('');
+  const [receiptPage, setReceiptPage] = useState(1), [receiptRevision, setReceiptRevision] = useState(0);
+  const proceeds = useIncentiveResource(action === 'allocate_receipt' ? base : null, { section: 'proceeds', page: receiptPage }, receiptRevision);
   const busy = useRef(false), key = useRef(null);
   function change(name, value) { if (pending || uncertain) return; key.current = null; setError(''); setForm(current => ({ ...current, [name]: value })); }
   function select(entry, checked) {
@@ -71,10 +75,30 @@ function ActionForm({ action, seed, store, mode, base, close, saved, today }) {
     finally { busy.current = false; setPending(false); }
   }
   const input = (name, label, type = 'text', extra = {}) => <label className="block text-sm">{label}<input required type={type} value={form[name] ?? ''} onChange={e => change(name, e.target.value)} className={field} {...extra} /></label>;
+  const equivalent = ratePreview(form.rate, 1);
+  const credits = Number(form.credits);
+  const validCredits = Number.isInteger(credits) && credits > 0 && credits <= 10000;
+  const receipts = proceeds.data?.records;
   return <Dialog title={titles[action]} blocked={pending || uncertain} close={close}><form onSubmit={submit} className="space-y-4">
     <fieldset disabled={pending || uncertain} className="space-y-4">
       {action === 'plan' && input('name', 'Plan name', 'text', { maxLength: 100 })}
-      {['configure', 'plan', 'rules'].includes(action) && <>{input('rate', 'Amount per credit (\u20b1)', 'text', { inputMode: 'decimal', maxLength: 11 })}{input('effective_on', 'Effective date', 'date', { min: today })}{action === 'rules' && <label className="block text-sm">Status<select value={form.status} onChange={e => change('status', e.target.value)} className={field}>{['inactive', 'active', 'closed'].map(status => <option key={status} value={status}>{incentiveStatus(status)}</option>)}</select></label>}<p role="status" className="text-sm">3 full credits = {money(ratePreview(form.rate))}</p></>}
+      {['configure', 'plan', 'rules'].includes(action) && <>
+        {action === 'configure' && input('credits', 'Credits', 'number', { min: 1, max: 10000, step: 1 })}
+        {input('rate', action === 'configure' ? 'Equivalent amount (₱)' : 'Amount per credit (₱)', 'text', { inputMode: 'decimal', maxLength: 11 })}
+        {input('effective_on', 'Effective date', 'date', { min: today })}
+        {action === 'rules' && <label className="block text-sm">Status<select value={form.status} onChange={e => change('status', e.target.value)} className={field}>{['inactive', 'active', 'closed'].map(status => <option key={status} value={status}>{incentiveStatus(status)}</option>)}</select></label>}
+        {action === 'configure' && validCredits && <p role="status" className="text-sm">{credits} {credits === 1 ? 'credit' : 'credits'} = {money(equivalent)}. The first eligible handover earns 1 credit and {money(Math.floor(equivalent / credits))}. Fractions of a cent carry to later credits under this rule.</p>}
+      </>}
+      {action === 'allocate_receipt' && <>
+        <State result={proceeds} retry={() => setReceiptRevision(value => value + 1)} />
+        <label className="block text-sm">Verified subscription receipt<select required className={field} value={form.receipt_id ?? ''} onChange={e => change('receipt_id', e.target.value)}>
+          <option value="">{receipts?.total === 0 ? 'No available subscription proceeds' : 'Select a receipt'}</option>
+          {receipts?.data.map(receipt => <option key={receipt.id} value={receipt.id}>#{receipt.id} · {receipt.paid_on} · {money(receipt.available_centavos)} available</option>)}
+        </select></label>
+        <Pages records={receipts} onPage={page => { setReceiptPage(page); change('receipt_id', ''); }} />
+        {input('amount', 'Amount to allocate (₱)', 'text', { inputMode: 'decimal', maxLength: 11 })}
+        <p className="text-sm text-gray-600">Allocations make funds available for settlement. Earnings stay unpaid until a payment is recorded.</p>
+      </>}
       {['allocate', 'return_unused'].includes(action) && <><p className="text-sm">{seed.name} · Uncommitted capacity: {money(seed.capacity_centavos)}</p>{input('amount', 'Amount (PHP)', 'text', { inputMode: 'decimal', maxLength: 11 })}<p className="text-xs text-gray-600">{action === 'allocate' ? 'Reserves verified available funding from Financial Setup.' : 'Only unused capacity can return to available funding. Earned and committed amounts stay protected.'}</p></>}
       {action === 'payment' && <><p className="text-sm">Record an external payment already made. GrocerEase does not send money.</p>{!seed.worker_id && <WorkerChooser base={base} mode={mode} value={form.worker_id} onChange={value => { change('worker_id', value); change('earning_ids', []); setSelected({}); }} />}<UnpaidEntries key={form.worker_id} base={base} mode={mode} worker={form.worker_id} selected={selected} change={select} date={seed.date} /><p className="font-semibold">{Object.keys(selected).length} selected · {money(Object.values(selected).reduce((sum,e) => sum + Number(e.amount_centavos), 0))}</p>{input('paid_on', 'External payment date', 'date', { max: today })}<label className="block text-sm">Offline method<select className={field} value={form.method} onChange={e => change('method', e.target.value)}><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="other">Other offline method</option></select></label>{input('reference', 'Private payment reference', 'text', { minLength: 3, maxLength: 300 })}<label className="flex items-start gap-3 text-sm"><input required type="checkbox" checked={form.already_paid} onChange={e => change('already_paid', e.target.checked)} />I confirm this payment was already made outside GrocerEase.</label></>}
       {action === 'correct_payment' && <><label className="block text-sm">Correction / review<select value={form.kind} onChange={e => change('kind', e.target.value)} className={field}><option value="review_external_payment">Flag an external payment for review</option><option value="record_error_no_payment">Correct a mistaken record: no payment was made</option></select></label>{form.kind === 'record_error_no_payment' && <label className="flex gap-3 text-sm"><input required type="checkbox" checked={form.confirm_no_payment_made} onChange={e => change('confirm_no_payment_made', e.target.checked)} />No external payment was made. This corrects the record and is not recovery of money already paid.</label>}</>}
@@ -87,9 +111,11 @@ function ActionForm({ action, seed, store, mode, base, close, saved, today }) {
 
 function Details({ base, mode, detail, role, close, edit }) {
   const [page, setPage] = useState(1), [revision, setRevision] = useState(0), [privateEvidence, setPrivateEvidence] = useState(null), [evidenceError, setEvidenceError] = useState('');
+  const [paymentPage, setPaymentPage] = useState(1);
   const [evidencePending, setEvidencePending] = useState(false);
   const path = detail.type === 'worker' ? base+'/workers/'+detail.id : detail.type === 'plan' ? base+'/plans/'+detail.id : base+'/records/'+detail.type+'/'+detail.id;
-  const result = useIncentiveResource(path, { mode, page, ...(detail.date ? { from: detail.date, until: detail.date } : {}) }, revision); const data = result.data;
+  const result = useIncentiveResource(path, { mode, page, ...(detail.type === 'worker' ? { payment_page: paymentPage } : {}),
+    ...(detail.date ? { from: detail.date, until: detail.date } : {}) }, revision); const data = result.data;
   async function evidence() {
     if (evidencePending) return; setEvidencePending(true); setEvidenceError('');
     try { const response = await getIncentiveResource(base+'/payments/'+detail.id+'/evidence', { mode }); setPrivateEvidence(response); }
@@ -104,10 +130,18 @@ function Details({ base, mode, detail, role, close, edit }) {
       {data.reason && <p className="text-sm">{data.reason}</p>}
       {data.contributions?.map(c => <p key={c.role} className="text-sm">{workerRole(c.role)}: {c.worker_name} · {at(c.verified_at)}</p>)}
       {data.events?.map((e,i) => <p key={i} className="text-xs text-gray-600">{incentiveStatus(e.event)} · {at(e.created_at)} · {e.reason}</p>)}
-      {data.records && <><Table columns={detail.type === 'plan' ? ['Version', 'Rate / credit', 'Effective', 'Status', 'Reason'] : ['Order', 'Role', 'Credits', 'Amount', 'Status / date']} rows={data.records.data} render={r => <tr key={r.id ?? r.order_id+':'+r.role}>
-        {detail.type === 'plan' ? <><td className="p-3">v{r.version}</td><td className="p-3">{money(r.rate_centavos)}</td><td className="p-3">{r.effective_on}</td><td className="p-3">{incentiveStatus(r.status)}</td><td className="p-3">{r.reason}</td></> : <><td className="p-3">{r.order_reference || 'Order #'+r.order_id}{r.rule_version && <p className="text-xs">Rule v{r.rule_version}</p>}</td><td className="p-3">{workerRole(r.role)}</td><td className="p-3">{creditLabel(r.credit_units)}</td><td className="p-3">{money(r.amount_centavos)}</td><td className="p-3">{r.payment_id || r.active_earning_id ? 'Paid' : 'Unpaid'}{role === 'admin' && r.payment_id && <button type="button" className="ml-2 underline" onClick={() => edit({ type: 'payment', id: r.payment_id })}>Payment details</button>}{r.earned_at && <p className="text-xs">{at(r.earned_at)}</p>}</td></>}
+      {data.records && <><Table columns={detail.type === 'plan' ? ['Version', 'Equivalent amount', 'Effective', 'Status', 'Reason'] : ['Order', 'Role', 'Credits', 'Amount', 'Status / date']} rows={data.records.data} render={r => <tr key={r.id ?? r.order_id+':'+r.role}>
+        {detail.type === 'plan' ? <><td>v{r.version}</td><td>{r.equivalent_credits ?? 1} · {money(r.rate_centavos)}</td><td>{r.effective_on}</td><td>{r.equivalent_credits ? 'Earning rule' : incentiveStatus(r.status)}</td><td>{r.reason}</td></> : <><td>{r.order_reference || 'Order #'+r.order_id}{r.rule_version && <p className="text-xs">Rule v{r.rule_version}</p>}</td><td>{workerRole(r.role)}</td><td className="text-right tabular-nums">{creditLabel(r.credit_units)}</td><td className="text-right tabular-nums">{money(r.amount_centavos)}</td><td>{r.payment_id || r.active_earning_id ? 'Paid' : 'Unpaid'}{r.payment_id && <button type="button" className="ml-2 underline" onClick={() => edit({ type: 'payment', id: r.payment_id })}>Payment details</button>}{r.earned_at && <p className="text-xs">{at(r.earned_at)}</p>}</td></>}
       </tr>} /><Pages records={data.records} onPage={setPage} /></>}
       {role === 'admin' && detail.type === 'worker' && <button type="button" className={primary} onClick={() => edit({ action: 'payment', seed: { worker_id: Number(detail.id), date: detail.date } })}>Record payment already made</button>}
+      {data.settlements && <section aria-label="Settlement history" className="space-y-2">
+        <h3 className="font-semibold">Settlement history</h3>
+        {data.settlements.total === 0 ? <p className="text-sm text-gray-600">No payments recorded for these earnings.</p>
+          : <><ul className="divide-y divide-gray-100">{data.settlements.data.map(payment => <li key={payment.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+            <div>{payment.paid_on} · {money(payment.amount_centavos)} <span className="text-gray-600">· {payment.method.replaceAll('_', ' ')}{payment.correction === 'record_error_no_payment' ? ' · Corrected' : payment.correction ? ' · Under review' : ''}</span></div>
+            <button type="button" className="text-green-800 underline" onClick={() => edit({ type: 'payment', id: payment.id })}>Payment #{payment.id}</button>
+          </li>)}</ul><RecordPager meta={data.settlements} noun="settlement records" onChange={setPaymentPage} /></>}
+      </section>}
       {role === 'admin' && detail.type === 'payment' && <div className="space-y-3"><button type="button" className={button} disabled={evidencePending} onClick={evidence}>View private payment reference</button>{evidenceError && <p role="alert" className="text-sm text-red-700">{evidenceError}</p>}{privateEvidence && <div className="break-words rounded-lg border border-gray-200 p-3 text-sm"><p>{privateEvidence.reference}</p><p>{privateEvidence.reason}</p></div>}<div><button type="button" className={button} disabled={Boolean(data.correction)} onClick={() => edit({ action: 'correct_payment', seed: { id: Number(detail.id) } })}>Correct / review record</button></div></div>}
     </div>}
   </Dialog>;
@@ -120,7 +154,7 @@ function RuleHistory({ base, mode, open, edit }) {
     <State result={result} retry={() => setExpanded(false)} />
     {result.data?.records.data.map(p => <div key={p.id} className="mt-3 flex flex-wrap items-center gap-2 border-t py-3 text-sm"><span>{p.name} | {incentiveStatus(p.status)} | {money(p.capacity_centavos)} unused</span>
       <button type="button" className={button} onClick={() => open('plan', p.id)}>Versions</button>
-      {p.status !== 'closed' && <><button type="button" className={button} onClick={() => edit({ action: 'rules', seed: p })}>Edit status</button><button type="button" className={button} onClick={() => edit({ action: 'allocate', seed: p })}>Allocate available funds</button></>}
+      {p.status !== 'closed' && <>{!p.latest_equivalent_credits && <button type="button" className={button} onClick={() => edit({ action: 'rules', seed: p })}>Edit legacy plan status</button>}<button type="button" className={button} onClick={() => edit({ action: 'allocate', seed: p })}>Allocate available funds</button></>}
       {Number(p.capacity_centavos) > 0 && <button type="button" className={button} onClick={() => edit({ action: 'return_unused', seed: p })}>Return unused</button>}
     </div>)}<Pages records={result.data?.records} onPage={setPage} />
   </details>;
@@ -156,6 +190,8 @@ export default function WorkerIncentiveWorkspace({ role }) {
   function closeDetail() { const next = new URLSearchParams(params); clear(next); setParams(next,{replace:true}); }
   function edit(value) { if (value.type) { open(value.type,value.id); return; } closeDetail(); setForm(value); }
   const rule = data?.rule, rows = data?.records?.data ?? [];
+  const ruleSeed = { expected_plan_id: rule?.plan?.id ?? null, version: rule?.plan?.version ?? 0,
+    credits: rule?.latest ? rule.latest.equivalent_credits ?? 1 : 3, latest_rate_centavos: rule?.latest?.rate_centavos ?? 150 };
   return <main className="mx-auto min-w-0 max-w-7xl space-y-5">
     <h1 className="text-2xl font-bold">Worker Incentives</h1>
     {admin && <StoreSearch selected={store} label={data?.store.store_name} choose={value => scope({store:value})} />}
@@ -173,16 +209,20 @@ export default function WorkerIncentiveWorkspace({ role }) {
       <State result={result} retry={() => setRevision(v => v+1)} />
       {!result.loading && !result.error && data && <section className="min-w-0 space-y-4 rounded-xl border bg-white p-4">
         {tab === 'daily' ? <><h2 className="font-semibold">Worker Earnings</h2>
-          <Table columns={['Name','Date','Orders Completed','Credits','Amount Earned','Status']} rows={rows} render={w => <tr key={w.worker_id+':'+w.handover_date}>
+          <Table columns={['Worker','Date',{ title: 'Orders completed', numeric: true },{ title: 'Credits', numeric: true },{ title: 'Amount earned', numeric: true },'Status']} rows={rows} render={w => <tr key={w.worker_id+':'+w.handover_date}>
             <td className="p-3"><p className="font-semibold">{w.full_name}</p><button type="button" className="mt-1 text-xs text-green-800 underline" onClick={() => open('worker',w.worker_id,w.handover_date)}>View Details</button></td>
-            <td className="p-3">{w.handover_date}</td><td className="p-3">{w.orders_completed}</td><td className="p-3">{creditLabel(w.credit_units)}</td><td className="p-3">{money(Number(w.earned_centavos))}</td><td className="p-3">{w.settlement_status}</td>
+            <td className="whitespace-nowrap">{w.handover_date}</td><td className="text-right tabular-nums">{w.orders_completed}</td><td className="text-right tabular-nums">{creditLabel(w.credit_units)}</td><td className="text-right tabular-nums">{money(w.earned_centavos)}</td><td className="whitespace-nowrap"><span className="rounded-full bg-gray-100 px-2 py-1 text-xs">{w.settlement_status}</span></td>
           </tr>} /><Pages records={data.records} onPage={value => change('page',value)} />
           <p className="text-xs text-gray-600">{data.distinct_orders ?? 0} distinct completed orders</p>
         </> : rule && <>
           <h2 className="font-semibold">Allocation Rules</h2>
-          <p className="text-sm">{rule.effective ? money(Number(rule.effective.rate_centavos))+' per credit' : 'No effective rule'}</p>
-          {rule.latest && <p className="text-sm">Latest: {money(Number(rule.latest.rate_centavos))} | {rule.latest.effective_on}</p>}
-          <button type="button" className={primary} onClick={() => setForm({action:'configure',seed:{expected_plan_id:rule.plan?.id ?? null,version:rule.plan?.version ?? 0,latest_rate_centavos:rule.latest?.rate_centavos ?? 50}})}>Edit allocation rules</button>
+          <p className="text-sm">{rule.effective ? `${rule.effective.equivalent_credits ?? 1} credit(s) = ${money(rule.effective.rate_centavos)}` : 'No effective rule'}</p>
+          {rule.latest && <p className="text-sm">Latest rule effective {rule.latest.effective_on}</p>}
+          <p className="text-sm">Available for settlement: {money(rule.available_for_settlement_centavos ?? 0)}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={primary} onClick={() => setForm({ action: 'configure', seed: ruleSeed })}>Edit allocation rules</button>
+            <button type="button" className={button} onClick={() => setForm({ action: 'allocate_receipt', seed: {} })}>Allocate subscription proceeds</button>
+          </div>
           <Link to={'/admin/financial?store='+store} className="ml-3 text-sm text-green-800 underline">Financial Setup</Link>
           <RuleHistory key={revision} base={base} mode={mode} open={open} edit={edit} />
         </>}

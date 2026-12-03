@@ -48,10 +48,10 @@ class FinancialManagementController extends Controller
             $in = $this->only($request, ['mode' => ['required', Rule::in(['actual', 'test'])],
                 'section' => ['required', Rule::in(['subscriptions', 'funding', 'settings', 'history'])],
                 'page' => ['sometimes', 'integer', 'min:1', 'max:100000'],
-                'status' => ['sometimes', Rule::in(['all', 'pending', 'paid', 'overdue', 'voided'])],
+                'status' => ['sometimes', Rule::in(['all', 'pending', 'paid', 'overdue', 'voided'])], 'q' => ['sometimes', 'nullable', 'string', 'max:80'],
                 'from' => ['sometimes', 'date_format:Y-m-d'], 'until' => ['sometimes', 'date_format:Y-m-d']]);
             abort_if(isset($in['from'], $in['until']) && $in['until'] < $in['from'], 422, 'Due until must be on or after Due from.');
-            abort_if($in['section'] !== 'subscriptions' && array_intersect(['status', 'from', 'until'], array_keys($in)), 422, 'Billing filters apply only to subscriptions.');
+            abort_if($in['section'] !== 'subscriptions' && array_intersect(['q', 'status', 'from', 'until'], array_keys($in)), 422, 'Billing filters apply only to subscriptions.');
             $mode = $in['mode'];
             $scope = ['store_id' => $store, 'mode' => $mode];
             $result = ['mode' => $mode];
@@ -71,6 +71,13 @@ class FinancialManagementController extends Controller
                 $query = DB::query()->fromSub($query, 'bills')->when(($in['status'] ?? 'all') !== 'all', fn ($q) => $q->where('status', $in['status']))
                     ->when(isset($in['from']), fn ($q) => $q->where('due_on', '>=', $in['from']))
                     ->when(isset($in['until']), fn ($q) => $q->where('due_on', '<=', $in['until']));
+                $search = ltrim(trim($in['q'] ?? ''), '#');
+                if ($search !== '') {
+                    $query->where(function ($bills) use ($search) {
+                        $bills->where('coverage_from', 'like', $search.'%')->orWhere('coverage_until', 'like', $search.'%')->orWhere('due_on', 'like', $search.'%');
+                        if (ctype_digit($search)) $bills->orWhere('id', (int) $search);
+                    });
+                }
                 $result['records'] = $query->orderByDesc('id')->paginate(20);
             } elseif ($in['section'] === 'funding') {
                 $budget = DB::table('incentive_budgets')->where($scope)->first();
