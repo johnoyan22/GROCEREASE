@@ -1,3 +1,4 @@
+import StatusBadge from '../../components/StatusBadge';
 import RecordTable from '../../components/admin/RecordTable';
 import RecordPager from '../../components/inventory/shared/RecordPager';
 import { useState } from 'react';
@@ -93,7 +94,7 @@ export default function StaffManagement() {
                   return <tr key={person.id} className="align-top hover:bg-slate-50/70">
                     <td className="max-w-72 break-words py-4 pr-4"><p className="font-semibold text-slate-800">{name} <span className="text-xs font-normal text-slate-400">#{person.id}</span></p><p className="mt-1 break-all text-xs text-slate-500">{person.email}</p></td>
                     <td className="py-4 pr-4 text-slate-600">{roleLabels[person.role] || person.role}</td>
-                    <td className="py-4 pr-4"><span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${person.approved ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{person.approved ? 'Approved' : 'Pending approval'}</span></td>
+                    <td className="py-4 pr-4"><StatusBadge status={person.approved ? 'approved' : 'pending_approval'} /></td>
                     <td className="max-w-72 break-words py-4 pr-4">{store ? <><p className="font-medium">{store.store_name} <span className="text-xs text-slate-400">#{store.store_id}</span></p><p className="mt-1 text-xs text-slate-500">{store.address}</p>{store.status === 'inactive' && <p className="mt-1 text-xs font-medium text-amber-800">Inactive store — staff access unavailable</p>}</> : <span className="text-slate-400">Unassigned</span>}</td>
                     <td className="py-4 text-right"><div className="flex flex-wrap justify-end gap-2">{!person.approved && <button type="button" onClick={() => openAction('approve', person)} aria-label={`Approve account for ${person.email}`} className="rounded-lg bg-green-700 px-3 py-2 text-xs font-semibold text-white">Approve account</button>}<button type="button" onClick={() => openAction('assign', person)} disabled={!person.approved || stores.length === 0} title={!person.approved ? 'Approve this staff account first' : stores.length === 0 ? 'No active stores available' : undefined} aria-label={`${store ? 'Transfer store' : 'Assign store'} for ${person.email}`} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-40">{store ? 'Transfer store' : 'Assign store'}</button></div></td>
                   </tr>;

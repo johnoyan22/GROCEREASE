@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getOrderReceipt, getOrderSummary } from '../../services/api';
+import { operationalStatus } from '../../services/operational-status';
 
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
 const localTime = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' });
@@ -47,7 +48,7 @@ export function OrderDocumentDialog({ orderId, role, summary = false, onClose })
       <p>Ordered: {stamp(order.created_at)} (Philippine time)</p><p>Shopper: {order.shopper_name}</p>
       <p>Pickup: {stamp(order.pickup_window_start_at)} to {stamp(order.pickup_window_end_at)} (Philippine time)</p>
       <p>Payment: {order.payment_method === 'cash_on_pickup' ? 'Cash on Pickup' : 'Digital'} - {order.payment_confirmed ? 'Payment confirmed' : order.payment_status === 'paid' ? 'Awaiting verified evidence' : order.payment_display_status || order.payment_status}</p>
-      <p>Current order status: {order.status.replaceAll('_', ' ')} - Claim status: {order.claim_status?.replaceAll('_', ' ')}</p>
+      <p>Current order status: {operationalStatus(order.status)[0]} - Claim status: {operationalStatus(order.claim_status)[0]}</p>
       {summary ? <p>This summary records the order. Payment and physical handover require separate confirmation.</p> : <p>Completed handover: {stamp(documentData.handed_over_at)} (Philippine time)<br />Actual claimant: {documentData.claimant_name}</p>}
       <table className="w-full table-fixed text-left text-xs sm:text-sm"><thead><tr className="border-b border-gray-300"><th scope="col" className="w-[43%] py-2">Item / size / unit</th><th scope="col" className="w-[12%]">Qty</th><th scope="col" className="w-[23%]">Unit price</th><th scope="col" className="w-[22%]">Total</th></tr></thead><tbody>{order.items.map((item, index) => <tr key={index} className="border-b border-gray-200"><td className="break-words py-3 pr-2">{item.product_name}<span className="block">{item.size} {item.selling_unit}</span></td><td>{item.quantity}</td><td className="break-words">{money.format(item.unit_price_centavos / 100)}</td><td className="break-words">{money.format(item.line_total_centavos / 100)}</td></tr>)}</tbody></table>
       <div className="document-totals space-y-2 pt-3"><p>Subtotal: {money.format(order.subtotal_centavos / 100)}</p><p>Service fee: {money.format(order.service_fee_centavos / 100)}</p><p className="text-lg font-bold">Total: {money.format(order.total_centavos / 100)}</p>{!summary && <p className="font-bold">Confirmed amount paid: {money.format(documentData.amount_paid_centavos / 100)}</p>}</div>

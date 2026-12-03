@@ -17,6 +17,8 @@ try {
   browser=await chromium.launch({channel:process.env.QA_BROWSER_CHANNEL||'msedge',headless:true});
   for(const width of [1366,390,320]) {
     let empty=false,role='supervisor',salesUnavailable=false,summaryFailure=false,noticeFailure=false;
+    let qualifyingProducts=21, rankingUnavailable=false, logoUrl=null;
+    let rankingGate=null;
     let holdSummary=false,releaseSummary;const calls=[],errors=[];
     const summaryGate=new Promise(resolve=>{releaseSummary=resolve;});
     const orders=Array.from({length:55},(_,i)=>({order_id:i+1,order_reference:ref(i+1),store_id:1,store_name:store.store_name,shopper_name:i===54?'Last Page Shopper With A Particularly Long Name':'Shopper '+(i+1),created_at:'2026-11-29T01:00:00Z',pickup_window_start_at:'2026-11-30T02:00:00Z',pickup_window_end_at:'2026-11-30T03:00:00Z',status:'waiting',payment_method:'cash_on_pickup',payment_status:'unpaid',claim_status:'awaiting_preparation',reservation_status:'active',refund_status:'not_required',pickup_schedule_review_required:false,subtotal_centavos:10000,service_fee_centavos:0,total_centavos:10000,pickup:{payment_valid:false,verified_at:null},assignments:[],history:[],preparation_roles:{active:[],verified:[]},items:[{order_item_id:1,product_name:'Water',size:'1 L',sku:'WATER-QA',selling_unit:'bottle',quantity:2,prepared_qty:0,unit_price_centavos:5000,line_total_centavos:10000}],operations:{can_reschedule:true,can_open_pickup:false,can_resell:false,can_request_refund_review:false}}));
@@ -42,14 +44,22 @@ try {
       if(method==='OPTIONS'||path==='/sanctum/csrf-cookie')return respond({});
       const body=request.postDataJSON();calls.push({path,method,query:url.search,body});
       if(path==='/api/user')return respond({id:3,email:'qa@example.test',role:{slug:role,name:'Supervisor'},profile:{first_name:'Maria',last_name:'Supervisor With A Long Account Name'}});
-      if(path==='/api/staff/store')return respond({store});
+      if(path==='/api/staff/store')return respond({store:{...store,logo_url:logoUrl}});
+      if(path==='/api/public/stores/1/logo'){
+        return route.fulfill({headers,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=','base64')});
+      }
       if(path==='/api/dashboard/summary'){
         if(holdSummary)await summaryGate;
+        if(rankingGate)await rankingGate;
         if(summaryFailure)return respond({message:'Dashboard data could not be loaded.'},503);
         const rows=empty?[]:orders;
         const days=Array.from({length:7},(_,index)=>({date:'2026-11-'+String(23+index),completed_orders:empty?0:index===6?1:0,sales_centavos:empty?0:[0,12000,0,34500,0,0,10000][index]}));
         return respond({store,role,server_time:'2026-11-29T05:00:00Z',inventory_records:2,products_managed:1,active_orders:rows.filter(active).length,waiting_orders:rows.filter(r=>active(r)&&r.status==='waiting').length,preparing_orders:rows.filter(r=>active(r)&&r.status==='preparing').length,ready_orders:rows.filter(ready).length,schedule_reviews:rows.filter(r=>active(r)&&r.pickup_schedule_review_required).length,pending_stock_approvals:counts().total,pending_stock_additions:counts().addition,pending_stock_corrections:counts().correction,available_workers:1,busy_workers:0,recent_activity:[],recent_reports:[],recent_adjustments:[],stock_statuses:{in_stock:1,inactive:1},physical_units:20,available_units:20,low_stock_products:0,
           sales:salesUnavailable?{available:false,completed_today:null,sales_today_centavos:null,days:null}:{available:true,completed_today:empty?0:1,sales_today_centavos:empty?0:10000,days},
+          top_products:rankingUnavailable?{available:false,rows:null}:{available:true,rows:Array.from({length:empty?0:Math.min(qualifyingProducts,20)},(_,i)=>({
+            rank:i+1,product:i===0?'LongProductNameWithNoSpacesThatMustWrapWithoutHidingQuantity':'Product '+(i+1),
+            size:i===0?'500 g':'1 kg',unit:'bag',quantity:20-i,
+          }))},
           low_stock_preview:empty?[]:[{store_inventory_id:1,product_name:'Out of stock rice',physical_quantity:0,reorder_level:10,selling_unit:'bag'},{store_inventory_id:2,product_name:'Milk at reorder level',physical_quantity:5,reorder_level:5,selling_unit:'bottle'},{store_inventory_id:3,product_name:'Low stock water with a longer product name',physical_quantity:6,reorder_level:10,selling_unit:'bottle'}]});
       }
       if(path==='/api/staff/low-stock-notifications'){
@@ -136,10 +146,99 @@ try {
     assert.equal(await page.getByRole('table').count(),0);assert.equal(await page.locator('input[type="search"]').count(),0);
     assert.equal(await page.getByRole('link',{name:'Notifications',exact:true}).count(),1);assert.equal(await page.getByRole('link',{name:/Open profile, Maria/}).count(),1);
     assert.equal(await page.locator('header button:disabled').count(),0);await noOverflow();
+    const ranking=page.getByRole('region',{name:'Top products',exact:true});
+    const salesPanel=page.getByRole('region',{name:'Sales over the last 7 days',exact:true});
+    const [salesBox,rankingBox,lowBox,alertBox]=await Promise.all([salesPanel,ranking,low,notifications].map(panel=>panel.boundingBox()));
+    if(width===1366){
+      assert.equal(await page.locator('aside').isVisible(),true);
+      assert.ok(rankingBox.x>=salesBox.x+salesBox.width && Math.abs(rankingBox.y-salesBox.y)<2);
+      assert.ok(salesBox.width/rankingBox.width>1.8 && salesBox.width/rankingBox.width<2.2);
+    }else{
+      assert.ok(rankingBox.y>=salesBox.y+salesBox.height);
+      assert.ok(alertBox.y>=lowBox.y+lowBox.height);
+    }
+    assert.ok(lowBox.y>=rankingBox.y+rankingBox.height);
+    await ranking.getByText('Last 7 days',{exact:true}).waitFor();
+    await ranking.getByText(/500 g$/).waitFor();
+    await ranking.getByText('20 bags',{exact:true}).waitFor();
     // Reset the chart's keyboard-focus scroll before capturing the existing sticky header.
     await page.evaluate(()=>{document.activeElement?.blur();window.scrollTo(0,0);});
     await page.screenshot({path:output+width+'-dashboard.png',fullPage:true});
+
+    for(const count of [21,7,6,2,0]){
+      qualifyingProducts=count;
+      if(count!==21){
+        await page.getByRole('button',{name:'Refresh dashboard',exact:true}).click();
+        await ranking.waitFor();
+      }
+      assert.equal(await ranking.getByRole('listitem').count(),Math.min(count,6));
+      const expand=ranking.getByRole('button',{name:/^View all \d+$/});
+      if(count<=6){
+        assert.equal(await expand.count(),0);
+        if(count===0)await ranking.getByText('No completed sales in the last 7 days.',{exact:true}).waitFor();
+        if(count===2){
+          const [card, lastRow] = await Promise.all([ranking.boundingBox(), ranking.getByRole('listitem').last().boundingBox()]);
+          assert.ok(card.y + card.height - lastRow.y - lastRow.height < 26, 'Short rankings should not stretch to chart height');
+        }
+        continue;
+      }
+      const visibleCount=Math.min(count,20);
+      assert.equal(await expand.innerText(),'View all '+visibleCount);
+      await expand.focus();
+      await page.keyboard.press('Enter');
+      const dialog=page.getByRole('dialog',{name:'Top products',exact:true});
+      await dialog.waitFor();
+      assert.deepEqual(await dialog.getByRole('columnheader').allTextContents(),['Rank','Product','Quantity sold']);
+      assert.deepEqual(await dialog.locator('tbody tr td:first-child').allTextContents(),Array.from({length:visibleCount},(_,i)=>String(i+1)));
+      await dialog.getByRole('row',{name:new RegExp('Product '+visibleCount+'\\b')}).waitFor({state:'attached'});
+      if(count===21){
+        assert.equal(await dialog.getByRole('row',{name:/Product 21\b/}).count(),0);
+        const scroll=dialog.locator('.overflow-y-auto');
+        assert.equal(await scroll.evaluate(el=>el.scrollHeight>el.clientHeight),true);
+        await dialog.getByRole('row').last().scrollIntoViewIfNeeded();
+        await page.screenshot({path:output+width+'-top-products-dialog.png'});
+      }
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'hidden'});
+      assert.equal(await expand.evaluate(el=>el===document.activeElement),true);
+      await noOverflow();
+    }
+    qualifyingProducts=7;
+    rankingUnavailable=true;
+    await page.getByRole('button',{name:'Refresh dashboard',exact:true}).click();
+    const retry=ranking.getByRole('button',{name:'Retry top products',exact:true});
+    await retry.waitFor();
+    assert.equal(await ranking.getByText('No completed sales in the last 7 days.',{exact:true}).count(),0);
+    assert.equal(await overview.getByRole('link',{name:/Active orders, /}).isVisible(),true);
+    let releaseRanking;
+    rankingGate=new Promise(resolve=>{releaseRanking=resolve;});
+    await retry.click();
+    await ranking.getByText('Loading top products...',{exact:true}).waitFor();
+    assert.equal(await overview.getByRole('link',{name:/Ready for pickup, /}).isVisible(),true);
+    assert.equal(await salesPanel.getByRole('figure').isVisible(),true);
+    rankingUnavailable=false;releaseRanking();rankingGate=null;
+    await ranking.getByRole('button',{name:'View all 7',exact:true}).waitFor();
+
+    const assertStaffLogoLifecycle=async()=>{
+      const assigned=page.locator('header [aria-label="Assigned store"]');
+      const logo=assigned.getByRole('img',{name:store.store_name+' logo'});
+      await assigned.getByText(store.store_name,{exact:true}).waitFor();
+      logoUrl='/api/public/stores/1/logo?v=aaaa';
+      await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+      await logo.waitFor();
+      await page.waitForFunction(name=>document.querySelector('header img[alt="'+name+'"]')?.naturalWidth>0,store.store_name+' logo');
+      assert.match(await logo.getAttribute('src'),/v=aaaa$/);
+      logoUrl='/api/public/stores/1/logo?v=bbbb';
+      await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+      await page.locator('header img[src$="v=bbbb"]').waitFor();
+      logoUrl=null;
+      await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+      await logo.waitFor({state:'hidden'});
+      await assigned.getByText(store.store_name,{exact:true}).waitFor();
+    };
+    await assertStaffLogoLifecycle();
     await page.getByRole('link',{name:'View sales report',exact:true}).click();await page.getByLabel('Report type').waitFor();assert.equal(await page.getByLabel('Report type').inputValue(),'daily_sales');
+    assert.equal(await page.getByLabel('Report type').locator('option[value="top_products"]').count(),0);
     await goto('/supervisor/stock-approvals?section=addition&status=pending');await page.getByRole('button',{name:'Review addition #1',exact:true}).click();
     await page.getByRole('button',{name:/Approve addition of 20/}).evaluate(element=>{element.click();element.click();});
     await page.getByText('Stock addition approved.',{exact:true}).waitFor();assert.equal(calls.filter(c=>c.path.endsWith('/stock-receipts/1/decision')).length,1);
@@ -184,8 +283,29 @@ try {
     await page.getByText('No recent stock alerts.',{exact:true}).waitFor();await page.getByText('No active products are at or below their reorder level.',{exact:true}).waitFor();
     assert.equal(await page.getByRole('figure',{name:'Daily merchandise sales in PHP'}).getByRole('listitem').count(),7);
     await page.getByRole('link',{name:'Active orders, 0',exact:true}).click();await page.getByText('No matching orders.').waitFor();await noOverflow();
-    role='inventory_worker';await goto('/inventory/dashboard');await page.getByRole('region',{name:'Inventory tasks'}).waitFor();const productsLink=page.getByRole('link',{name:'View products',exact:true});assert.match(await productsLink.locator('..').innerText(),/\b2\b/);await productsLink.click();await page.getByText('Inactive product',{exact:true}).waitFor();
-    assert.deepEqual(errors,[]);await context.close();console.log('PASS '+width+'px: four dashboard cards, 7-day sales, stock/notification previews, unread preservation, sales-report link, loading/error/zero states, usable queues, approval/pickup/navigation regressions and no overflow.');
+    empty=false;
+    const cancelled=orders[1];
+    Object.assign(cancelled,{status:'canceled',claim_status:'canceled',reservation_status:'released',operations:{},history:[
+      {id:2,previous_status:'waiting',new_status:'canceled',created_at:'2026-11-29T02:00:00Z',changed_by_user_id:7,note:'Cancelled by shopper'},
+    ]});
+    await goto('/supervisor/orders?queue=active');
+    await page.getByRole('table').getByText(ref(3),{exact:true}).waitFor();
+    assert.equal(await page.getByRole('table').getByText(ref(2),{exact:true}).count(),0);
+    const readyBadge=page.getByRole('row').filter({hasText:ref(3)}).getByText('Ready for pickup',{exact:true});
+    assert.match(await readyBadge.getAttribute('class'),/bg-blue-100 text-blue-900/);
+    await page.getByLabel('Order queue').selectOption('all');
+    const cancelledRow=page.getByRole('row').filter({hasText:ref(2)});
+    await cancelledRow.getByText('Cancelled',{exact:true}).waitFor();
+    assert.match(await cancelledRow.getByText('Cancelled',{exact:true}).getAttribute('class'),/bg-red-100 text-red-900/);
+    await cancelledRow.getByText('Unpaid',{exact:true}).waitFor();
+    await cancelledRow.getByRole('button',{name:/View details/}).click();
+    const cancelledDetail=page.getByRole('dialog',{name:'Order #2'});
+    await cancelledDetail.getByText('Cancelled',{exact:true}).waitFor();
+    await cancelledDetail.getByText('Order status history',{exact:true}).click();
+    await cancelledDetail.getByText(/Waiting.*Cancelled/).waitFor();
+    await page.keyboard.press('Escape');
+    role='inventory_worker';await goto('/inventory/dashboard');await page.getByRole('region',{name:'Inventory tasks'}).waitFor();await assertStaffLogoLifecycle();const productsLink=page.getByRole('link',{name:'View products',exact:true});assert.match(await productsLink.locator('..').innerText(),/\b2\b/);await productsLink.click();await page.getByText('Inactive product',{exact:true}).waitFor();
+    assert.deepEqual(errors,[]);await context.close();console.log('PASS '+width+'px: sales, rankings and keyboard dialog, stock/alerts, assigned-logo refresh in both staff headers, loading and retry, queues, approvals, pickup, navigation and no overflow.');
   }
   await writeFile(output+'results.json',JSON.stringify({viewports:[1366,390,320],fixturesOnly:true,workingDatabaseWrites:0,passed:true},null,2));
 } finally {await browser?.close();await server.close();}

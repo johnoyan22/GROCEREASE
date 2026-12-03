@@ -18,7 +18,6 @@ class ReportAccess
         'availability' => ['Availability Activity', true, ['inventory_worker', 'supervisor']],
         'payments' => ['Payments and Pickup Summary', true, ['supervisor']],
         'daily_sales' => ['Sales', true, ['supervisor']],
-        'top_products' => ['Top 20 Most Purchased Products', true, ['supervisor']],
         'tax_sales' => ['Tax Reference Summary', true, ['supervisor']],
         'order_operations' => ['Order Operations Summary', true, ['supervisor']],
         'financial' => ['Platform Financial Report', true, ['admin']],
@@ -28,6 +27,12 @@ class ReportAccess
         'worker_incentives' => ['Worker Incentive Summary', true, ['admin', 'supervisor']],
         'cop' => ['COP Summary', true, ['admin']],
     ];
+
+    public static function snapshotRoles(string $type): array
+    {
+        // Retired report types remain readable until their existing snapshots expire.
+        return $type === 'top_products' ? ['supervisor'] : (self::TYPES[$type][2] ?? []);
+    }
 
     // All callers run in a transaction. Re-resolve current account and placement each time.
     public function context(Request $request): array

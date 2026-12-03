@@ -2,12 +2,9 @@
 
 namespace App\Services\Reports;
 
-use App\Models\Order;
-use App\Services\PaymentEvidence;
 use App\Services\StockCost;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 class DailySales
 {
@@ -25,11 +22,19 @@ class DailySales
     {
         $withProfit = $filters['include_profit'] ?? false;
         if ($withProfit) StockCost::requireSchema();
-        $source = app(CompletedPurchases::class)->load($filters);
+
+        return $this->fromPurchases(app(CompletedPurchases::class)->load($filters), $withProfit);
+    }
+
+    public function fromPurchases(array $source, bool $withProfit = false): array
+    {
         $excluded = $source['excluded']; $otherModes = $source['otherModes']; $refundReviews = 0; $days = [];
-        $ids = collect($source['rows'])->flatMap(fn ($sale) => $sale['lines']->pluck('order_item_id'));
         $this->sourceRows = $source['source_rows'];
-        $allocations = $withProfit ? $this->rows(DB::table('order_batch_allocations')->whereIn('order_item_id', $ids)->orderBy('id'))->groupBy('order_item_id') : collect();
+        $allocations = collect();
+        if ($withProfit) {
+            $ids = collect($source['rows'])->flatMap(fn ($sale) => $sale['lines']->pluck('order_item_id'));
+            $allocations = $this->rows(DB::table('order_batch_allocations')->whereIn('order_item_id', $ids)->orderBy('id'))->groupBy('order_item_id');
+        }
         $total = ['orders'=>0,'merchandise'=>0,'fees'=>0,'cost'=>0,'lines'=>0,'known_lines'=>0];
         foreach ($source['rows'] as $sale) {
             $order=$sale['order']; $lines=$sale['lines']; $handover=$sale['handover']; $cost=0; $known=0;

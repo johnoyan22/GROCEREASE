@@ -1,3 +1,4 @@
+import StatusBadge from '../../StatusBadge';
 import { useEffect, useRef, useState } from 'react';
 import { getInventoryBatches } from '../../../services/api';
 import { sellingUnits } from '../../../services/product-units';
@@ -119,7 +120,7 @@ export default function ProductDetailsModal({ product, supervisor, onClose, onSa
               </details></td>
               <td className="p-2">{batch.remaining_quantity} {sellingUnits(product, batch.remaining_quantity)}</td>
               <td className="p-2">{batch.received_date || 'Unknown'}</td><td className="p-2">{batch.expiry_date || 'Unknown / not applicable'}</td>
-              <td className={'p-2 ' + (batch.status === 'expired' ? 'text-red-700' : batch.status === 'on_hold' ? 'text-amber-800' : '')}>{statusLabels[batch.status] || batch.status}</td>
+              <td className="p-2"><StatusBadge status={batch.status} label={statusLabels[batch.status]} /></td>
             </tr>)}</tbody>
           </table></div>
           {pagination.total === 0 && <p className="py-6 text-sm text-gray-600">{request.includeEmpty ? 'No stock batches recorded.' : 'No batches with remaining stock. Include empty batches to see earlier receipts.'}</p>}

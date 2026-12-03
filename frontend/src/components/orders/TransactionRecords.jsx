@@ -1,3 +1,4 @@
+import StatusBadge from '../StatusBadge';
 import { useEffect, useState } from 'react';
 import { getTransactionRecords } from '../../services/api';
 import OrderReceipt from './OrderReceipt';
@@ -77,7 +78,7 @@ export default function TransactionRecords({ role, title = 'Transaction records'
               <td className="max-w-48 break-words p-3">{row.shopper_name}</td>
               <td className="p-3">{row.payment_method === 'cash_on_pickup' ? 'Cash on Pickup' : row.payment_method?.replaceAll('_', ' ')}</td>
               <td className="p-3"><p>{money.format(row.amount_centavos / 100)}</p><p className="mt-1 text-xs text-gray-500">Groceries {money.format(row.subtotal_centavos / 100)} · Fee {money.format(row.service_fee_centavos / 100)}</p></td>
-              <td className="p-3"><p className="capitalize">{row.status.replaceAll('_', ' ')}</p><p className="mt-1 text-xs text-gray-500">Payment {row.payment_status} · Refund {row.refund_status.replaceAll('_', ' ')}</p></td>
+              <td className="p-3"><StatusBadge status={row.status} /><p className="mt-1 text-xs text-gray-500">Payment <StatusBadge status={row.payment_status} /> · Refund {row.refund_status.replaceAll('_', ' ')}</p></td>
               <td className="p-3">{row.handed_over_at ? time.format(new Date(row.handed_over_at))+' (PH)' : 'Pending'}</td>
               <td className="p-3">{row.status === 'completed' && row.handed_over_at ? <OrderReceipt orderId={row.order_id} role={role} /> : '—'}</td>
             </tr>)}

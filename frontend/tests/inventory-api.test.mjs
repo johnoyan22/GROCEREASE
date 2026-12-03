@@ -61,12 +61,17 @@ test('inventory reads include the authenticated session and cancellation signal'
   });
 });
 
-test('assigned store uses the existing staff endpoint', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (url) => {
+test('assigned store reads its current public logo with session authentication and no cache', async (t) => {
+  const { signal } = new AbortController();
+  const store = { store_id: 2, logo_url: '/api/public/stores/2/logo?v=abcd' };
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, 'http://localhost:8000/api/staff/store');
-    return json({ store: { store_id: 2 } });
+    assert.equal(options.credentials, 'include');
+    assert.equal(options.cache, 'no-store');
+    assert.equal(options.signal, signal);
+    return json({ store });
   });
-  assert.equal((await getAssignedStore()).store.store_id, 2);
+  assert.deepEqual(await getAssignedStore({ signal }), { store });
 });
 
 test('creating a store product sends metadata with CSRF and excludes ownership overrides', async (t) => {

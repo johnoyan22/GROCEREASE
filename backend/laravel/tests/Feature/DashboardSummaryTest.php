@@ -217,15 +217,18 @@ class DashboardSummaryTest extends TransactionTestCase
         $this->travelTo(Order::findOrFail($this->orderId)->pickup_window_start_at->copy()->addMinutes(5));
         $this->signIn($this->supervisor)->getJson($this->endpoint)->assertOk()
             ->assertJsonPath('active_orders', 1)->assertJsonPath('ready_orders', 1)
-            ->assertJsonPath('sales.completed_today', 0)->assertJsonPath('sales.sales_today_centavos', 0);
+            ->assertJsonPath('sales.completed_today', 0)->assertJsonPath('sales.sales_today_centavos', 0)
+            ->assertJsonPath('top_products.available', true)->assertJsonCount(0, 'top_products.rows');
         $this->postJson($this->path('pickup-verification'), $this->identity($credential))->assertOk();
         $this->putJson($this->path('handover'), ['physically_handed_over' => true])->assertOk();
         $response = $this->getJson($this->endpoint)->assertOk()->assertJsonPath('active_orders', 0)
             ->assertJsonPath('sales.completed_today', 1)->assertJsonPath('sales.sales_today_centavos', 13400)
-            ->assertJsonPath('sales.days.6.sales_centavos', 13400)->assertJsonPath('sales.days.6.completed_orders', 1);
+            ->assertJsonPath('sales.days.6.sales_centavos', 13400)->assertJsonPath('sales.days.6.completed_orders', 1)
+            ->assertJsonPath('top_products.rows.0.product', 'Rice')->assertJsonPath('top_products.rows.0.quantity', 2);
         $this->assertSupervisorChartMatchesReport($response->json('sales'));
         $this->signIn($this->foreign)->getJson($this->endpoint)->assertOk()
-            ->assertJsonPath('sales.completed_today', 0)->assertJsonPath('sales.sales_today_centavos', 0);
+            ->assertJsonPath('sales.completed_today', 0)->assertJsonPath('sales.sales_today_centavos', 0)
+            ->assertJsonCount(0, 'top_products.rows');
         $this->getJson($this->endpoint.'?store_id='.$this->store->store_id)->assertUnprocessable();
     }
 
@@ -250,10 +253,11 @@ class DashboardSummaryTest extends TransactionTestCase
             ->assertJsonPath('sales.sales_today_centavos', 0)->assertJsonPath('sales.days.5.sales_centavos', 13400)->json('sales');
         $this->assertSupervisorChartMatchesReport($sales);
         DB::table('order_handovers')->where('order_id', $this->orderId)->update(['handed_over_at' => '2026-10-14 15:59:59']);
-        $sales = $this->getJson($this->endpoint)->assertOk()->json('sales');
+        $sales = $this->getJson($this->endpoint)->assertOk()->assertJsonCount(0, 'top_products.rows')->json('sales');
         $this->assertSame(0, array_sum(array_column($sales['days'], 'sales_centavos')));
         DB::table('order_handovers')->where('order_id', $this->orderId)->update(['handed_over_at' => '2026-10-14 16:00:00']);
-        $this->getJson($this->endpoint)->assertOk()->assertJsonPath('sales.days.0.sales_centavos', 13400);
+        $this->getJson($this->endpoint)->assertOk()->assertJsonPath('sales.days.0.sales_centavos', 13400)
+            ->assertJsonPath('top_products.rows.0.quantity', 2);
     }
 
     private function assertSupervisorChartMatchesReport(array $sales): void
@@ -302,13 +306,24 @@ class DashboardSummaryTest extends TransactionTestCase
     public function test_supervisor_sales_failure_is_unavailable_without_breaking_order_queues(): void
     {
         $this->mock(\App\Services\Reports\DailySales::class, function ($mock) {
-            $mock->shouldReceive('build')->once()->withArgs(fn ($filters) => $filters['store_id'] === $this->store->store_id)
+            $mock->shouldReceive('fromPurchases')->once()
                 ->andThrow(new \RuntimeException('Isolated sales failure'));
         });
         $this->signIn($this->supervisor)->getJson($this->endpoint)->assertOk()->assertJsonPath('active_orders', 1)
             ->assertJsonPath('waiting_orders', 1)->assertJsonPath('sales.available', false)
-            ->assertJsonPath('sales.completed_today', null)->assertJsonPath('sales.sales_today_centavos', null)->assertJsonPath('sales.days', null);
+            ->assertJsonPath('sales.completed_today', null)->assertJsonPath('sales.sales_today_centavos', null)->assertJsonPath('sales.days', null)
+            ->assertJsonPath('top_products.available', true);
         $this->getJson('/api/supervisor/order-queue?queue=active')->assertOk()->assertJsonPath('pagination.total', 1);
+    }
+
+    public function test_supervisor_ranking_failure_keeps_the_sales_and_order_cards_available(): void
+    {
+        $this->mock(\App\Services\Reports\TopProducts::class, function ($mock) {
+            $mock->shouldReceive('rank')->once()->andThrow(new \RuntimeException('Isolated ranking failure'));
+        });
+        $this->signIn($this->supervisor)->getJson($this->endpoint)->assertOk()->assertJsonPath('active_orders', 1)
+            ->assertJsonPath('sales.available', true)->assertJsonPath('sales.sales_today_centavos', 0)
+            ->assertJsonPath('top_products.available', false)->assertJsonPath('top_products.rows', null);
     }
 
     public function test_dashboard_notification_source_is_personal_store_scoped_newest_first_and_does_not_mark_read(): void

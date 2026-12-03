@@ -1,3 +1,4 @@
+import StatusBadge from '../../components/StatusBadge';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
@@ -60,7 +61,7 @@ export default function StoreManagement() {
                 {stores.map((store) => <tr key={store.store_id} className="hover:bg-slate-50/70">
                   <td className="py-4 pr-4"><div className="flex items-center gap-3"><StoreLogo store={store} className="h-10 w-10" /><div className="min-w-0"><p className="max-w-64 break-words font-semibold">{store.store_name}</p><p className="mt-1 text-xs text-slate-400">Store #{store.store_id}</p></div></div></td>
                   <td className="max-w-72 break-words py-4 pr-4 text-slate-600">{store.address}<p className="mt-1 text-xs">{store.location_ready ? 'Map location confirmed' : 'Location needed for nearby discovery'}{store.is_demo ? ' · Demo store' : ''}</p></td>
-                  <td className="py-4 pr-4"><span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${store.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{store.status === 'active' ? 'Active' : 'Inactive'}</span></td>
+                  <td className="py-4 pr-4"><StatusBadge status={store.status} /></td>
                   <td><div className="flex flex-wrap gap-2"><button type="button" onClick={() => setPickupStore(store)} className="rounded-lg border border-green-700 px-3 py-2 text-xs text-green-800">View details</button><button type="button" onClick={() => openAction('edit', store)} aria-label={`Edit ${store.store_name} (store ${store.store_id})`} className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold">Edit</button><button type="button" onClick={() => openAction('status', store)} aria-label={`${store.status === 'active' ? 'Deactivate' : 'Reactivate'} ${store.store_name} (store ${store.store_id})`} className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold">{store.status === 'active' ? 'Deactivate' : 'Reactivate'}</button></div></td>
                 </tr>)}
                 {stores.length === 0 && <tr><td colSpan={4} className="text-slate-600">{summary.registered === 0 ? 'No stores registered yet. Create the first store.' : 'No stores match your filters.'}</td></tr>}

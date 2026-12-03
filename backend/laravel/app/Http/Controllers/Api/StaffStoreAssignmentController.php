@@ -213,9 +213,9 @@ class StaffStoreAssignmentController extends Controller
 
         return response()->json([
             'store' => $this->currentStore($request)->only([
-                'store_id', 'store_name', 'address', 'status',
+                'store_id', 'store_name', 'address', 'status', 'logo_url',
             ]),
-        ]);
+        ])->header('Cache-Control', 'no-store, private');
     }
 
     private function validateStaffInput(Request $request): void

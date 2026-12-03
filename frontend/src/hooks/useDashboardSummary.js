@@ -4,20 +4,25 @@ import { getDashboardSummary } from '../services/api';
 export default function useDashboardSummary(role, refreshKey = '') {
   const [state, setState] = useState({ data: null, loading: true, error: '' });
   const [version, setVersion] = useState(0);
-  const reload = useCallback(() => {
-    setState({ data: null, loading: true, error: '' });
+  const reload = useCallback(({ keepData = false } = {}) => {
+    setState(current => ({ data: keepData ? current.data : null, loading: true, error: '' }));
     setVersion(current => current + 1);
   }, []);
   useEffect(() => {
     const controller = new AbortController();
-    let active = true;
     getDashboardSummary({ signal: controller.signal }).then(data => {
-      if (data.role !== role) throw new Error('Your account role changed. Sign in again.');
-      if (active) setState({ data, loading: false, error: '' });
+      if (controller.signal.aborted) return;
+      setState(data.role === role
+        ? { data, loading: false, error: '' }
+        : { data: null, loading: false, error: 'Your account role changed. Sign in again.' });
     }).catch(error => {
-      if (active && error.name !== 'AbortError') setState({ data: null, loading: false, error: error.message });
+      if (!controller.signal.aborted && error.name !== 'AbortError') setState(current => ({
+        // A ranking retry can keep the last summary through a transient failure.
+        data: !error.status || error.status >= 500 ? current.data : null,
+        loading: false, error: error.message,
+      }));
     });
-    return () => { active = false; controller.abort(); };
+    return () => controller.abort();
   }, [role, refreshKey, version]);
   useEffect(() => {
     window.addEventListener('grocerease-data-changed', reload);

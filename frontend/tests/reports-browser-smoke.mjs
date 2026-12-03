@@ -18,7 +18,7 @@ await server.listen();const origin=server.resolvedUrls.local[0].replace(/\/$/,''
 const catalog = [
   ['current_stock','Current Stock Summary',false,['inventory_worker','supervisor']],['batches','Batches and Expiry',false,['inventory_worker','supervisor']],
   ['stock_changes','Stock Requests and Changes',true,['inventory_worker','supervisor']],['availability','Availability Activity',true,['inventory_worker','supervisor']],
-  ['payments','Payments and Pickup Summary',true,['supervisor']],['daily_sales','Sales',true,['supervisor']],['top_products','Top 20 Most Purchased Products',true,['supervisor']],
+  ['payments','Payments and Pickup Summary',true,['supervisor']],['daily_sales','Sales',true,['supervisor']],
   ['tax_sales','Tax Reference Summary',true,['supervisor']],['order_operations','Order Operations Summary',true,['supervisor']],
   ['financial','Platform Financial Report',true,['admin']],['subscriptions','Subscription Report',true,['admin']],['registered_stores','Registered Stores',false,['admin']],
   ['user_accounts','User Accounts',true,['admin']],['worker_incentives','Worker Incentive Summary',true,['admin','supervisor']],['cop','COP Summary',true,['admin']],

@@ -56,6 +56,7 @@ try {
     await page.goto(origin + '/admin/stores');
     const table = page.getByRole('table', { name: 'Store records' });
     await table.waitFor();
+    assert.match(await table.getByRole('row').filter({hasText:'Branch 1'}).first().getByText('Active',{exact:true}).getAttribute('class'),/bg-green-100 text-green-900/);
     assert.deepEqual(await table.getByRole('columnheader').allTextContents(), ['Store', 'Branch / location', 'Status', 'Actions']);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     const scroll = page.getByRole('region', { name: 'Store records', exact: true });
@@ -67,6 +68,7 @@ try {
     await page.getByRole('searchbox', { name: 'Search stores' }).fill('Zeta');
     const row = table.getByRole('row').filter({ hasText: longName });
     await row.waitFor();
+    assert.match(await row.getByText('Inactive',{exact:true}).getAttribute('class'),/bg-gray-100 text-gray-800/);
     assert.ok(calls.some(url => url.includes('q=Zeta') && url.includes('page=1')));
     await row.getByRole('button', { name: 'View details', exact: true }).focus();
     await page.keyboard.press('Enter');

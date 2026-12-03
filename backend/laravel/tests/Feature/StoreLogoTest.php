@@ -13,6 +13,43 @@ class StoreLogoTest extends TransactionTestCase
     private function image(string $name='logo.png') { return UploadedFile::fake()->createWithContent($name, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=')); }
     private function details(array $extra=[]): array { return $extra + ['store_name'=>'Logo Grocery','address'=>'Cebu City']; }
 
+    public function test_staff_store_reads_the_current_public_logo_only_for_its_assigned_store(): void
+    {
+        $upload = function (Store $store, string $filename): string {
+            return $this->signIn($this->admin)
+                ->post('/api/admin/stores/'.$store->store_id, $this->details([
+                    '_method' => 'PUT', 'logo' => $this->image($filename), 'store_name' => $store->store_name,
+                ]), ['Accept' => 'application/json'])->assertOk()->json('store.logo_url');
+        };
+        $assertStaffLogo = function (?string $expected): void {
+            foreach ([$this->supervisor, $this->inventoryWorker] as $user) {
+                $this->signIn($user)->getJson('/api/staff/store')->assertOk()
+                    ->assertHeader('Cache-Control', 'no-store, private')
+                    ->assertJsonPath('store.store_id', $this->store->store_id)
+                    ->assertJsonPath('store.logo_url', $expected)->assertJsonMissingPath('store.logo_path');
+            }
+        };
+
+        $assertStaffLogo(null);
+        $first = $upload($this->store, 'first.png');
+        $foreign = $upload($this->otherStore, 'foreign.png');
+        $assertStaffLogo($first);
+        $this->get($first)->assertOk();
+        $replacement = $upload($this->store, 'replacement.png');
+        $this->assertNotSame($first, $replacement);
+        $assertStaffLogo($replacement);
+        $this->get($replacement)->assertOk();
+        $this->signIn($this->admin)->putJson('/api/admin/stores/'.$this->store->store_id, $this->details([
+            'store_name' => $this->store->store_name, 'remove_logo' => true,
+        ]))->assertOk();
+        $assertStaffLogo(null);
+        $this->get($replacement)->assertNotFound();
+        $this->signIn($this->foreign)->getJson('/api/staff/store')->assertOk()
+            ->assertJsonPath('store.store_id', $this->otherStore->store_id)->assertJsonPath('store.logo_url', $foreign);
+        $this->get($foreign)->assertOk();
+        $this->signIn($this->account('supervisor'))->getJson('/api/staff/store')->assertForbidden();
+    }
+
     public function test_create_replace_remove_and_legacy_store_logos_follow_store_permissions(): void
     {
         $this->assertNull($this->store->logo_url);

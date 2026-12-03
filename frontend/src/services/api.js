@@ -195,7 +195,7 @@ export async function changeAdminPassword(details) {
 }
 
 export function getAssignedStore({ signal } = {}) {
-  return sendRequest('/staff/store', { signal });
+  return sendRequest('/staff/store', { signal, cache: 'no-store' });
 }
 
 export function getInventoryItems({ signal, includeBatches = true } = {}) {

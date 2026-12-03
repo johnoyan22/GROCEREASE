@@ -1,3 +1,4 @@
+import StatusBadge from '../StatusBadge';
 import { useRef, useState } from 'react';
 import { getCategories, createCategory, updateCategory, deleteCategory } from '../../services/api';
 import useStorePage from '../../hooks/useStorePage';
@@ -73,7 +74,7 @@ export default function CategoryManagement() {
                     {!row.can_delete && <p className="mt-1 text-xs font-normal leading-5 text-gray-500">Used by products; set Inactive to retire.</p>}
                   </td>
                   <td className="px-4 py-5 text-center align-middle sm:px-6">
-                    <span className={'inline-flex items-center rounded-full px-3 py-1 text-xs font-medium capitalize ' + (row.status === 'active' ? 'bg-green-50 text-green-800' : 'bg-gray-100 text-gray-600')}>{row.status}</span>
+                    <StatusBadge status={row.status} />
                   </td>
                   <td className="px-4 py-5 align-middle sm:px-6">
                     <div className="flex flex-wrap items-center justify-end gap-2">

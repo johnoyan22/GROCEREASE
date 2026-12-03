@@ -101,11 +101,11 @@ class OrderController extends Controller
             Store::whereKey($initial->store_id)->lockForUpdate()->firstOrFail();
             $record = Order::where('shopper_user_id', $user->id)->whereKey($order)->lockForUpdate()->firstOrFail();
             if ($record->status !== 'waiting' || $record->payment_status !== 'unpaid' || $record->reservation_status !== 'active') {
-                abort(409, 'Only an unpaid Waiting order can be canceled.');
+                abort(409, 'Only an unpaid Waiting order can be cancelled.');
             }
             if ($record->payment_method === 'digital') {
                 app(\App\Services\PaymentCheckout::class)->cancelLocked($record, $user->id, $request->input('reason'));
-                return response()->json(['message' => 'Digital order canceled after provider expiry; reserved stock released.', 'order' => $data->present($record)]);
+                return response()->json(['message' => 'Order cancelled. The payment session is closed and reserved stock was released.', 'order' => $data->present($record)]);
             }
             foreach ($record->items()->orderBy('store_inventory_id')->get() as $item) {
                 $inventory = StoreInventory::forStore($record->store_id)->whereKey($item->store_inventory_id)->lockForUpdate()->firstOrFail();
@@ -129,7 +129,7 @@ class OrderController extends Controller
                 'order_id' => $record->order_id, 'changed_by_user_id' => $user->id,
                 'previous_status' => 'waiting', 'new_status' => 'canceled', 'note' => $request->input('reason'),
             ]);
-            return response()->json(['message' => 'Waiting order canceled. Its reservation was released.', 'order' => $data->present($record)]);
+            return response()->json(['message' => 'Order cancelled. Its reservation was released.', 'order' => $data->present($record)]);
         }, 3);
     }
 }

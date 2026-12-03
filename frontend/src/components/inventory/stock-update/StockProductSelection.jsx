@@ -1,3 +1,4 @@
+import StatusBadge from '../../StatusBadge';
 function StockProductSelection({ products, selectedIds, onToggle }) {
   return (
     <section className="overflow-hidden rounded-xl border border-gray-200 bg-white">
@@ -9,7 +10,7 @@ function StockProductSelection({ products, selectedIds, onToggle }) {
           <tbody className="divide-y divide-gray-100 text-gray-700">
             {products.map((product) => {
               const isSelected = selectedIds.includes(product.id);
-              const status = product.stock <= 10 ? "Critical" : product.stock <= 20 ? "Low Stock" : "Available";
+              const status = product.stock === 0 ? 'out_of_stock' : product.stock <= 20 ? 'low_stock' : 'in_stock';
               return (
                 <tr key={product.id} className={isSelected ? "bg-green-50/40" : ""}>
                   <td className="px-4 py-3"><input type="checkbox" checked={isSelected} onChange={() => onToggle(product.id)} aria-label={`Select ${product.name}`} className="h-4 w-4 accent-green-700" /></td>
@@ -17,7 +18,7 @@ function StockProductSelection({ products, selectedIds, onToggle }) {
                   <td className="px-4 py-3"><p className="font-medium">{product.sku}</p><p className="text-[10px] text-gray-500">{product.barcode}</p></td>
                   <td className="px-4 py-3">{product.category}</td>
                   <td className="px-4 py-3"><p className="font-semibold text-gray-900">{product.stock} units</p></td>
-                  <td className={`px-4 py-3 font-medium ${status === "Critical" ? "text-red-600" : status === "Low Stock" ? "text-orange-600" : "text-green-700"}`}>{status}</td>
+                  <td className="px-4 py-3"><StatusBadge status={status} /></td>
                 </tr>
               );
             })}

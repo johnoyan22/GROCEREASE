@@ -1,4 +1,5 @@
 import RecordTable from '../admin/RecordTable';
+import StatusBadge from '../StatusBadge';
 import RecordPager from '../inventory/shared/RecordPager';
 import { useState } from 'react';
 import useIncentiveResource from '../../hooks/useIncentiveResource';
@@ -29,7 +30,7 @@ export default function CashierRoster({ role='supervisor', embedded=false, start
       {records.data.map(c => <tr key={c.id}>
         <td className="max-w-60 break-words font-semibold">{c.full_name}<p className="break-all text-xs font-normal text-gray-500">{c.code}</p></td>
         <td>Cashier</td><td className="max-w-60 break-words">{c.store_name}</td>
-        <td><span className="rounded-full bg-gray-100 px-2 py-1 text-xs capitalize">{c.status}{c.superseded_at ? ' (reassigned)' : ''}</span></td>
+        <td><StatusBadge status={c.status} />{c.superseded_at && <p className="mt-1 text-xs text-gray-600">Reassigned</p>}</td>
         <td><button type="button" disabled={busy || Boolean(c.superseded_at)} className="text-green-800 underline disabled:opacity-40" onClick={() => { setError(''); setForm({ ...c, reason: '' }); }}>Edit</button></td>
       </tr>)}
       {records.data.length === 0 && <tr><td colSpan={5}>No matching cashiers.</td></tr>}

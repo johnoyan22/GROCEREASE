@@ -1,13 +1,8 @@
+import StatusBadge from '../../StatusBadge';
 const priorityStyles = {
   High: "bg-red-50 text-red-600",
   Medium: "bg-orange-50 text-orange-700",
   Low: "bg-green-50 text-green-700",
-};
-
-const statusStyles = {
-  Pending: "bg-orange-50 text-orange-700",
-  Verified: "bg-green-50 text-green-700",
-  Rejected: "bg-red-50 text-red-600",
 };
 
 function VerificationTable({ requests, onViewDetails }) {
@@ -65,9 +60,7 @@ function VerificationTable({ requests, onViewDetails }) {
                   </span>
                 </td>
                 <td className="px-4 py-3">
-                  <span className={`rounded-md px-2 py-1 text-[10px] font-medium ${statusStyles[request.status]}`}>
-                    {request.status}
-                  </span>
+                  <StatusBadge status={request.status === 'Pending' ? 'pending_approval' : request.status.toLowerCase()} />
                 </td>
                 <td className="px-4 py-3">
                   <button type="button" onClick={() => onViewDetails(request)} className="whitespace-nowrap rounded-md border border-gray-200 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50">

@@ -13,7 +13,7 @@ dom.window.HTMLDialogElement.prototype.close = function () { this.open = false; 
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { MemoryRouter } = await import('react-router-dom');
-let server, Dashboard, Checkout, AdminDashboard, TransactionRecords, AiSettings, root, userId, products, orders, unread, calls, failCatalog, channels, aiCartError, aiReply, aiDeferred, settingsData, notifications, unavailableStoreId, recoveryError;
+let server, Dashboard, Checkout, AdminDashboard, TransactionRecords, AiSettings, root, userId, products, orders, unread, calls, failCatalog, channels, aiCartError, aiReply, aiDeferred, settingsData, notifications, unavailableStoreId, recoveryError, unresolvedCancellation;
 const product = { store_id: 1, product_id: 3, stock_version: 1, store_inventory_id: 7, product_name: 'Rice', category: 'Staples', sku: 'RICE', size: '1kg', barcode: null, selling_price: '67.25', available_stock: 20, max_per_order: 5 };
 // Always choose a future Philippine-local day; the original fixed October date expired.
 const schedule = { pickup_date: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + 86400000)), pickup_start: '10:00', pickup_end: '11:00' };
@@ -41,6 +41,7 @@ beforeEach(t => {
   sessionStorage.clear(); userId = 5; products = [product]; orders = []; notifications=[]; unread = 0; calls = []; failCatalog = false; channels = [];
   aiCartError = ''; aiReply = null; aiDeferred = null;
   unavailableStoreId = null; recoveryError = false;
+  unresolvedCancellation = false;
   settingsData = { enabled: true, max_items: 5, ranking_basis: 'hybrid', included_categories: [], excluded_categories: [], include_alternatives: true, store_id: 1 };
   document.cookie = 'XSRF-TOKEN=test';
   t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
@@ -68,7 +69,10 @@ beforeEach(t => {
     }
     if (url.includes('/public/stores')) { const id=new URL(url,'http://localhost:5173').pathname.split('/').at(-1); if(Number(id)===unavailableStoreId)return json({message:'Store unavailable'},404); return json(/^\d+$/.test(id)?{store:{store_id:Number(id),store_name:'Store '+id}}:{stores:[{store_id:1,store_name:'Store A',address:'A'},{store_id:2,store_name:'Store B',address:'B'}],has_more:false,page:1}); }
     if (url.endsWith('/user')) return json({ id: userId, role: { slug: 'shopper' }, email_verified_at: '2026-10-19', profile: { first_name: 'Shopper', last_name: String(userId) } });
-    if (url.endsWith('/dashboard/summary')) return json({ role: 'shopper', server_time: '2026-10-20T08:00:00Z', active_orders: orders.length, recent_active_orders: orders, unread_notifications: unread });
+    if (url.endsWith('/dashboard/summary')) {
+      const active = orders.filter(order => ['waiting', 'preparing', 'ready_for_pickup'].includes(order.status));
+      return json({ role: 'shopper', server_time: '2026-10-20T08:00:00Z', active_orders: active.length, recent_active_orders: active, unread_notifications: unread });
+    }
     if (url.endsWith('/shopper/stores')) return json({ stores: [{ store_id: 1, store_name: 'Store A', address: 'A' }, { store_id: 2, store_name: 'Store B', address: 'B' }] });
     if (url.endsWith('/payment-options')) return json({ digital: { available: channels.length > 0, channels, reason: channels.length ? null : 'Sandbox setup unavailable' } });
     if (url.includes('/pickup-hours')) return json({ store_id: Number(url.match(/stores\/(\d+)/)[1]), hours: { date: new URL(url, 'http://localhost:5173').searchParams.get('date') || schedule.pickup_date, today: schedule.pickup_date, opens_at: '10:00', closes_at: '18:00', store_opens_at: '09:00', store_closes_at: '21:00', earliest_start_at: '10:00', windows: [{ pickup_start: '10:00', pickup_end: '11:00' }, { pickup_start: '11:00', pickup_end: '12:00' }] } });
@@ -77,6 +81,14 @@ beforeEach(t => {
       return json({ quote: { cop_policy: { maximum_centavos: 250000 }, store: { store_name: 'Store A', address: 'A' }, items: [{ store_inventory_id: 7, product_name: 'Rice', quantity: 2, unit_price_centavos: 6725, line_total_centavos: 13450 }], subtotal_centavos: 13450, total_centavos: 13450, service_fee_centavos: 0, pickup_window_start_at: '2026-10-21T02:00:00Z', pickup_window_end_at: '2026-10-21T03:00:00Z', cop_claim_deadline_at: '2026-10-21T13:00:00Z', payment_method: cart.payment_method }, quote_token: 'review-token' });
     }
     if (url.endsWith('/shopper/orders') && options.method !== 'POST') return json({orders,server_time:'2026-10-20T08:00:00Z'});
+    if (/\/shopper\/orders\/9\/cancellation$/.test(url)) {
+      assert.equal(options.method, 'PUT');
+      if (unresolvedCancellation) return json({message:'Provider closure is unconfirmed. Reserved stock is preserved.'}, 409);
+      const {reason} = JSON.parse(options.body);
+      orders = orders.map(order => ({...order, status:'canceled', claim_status:'canceled', reservation_status:'released',
+        history:[{id:1, new_status:'canceled', created_at:'2026-10-20T08:00:00Z', note:reason}]}));
+      return json({message:'Order cancelled.', order:orders[0]});
+    }
     if (url.endsWith('/shopper/cop-status')) return json({cop:{allowed:true,strike_count:0},history:[]});
     if (url.endsWith('/shopper/orders') && options.method === 'POST') {
       const cart = JSON.parse(options.body);
@@ -427,9 +439,41 @@ test('Shopper orders follow backend stage changes and omit the duplicate notific
   assert.match(current(),/^Waiting/);assert.equal(calls.some(c=>c.url.endsWith('/order-notifications')),false);
   orders=[{...orders[0],status:'preparing'}];await click(button('Refresh orders'));assert.match(current(),/^Preparing/);
   orders=[{...orders[0],status:'ready_for_pickup',payment_method:'digital',payment_status:'unpaid'}];await click(button('Refresh orders'));assert.match(current(),/^Waiting/);assert.equal(button('Show QR / pickup PIN'),undefined);
-  orders=[{...orders[0],status:'canceled',claim_status:'canceled'}];await click(button('Refresh orders'));assert.equal(current(),undefined);assert.ok(text().includes('Canceled'));
+  orders=[{...orders[0],status:'canceled',claim_status:'canceled'}];await click(button('Refresh orders'));assert.equal(current(),undefined);assert.ok(text().includes('Cancelled'));
   assert.ok(text().includes('Price breakdown'));assert.equal(document.querySelectorAll('table').length,0);
 });
+for (const method of ['cash_on_pickup', 'digital']) {
+  test('Shopper cancellation shows the saved Cancelled order and separate unpaid payment for '+method, async t => {
+    t.mock.method(window, 'confirm', () => true);
+    orders = [{...testOrder(), payment_method:method}];
+    await mount();
+    await click(button('My Orders'));
+    const card = () => document.querySelector('[aria-label="GE-ORD-00000009"]');
+    const reason = card().querySelector('textarea');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(reason, 'Changed plans');
+      reason.dispatchEvent(new Event('input', {bubbles:true}));
+    });
+    const submit = async () => {
+      await act(async () => card().querySelector('form').dispatchEvent(new Event('submit', {bubbles:true, cancelable:true})));
+      await settle();
+    };
+    if (method === 'digital') {
+      unresolvedCancellation = true;
+      await submit();
+      assert.match(card().textContent, /Cancellation pending.*Reserved stock is preserved/);
+      assert.equal(orders[0].reservation_status, 'active');
+      assert.ok(button('Cancel Waiting order'));
+      unresolvedCancellation = false;
+    }
+    await submit();
+    assert.match(card().textContent, /Cancelled/);
+    assert.ok([...card().querySelectorAll('dd')].some(node => node.textContent === 'Unpaid'));
+    assert.match(card().querySelector('ol').textContent, /Cancelled.*Changed plans/);
+    assert.equal(button('Cancel Waiting order'), undefined);
+    assert.equal(orders[0].reservation_status, 'released');
+  });
+}
 test('Inbox read state updates the header count and View order opens the matching saved order',async()=>{
   orders=[testOrder()];notifications=[{id:1,order_id:9,message:'Your order update',read_at:null,created_at:'2026-10-20T08:00:00Z'}];unread=1;
   await mount();await click(document.querySelector('[aria-label="Notifications, 1 unread"]'));

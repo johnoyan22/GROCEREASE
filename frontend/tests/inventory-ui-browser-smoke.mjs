@@ -114,6 +114,11 @@ try {
     await page.evaluate(() => { window.inventoryUiNavigationStamp = 'same-document'; });
     const stockReadCount = calls.filter((c) => c.path === '/api/inventory/stock-adjustments').length;
     await additionButton().click(); await pressed(additionButton());
+    for (const [label, tone] of [['Pending approval', 'amber'], ['Approved', 'green'], ['Rejected', 'red']]) {
+      const badge = page.locator('tbody').getByText(label, {exact:true});
+      await badge.waitFor();
+      assert.match(await badge.getAttribute('class'), new RegExp('bg-'+tone+'-100 text-'+tone+'-900'));
+    }
     await page.getByRole('button',{name:'View addition request #1',exact:true}).click();await page.getByRole('dialog').getByText('QA delivery pending',{exact:true}).waitFor();await page.keyboard.press('Escape');
     await page.getByRole('button',{name:'View addition request #2',exact:true}).click();await page.getByRole('dialog').getByText('QA delivery approved',{exact:true}).waitFor();await page.keyboard.press('Escape');
     await page.getByRole('button',{name:'View addition request #3',exact:true}).click();await page.getByRole('dialog').getByText('QA delivery rejected',{exact:true}).waitFor();await page.keyboard.press('Escape');

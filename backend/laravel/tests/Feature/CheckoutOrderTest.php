@@ -345,7 +345,9 @@ class CheckoutOrderTest extends TestCase
         $id = $this->place();
         $path = '/api/shopper/orders/'.$id.'/cancellation';
         $this->putJson($path, ['reason' => 'Changed my shopping plan'])->assertOk()
-            ->assertJsonPath('order.status', 'canceled')->assertJsonPath('order.reservation_status', 'released');
+            ->assertJsonPath('message', 'Order cancelled. Its reservation was released.')
+            ->assertJsonPath('order.status', 'canceled')->assertJsonPath('order.payment_status', 'unpaid')
+            ->assertJsonPath('order.reservation_status', 'released');
         $this->assertSame(100, $this->rice->fresh()->hard_stock_qty);
         $this->assertSame(15, $this->rice->fresh()->soft_stock_qty);
         $this->assertSame(2, $this->rice->fresh()->stock_version);

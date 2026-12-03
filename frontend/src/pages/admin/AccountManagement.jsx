@@ -1,3 +1,4 @@
+import StatusBadge from '../../components/StatusBadge';
 import RecordTable from '../../components/admin/RecordTable';
 import RecordPager from '../../components/inventory/shared/RecordPager';
 import { useEffect, useRef, useState } from 'react';
@@ -119,7 +120,7 @@ export default function AccountManagement() {
               return <tr key={account.id} className="align-top hover:bg-slate-50/70">
                 <td className="max-w-72 break-words p-3"><p className="font-semibold">{name}</p><p className="mt-1 break-all text-xs text-slate-600">{account.email}</p><p className="mt-1 text-xs text-slate-400">Account #{account.id}</p></td>
                 <td className="p-3">{account.role}</td>
-                <td className="p-3"><span className={`inline-block rounded-full px-2.5 py-1 text-xs font-medium ${account.account_status === 'active' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{account.account_status}</span></td>
+                <td className="p-3"><StatusBadge status={account.account_status} /></td>
                 <td className="p-3"><details><summary className="cursor-pointer text-green-800 underline">View details</summary><dl className="mt-2 space-y-1 text-xs"><div><dt className="inline font-semibold">Name: </dt><dd className="inline break-words">{name}</dd></div><div><dt className="inline font-semibold">Phone: </dt><dd className="inline">{account.phone_number || 'Not provided'}</dd></div><div><dt className="inline font-semibold">Registered: </dt><dd className="inline">{account.created_at ? new Date(account.created_at).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }) : 'Not recorded'}</dd></div></dl></details></td>
                 <td className="p-3 text-right"><button type="button" disabled={pending || ownAccount} title={ownAccount ? 'Your administrator account cannot be deactivated here.' : undefined} onClick={() => { setSelected(account); setReason(''); setNotice(''); }} className="rounded-lg border border-green-700 px-3 py-2 text-xs font-semibold text-green-800 disabled:cursor-not-allowed disabled:opacity-40">{account.account_status === 'active' ? 'Deactivate' : 'Activate'}</button></td>
               </tr>;

@@ -9,21 +9,32 @@ function StoreSelector({ store, loading = false, error = '', compact = false }) 
 
   useEffect(() => {
     if (supplied) return;
-    const controller = new AbortController();
-    let active = true;
-    getAssignedStore({ signal: controller.signal })
-      .then((data) => {
-        if (active) setLoaded({ store: data.store, loading: false, error: '' });
-      })
-      .catch((failure) => {
-        if (!active || failure.name === 'AbortError') return;
-        setLoaded({
-          store: null,
-          loading: false,
-          error: failure.status === 403 ? failure.message : 'Could not load your assigned store.',
+    let pending;
+    function load() {
+      pending?.abort();
+      const controller = new AbortController();
+      pending = controller;
+      getAssignedStore({ signal: controller.signal })
+        .then(({ store }) => {
+          if (!controller.signal.aborted) setLoaded({ store, loading: false, error: '' });
+        })
+        .catch((failure) => {
+          if (controller.signal.aborted || failure.name === 'AbortError') return;
+          setLoaded({ store: null, loading: false,
+            error: failure.status === 403 ? failure.message : 'Could not load your assigned store.' });
         });
-      });
-    return () => { active = false; controller.abort(); };
+    }
+    function refreshVisibleStore() {
+      if (document.visibilityState === 'visible') load();
+    }
+    load();
+    document.addEventListener('visibilitychange', refreshVisibleStore);
+    window.addEventListener('focus', refreshVisibleStore);
+    return () => {
+      pending?.abort();
+      document.removeEventListener('visibilitychange', refreshVisibleStore);
+      window.removeEventListener('focus', refreshVisibleStore);
+    };
   }, [supplied, version]);
 
   const display = supplied ? { store, loading, error } : loaded;

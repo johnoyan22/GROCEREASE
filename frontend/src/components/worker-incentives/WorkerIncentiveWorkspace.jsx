@@ -8,6 +8,7 @@ import { phpInput } from '../../services/financial';
 import { formatCentavos as money } from '../../services/money';
 import { creditLabel, incentivePayload, incentiveStatus, workerRole, ratePreview } from '../../services/worker-incentives';
 import RecordTable from '../admin/RecordTable';
+import StatusBadge from '../StatusBadge';
 import RecordPager from '../inventory/shared/RecordPager';
 
 const field = 'mt-1 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm';
@@ -211,7 +212,7 @@ export default function WorkerIncentiveWorkspace({ role }) {
         {tab === 'daily' ? <><h2 className="font-semibold">Worker Earnings</h2>
           <Table columns={['Worker','Date',{ title: 'Orders completed', numeric: true },{ title: 'Credits', numeric: true },{ title: 'Amount earned', numeric: true },'Status']} rows={rows} render={w => <tr key={w.worker_id+':'+w.handover_date}>
             <td className="p-3"><p className="font-semibold">{w.full_name}</p><button type="button" className="mt-1 text-xs text-green-800 underline" onClick={() => open('worker',w.worker_id,w.handover_date)}>View Details</button></td>
-            <td className="whitespace-nowrap">{w.handover_date}</td><td className="text-right tabular-nums">{w.orders_completed}</td><td className="text-right tabular-nums">{creditLabel(w.credit_units)}</td><td className="text-right tabular-nums">{money(w.earned_centavos)}</td><td className="whitespace-nowrap"><span className="rounded-full bg-gray-100 px-2 py-1 text-xs">{w.settlement_status}</span></td>
+            <td className="whitespace-nowrap">{w.handover_date}</td><td className="text-right tabular-nums">{w.orders_completed}</td><td className="text-right tabular-nums">{creditLabel(w.credit_units)}</td><td className="text-right tabular-nums">{money(w.earned_centavos)}</td><td className="whitespace-nowrap"><StatusBadge status={w.settlement_status} /></td>
           </tr>} /><Pages records={data.records} onPage={value => change('page',value)} />
           <p className="text-xs text-gray-600">{data.distinct_orders ?? 0} distinct completed orders</p>
         </> : rule && <>

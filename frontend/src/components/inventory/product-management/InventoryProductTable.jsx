@@ -1,3 +1,4 @@
+import StatusBadge from '../../StatusBadge';
 import { useState } from 'react';
 import ProductImage from '../../ProductImage';
 import ProductDetailsModal from './ProductDetailsModal';
@@ -21,10 +22,10 @@ export default function InventoryProductTable({ products, filterKey, onEdit, sto
       <tbody className="divide-y divide-gray-100">{cells.map(product=><tr key={product.store_inventory_id} className="align-top hover:bg-gray-50/60">
         <td className="px-4 py-3"><div className="flex min-w-0 items-start gap-3"><ProductImage product={product} className="h-10 w-10 shrink-0" /><div className="min-w-0"><p className="break-words font-semibold text-gray-900">{product.product_name}</p><p className="mt-1 text-xs text-gray-600">{product.size || 'Size unconfigured'}</p><p className="mt-1 break-all text-xs text-gray-500">{product.sku}</p></div></div></td>
         {!stock&&<td className="px-3 py-3 text-right tabular-nums">{money.format(product.selling_price)}</td>}
-        <td className="px-3 py-3 text-right tabular-nums"><span className="font-semibold">{product.hard_stock_qty}</span><span className="mt-1 block text-xs text-gray-500">{sellingUnits(product,product.hard_stock_qty)}</span>{product.is_low_stock&&<span className="mt-1 block text-xs font-semibold text-amber-800">Low stock</span>}</td>
+        <td className="px-3 py-3 text-right tabular-nums"><span className="font-semibold">{product.hard_stock_qty}</span><span className="mt-1 block text-xs text-gray-500">{sellingUnits(product,product.hard_stock_qty)}</span></td>
         <td className="px-3 py-3 text-right tabular-nums"><span className="font-semibold">{product.available_stock}</span><span className="mt-1 block text-xs text-gray-500">{sellingUnits(product,product.available_stock)}</span></td>
         {stock?<><td className="px-3 py-3 text-right tabular-nums">{product.low_stock_threshold ?? 'Not set'}</td><td className="px-3 py-3 text-xs">{receivedDates(product)}</td><td className="px-3 py-3 text-xs">{product.nearest_expiry || 'Not available'}{product.has_unknown_expiry&&<span className="mt-1 block text-amber-800">Unknown dates present</span>}{product.expired_quantity>0&&<span className="mt-1 block text-red-700">{product.expired_quantity} expired</span>}</td></>:<td className="break-words px-3 py-3 text-xs">{product.category}</td>}
-        <td className="px-3 py-3"><span className={'inline-block rounded-md px-2 py-1 text-xs font-semibold '+(product.status==='active'?'bg-green-50 text-green-800':'bg-gray-100 text-gray-600')}>{product.status==='active'?'Active':'Inactive'}</span></td>
+        <td className="px-3 py-3"><StatusBadge status={product.status} />{product.status === "active" && (product.hard_stock_qty === 0 || product.is_low_stock) && <div className="mt-1"><StatusBadge status={product.hard_stock_qty === 0 ? "out_of_stock" : "low_stock"} /></div>}</td>
         <td className="px-3 py-3"><div className="flex flex-col items-start gap-2"><button type="button" onClick={()=>setDetails(product)} className="rounded-lg border border-gray-300 px-2 py-2 text-xs font-semibold">View Details</button>{onEdit&&<button type="button" onClick={()=>onEdit(product)} className="rounded-lg px-2 py-1 text-xs font-semibold text-green-800 underline" aria-label={['Edit',product.product_name,product.size].filter(Boolean).join(' ')}>Edit</button>}</div></td>
       </tr>)}</tbody>
     </table></div>

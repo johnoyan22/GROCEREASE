@@ -9,7 +9,7 @@ import RecordPager from '../inventory/shared/RecordPager';
 import { recordPage } from '../../services/inventory-records';
 import StaffAssignmentDialog from './StaffAssignmentDialog';
 import StorePersonnel from './StorePersonnel';
-import { Badge } from './SupervisorUI';
+import StatusBadge from '../StatusBadge';
 import { useSupervisor } from './SupervisorContext';
 
 function StaffIdentity({ staff }) {
@@ -77,7 +77,7 @@ export function SupervisorStoreWorkers() {
               <caption className="sr-only">Inventory Workers currently assigned to your store</caption>
               <thead><tr className="border-b border-slate-200 text-xs text-slate-500"><th scope="col" className="py-3 pr-4">Staff account</th><th scope="col" className="py-3 pr-4">Role</th><th scope="col" className="py-3">Admin approval</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {assignedRows.slice(assignedMeta.from-1,assignedMeta.to).map((person) => <tr key={person.id}><td className="py-4 pr-4"><StaffIdentity staff={person} /></td><td className="py-4 pr-4 text-slate-600">Inventory Worker</td><td className="py-4"><Badge tone={person.approved ? 'green' : 'amber'}>{person.approved ? 'Approved' : 'Approval required'}</Badge></td></tr>)}
+                {assignedRows.slice(assignedMeta.from-1,assignedMeta.to).map((person) => <tr key={person.id}><td className="py-4 pr-4"><StaffIdentity staff={person} /></td><td className="py-4 pr-4 text-slate-600">Inventory Worker</td><td className="py-4"><StatusBadge status={person.approved ? 'approved' : 'pending_approval'} /></td></tr>)}
                 {assignedRows.length === 0 && <tr><td colSpan={3} className="py-10 text-center text-slate-500">{staff.length ? 'No assigned staff match your search.' : 'No Inventory Workers are assigned to your store yet.'}</td></tr>}
               </tbody>
             </table>
@@ -92,7 +92,7 @@ export function SupervisorStoreWorkers() {
               <caption className="sr-only">Admin-approved, unassigned Inventory Workers available for assignment</caption>
               <thead><tr className="border-b border-slate-200 text-xs text-slate-500"><th scope="col" className="py-3 pr-4">Staff account</th><th scope="col" className="py-3 pr-4">Admin approval</th><th scope="col" className="py-3 text-right">Action</th></tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {availableRows.slice(availableMeta.from-1,availableMeta.to).map((person) => <tr key={person.id}><td className="py-4 pr-4"><StaffIdentity staff={person} /></td><td className="py-4 pr-4"><Badge tone="green">Approved</Badge></td><td className="py-4 text-right"><button type="button" disabled={!person.approved || Boolean(person.assignment)} onClick={() => { setSuccess(''); setSelected(person); }} aria-label={`Assign ${person.email} to my store`} className="rounded-lg bg-green-700 px-3 py-2 text-xs font-semibold text-white hover:bg-green-800 disabled:opacity-50">Assign to my store</button></td></tr>)}
+                {availableRows.slice(availableMeta.from-1,availableMeta.to).map((person) => <tr key={person.id}><td className="py-4 pr-4"><StaffIdentity staff={person} /></td><td className="py-4 pr-4"><StatusBadge status="approved" /></td><td className="py-4 text-right"><button type="button" disabled={!person.approved || Boolean(person.assignment)} onClick={() => { setSuccess(''); setSelected(person); }} aria-label={`Assign ${person.email} to my store`} className="rounded-lg bg-green-700 px-3 py-2 text-xs font-semibold text-white hover:bg-green-800 disabled:opacity-50">Assign to my store</button></td></tr>)}
                 {availableRows.length === 0 && <tr><td colSpan={3} className="py-10 text-center text-slate-500">{availableStaff.length ? 'No available staff match your search.' : 'No approved, unassigned Inventory Workers are available. Admin can create and approve staff accounts.'}</td></tr>}
               </tbody>
             </table>

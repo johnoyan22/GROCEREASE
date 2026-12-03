@@ -33,7 +33,6 @@ class ReportBuilder
             'subscriptions' => $this->subscriptions(), 'registered_stores' => $this->registeredStores(),
             'user_accounts' => $this->userAccounts(),
             'daily_sales' => $this->dailySales(),
-            'top_products' => $this->topProducts(),
             'tax_sales' => $this->taxSales(),
         };
         abort_if(array_sum(array_column($this->sections, 'row_count')) > config('reports.max_report_rows'), 422,
@@ -50,12 +49,6 @@ class ReportBuilder
     {
         $report = app(DailySales::class)->build($this->filters);
         $this->metrics = $report['metrics']; $this->sections = $report['sections']; $this->notes = $report['notes'];
-    }
-
-    private function topProducts(): void
-    {
-        $r=app(TopProducts::class)->build($this->filters);
-        $this->metrics=$r['metrics'];$this->sections=$r['sections'];$this->notes=$r['notes'];
     }
 
     private function taxSales(): void

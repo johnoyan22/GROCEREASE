@@ -154,17 +154,74 @@ class XenditCheckoutTest extends TransactionTestCase
         $this->assertDatabaseCount('payment_checkout_attempts', 0);
     }
 
-    public function test_card_return_url_cannot_mark_paid_and_duplicate_callbacks_do_not_duplicate_capture(): void
+    public static function cardAuthenticationFlows(): array
+    {
+        return ['challenge' => ['CHALLENGE'], 'frictionless' => ['FRICTIONLESS']];
+    }
+
+    #[DataProvider('cardAuthenticationFlows')]
+    public function test_card_return_and_delayed_or_duplicate_callbacks_require_one_verified_capture(string $flow): void
     {
         config(['payments.xendit.channel_codes' => ['GCASH', 'CARDS']]);
         $order = $this->digital(channel: 'card'); $this->fake(); $this->start($order)->assertOk();
         $this->signIn($this->shopper)->getJson('/api/shopper/orders/'.$order->order_id.'/payment-session?payment_return=success')->assertOk();
         $this->assertSame('unpaid', $order->fresh()->payment_status);
-        $this->complete(); $this->webhook()->assertOk(); $this->webhook()->assertOk();
+        $this->complete();
+        $this->payment['payment_details'] = ['three_ds_flow' => $flow, 'three_ds_trans_status' => 'Y'];
+        $captures = $this->payment['captures'];
+        $this->payment['captures'] = []; // The completion event arrives before capture evidence is readable.
+        $this->webhook(process: false)->assertOk();
+        $this->webhook(process: false)->assertOk();
+        $this->artisan('payments:xendit-retry-events')->assertSuccessful();
+        $this->assertDatabaseCount('order_payments', 0);
+        $this->assertSame('unpaid', $order->fresh()->payment_status);
+        $this->assertSame('pending', DB::table('xendit_session_events')->value('status'));
+        $this->payment['captures'] = $captures;
+        $this->artisan('payments:xendit-retry-events')->assertSuccessful();
+        $this->webhook()->assertOk();
         $this->assertDatabaseCount('order_payments', 1); $this->assertDatabaseCount('xendit_session_events', 1);
         $this->assertSame(100, $this->inventory->fresh()->hard_stock_qty);
         $this->assertSame(0, DB::table('worker_incentive_earnings')->where('order_id', $order->order_id)->count());
         Http::assertSent(fn ($r) => str_contains($r->url(), '/v3/') && $r->header('api-version')[0] === '2024-11-11');
+    }
+
+    public static function cardFailureCodes(): array
+    {
+        return ['provider channel unavailable' => ['CHANNEL_UNAVAILABLE'], 'intentional decline' => ['DECLINED_BY_ISSUER']];
+    }
+
+    #[DataProvider('cardFailureCodes')]
+    public function test_failed_card_is_unpaid_and_reservation_stays_until_confirmed_cancellation(string $code): void
+    {
+        config(['payments.xendit.channel_codes' => ['CARDS']]);
+        $this->inventory->update(['selling_price' => '22.50']);
+        $order = $this->digital(channel: 'card');
+        $this->fake();
+        $this->start($order)->assertOk();
+        $this->session['latest_payment_request_id'] = $this->request['payment_request_id'];
+        $this->request = [...$this->request, 'status' => 'FAILED', 'failure_code' => $code, 'latest_payment_id' => $this->payment['payment_id']];
+        $this->payment = [...$this->payment, 'status' => 'FAILED', 'failure_code' => $code, 'captures' => []];
+        $path = '/api/shopper/orders/'.$order->order_id;
+        $before = $this->inventory->fresh();
+        $this->getJson($path.'/payment-session')->assertOk()->assertJsonPath('payment.status', 'failed_attempt')
+            ->assertJsonPath('payment.verified', false);
+        $this->assertDatabaseCount('order_payments', 0);
+        $this->assertSame('waiting', $order->fresh()->status);
+        $this->assertSame('unpaid', $order->fresh()->payment_status);
+        $this->assertSame($before->soft_stock_qty, $this->inventory->fresh()->soft_stock_qty);
+
+        $cancel = ['reason' => 'Customer cancelled the unpaid order'];
+        $this->putJson($path.'/cancellation', $cancel)->assertOk()->assertJsonPath('order.status', 'canceled')
+            ->assertJsonPath('order.payment_status', 'unpaid')->assertJsonPath('order.reservation_status', 'released');
+        $this->putJson($path.'/cancellation', $cancel)->assertConflict();
+        $this->assertSame($before->soft_stock_qty - 2, $this->inventory->fresh()->soft_stock_qty);
+        $this->assertSame($before->hard_stock_qty, $this->inventory->fresh()->hard_stock_qty);
+        $this->assertDatabaseHas('order_status_history', ['order_id' => $order->order_id, 'new_status' => 'canceled']);
+        $this->assertDatabaseCount('order_payments', 0);
+        $this->signIn($this->supervisor)->getJson('/api/supervisor/order-queue?queue=active')
+            ->assertOk()->assertJsonMissing(['order_id' => $order->order_id]);
+        $this->getJson('/api/supervisor/order-queue?queue=all&status=canceled')->assertOk()
+            ->assertJsonPath('orders.0.order_id', $order->order_id);
     }
 
     public function test_card_provider_details_are_never_persisted_with_verified_evidence(): void
