@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 
 const output=fileURLToPath(new URL('../../tmp/supervisor-phase3-browser/',import.meta.url));
 await mkdir(output,{recursive:true});
-const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0,hmr:false}});
+const server=await createServer({logLevel:'error',cacheDir:output+'vite-cache',server:{host:'127.0.0.1',port:0,hmr:false}});
 await server.listen();const origin=server.resolvedUrls.local[0].replace(/\/$/,'');
 const store={store_id:1,store_name:'Super Metro - Long Assigned Store Name',address:'Isolated QA fixture',logo_url:null};
 const ref=id=>'GE-ORD-'+String(id).padStart(8,'0');
@@ -16,7 +16,9 @@ let browser;
 try {
   browser=await chromium.launch({channel:process.env.QA_BROWSER_CHANNEL||'msedge',headless:true});
   for(const width of [1366,390,320]) {
-    let empty=false,role='supervisor';const calls=[],errors=[];
+    let empty=false,role='supervisor',salesUnavailable=false,summaryFailure=false,noticeFailure=false;
+    let holdSummary=false,releaseSummary;const calls=[],errors=[];
+    const summaryGate=new Promise(resolve=>{releaseSummary=resolve;});
     const orders=Array.from({length:55},(_,i)=>({order_id:i+1,order_reference:ref(i+1),store_id:1,store_name:store.store_name,shopper_name:i===54?'Last Page Shopper With A Particularly Long Name':'Shopper '+(i+1),created_at:'2026-11-29T01:00:00Z',pickup_window_start_at:'2026-11-30T02:00:00Z',pickup_window_end_at:'2026-11-30T03:00:00Z',status:'waiting',payment_method:'cash_on_pickup',payment_status:'unpaid',claim_status:'awaiting_preparation',reservation_status:'active',refund_status:'not_required',pickup_schedule_review_required:false,subtotal_centavos:10000,service_fee_centavos:0,total_centavos:10000,pickup:{payment_valid:false,verified_at:null},assignments:[],history:[],preparation_roles:{active:[],verified:[]},items:[{order_item_id:1,product_name:'Water',size:'1 L',sku:'WATER-QA',selling_unit:'bottle',quantity:2,prepared_qty:0,unit_price_centavos:5000,line_total_centavos:10000}],operations:{can_reschedule:true,can_open_pickup:false,can_resell:false,can_request_refund_review:false}}));
     Object.assign(orders[0],{status:'ready_for_pickup',claim_status:'claimable',operations:{can_open_pickup:true}});
     Object.assign(orders[1],{status:'ready_for_pickup',claim_status:'claimable',payment_method:'digital'});
@@ -41,7 +43,22 @@ try {
       const body=request.postDataJSON();calls.push({path,method,query:url.search,body});
       if(path==='/api/user')return respond({id:3,email:'qa@example.test',role:{slug:role,name:'Supervisor'},profile:{first_name:'Maria',last_name:'Supervisor With A Long Account Name'}});
       if(path==='/api/staff/store')return respond({store});
-      if(path==='/api/dashboard/summary'){const rows=empty?[]:orders;return respond({store,role,server_time:'2026-11-29T05:00:00Z',inventory_records:2,products_managed:1,active_orders:rows.filter(active).length,waiting_orders:rows.filter(r=>active(r)&&r.status==='waiting').length,ready_orders:rows.filter(ready).length,schedule_reviews:rows.filter(r=>active(r)&&r.pickup_schedule_review_required).length,pending_stock_approvals:counts().total,pending_stock_additions:counts().addition,pending_stock_corrections:counts().correction,available_workers:1,busy_workers:0,recent_activity:[],recent_reports:[],recent_adjustments:[],stock_statuses:{in_stock:1,inactive:1},physical_units:20,available_units:20,low_stock_products:0});}
+      if(path==='/api/dashboard/summary'){
+        if(holdSummary)await summaryGate;
+        if(summaryFailure)return respond({message:'Dashboard data could not be loaded.'},503);
+        const rows=empty?[]:orders;
+        const days=Array.from({length:7},(_,index)=>({date:'2026-11-'+String(23+index),completed_orders:empty?0:index===6?1:0,sales_centavos:empty?0:[0,12000,0,34500,0,0,10000][index]}));
+        return respond({store,role,server_time:'2026-11-29T05:00:00Z',inventory_records:2,products_managed:1,active_orders:rows.filter(active).length,waiting_orders:rows.filter(r=>active(r)&&r.status==='waiting').length,preparing_orders:rows.filter(r=>active(r)&&r.status==='preparing').length,ready_orders:rows.filter(ready).length,schedule_reviews:rows.filter(r=>active(r)&&r.pickup_schedule_review_required).length,pending_stock_approvals:counts().total,pending_stock_additions:counts().addition,pending_stock_corrections:counts().correction,available_workers:1,busy_workers:0,recent_activity:[],recent_reports:[],recent_adjustments:[],stock_statuses:{in_stock:1,inactive:1},physical_units:20,available_units:20,low_stock_products:0,
+          sales:salesUnavailable?{available:false,completed_today:null,sales_today_centavos:null,days:null}:{available:true,completed_today:empty?0:1,sales_today_centavos:empty?0:10000,days},
+          low_stock_preview:empty?[]:[{store_inventory_id:1,product_name:'Out of stock rice',physical_quantity:0,reorder_level:10,selling_unit:'bag'},{store_inventory_id:2,product_name:'Milk at reorder level',physical_quantity:5,reorder_level:5,selling_unit:'bottle'},{store_inventory_id:3,product_name:'Low stock water with a longer product name',physical_quantity:6,reorder_level:10,selling_unit:'bottle'}]});
+      }
+      if(path==='/api/staff/low-stock-notifications'){
+        assert.equal(method,'GET','Dashboard preview must not mark notifications read.');
+        if(noticeFailure)return respond({message:'Notification source unavailable.'},503);
+        const notifications=empty?[]:[4,3,2,1].map(id=>({id,read_at:id===3?'2026-11-29T04:30:00Z':null,delivered_at:`2026-11-29T0${id}:00:00Z`,episode:{product_name:'Alert product '+id,observed_physical_qty:id,reorder_level:10}}));
+        return respond({store,notifications,unread_count:empty?0:3,pagination:{current_page:1,last_page:1,total:notifications.length}});
+      }
+      if(path==='/api/reports/options')return respond({types:[{id:'current_stock',label:'Current Stock Summary',period:false},{id:'daily_sales',label:'Sales',period:true}],from:'2026-11-01',until:'2026-11-29',store,accounting_context:'demo',accounting_mode:'test'});
       if(path==='/api/supervisor/order-queue'){
         const queue=url.searchParams.get('queue'),search=(url.searchParams.get('search')||'').toLowerCase();let rows=empty?[]:orders;
         if(queue==='resolutions')rows=rows.filter(cases);else if(queue!=='all')rows=rows.filter(active);
@@ -78,11 +95,43 @@ try {
     console.log('START '+width+'px');const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
     const goto=path=>page.goto(origin+path),screenshot=name=>page.screenshot({path:output+width+'-'+name+'.png'});
     const noOverflow=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    await goto('/supervisor/dashboard');await page.getByRole('link',{name:'Pending stock additions, 55',exact:true}).waitFor();await page.getByRole('link',{name:'Pending count corrections, 55',exact:true}).waitFor();
+    holdSummary=true;await goto('/supervisor/dashboard');await page.getByText('Loading dashboard data...', {exact:true}).waitFor().catch(async error=>{
+      await writeFile(output+width+'-dashboard-failure.json',JSON.stringify({body:await page.locator('body').innerText(),calls,errors},null,2));await screenshot('dashboard-failure');throw error;
+    });
+    assert.equal(await page.getByRole('region',{name:'Store overview',exact:true}).count(),0);holdSummary=false;releaseSummary();
+    await page.getByRole('region',{name:'Store overview',exact:true}).waitFor();
+    const overview=page.getByRole('region',{name:'Store overview',exact:true});
+    assert.equal(await overview.getByRole('heading').count(),4);
+    await overview.getByRole('link',{name:/Active orders, /}).waitFor();
+    await overview.getByText('50 waiting · 0 preparing',{exact:true}).waitFor();
+    await page.getByRole('article',{name:'Completed today',exact:true}).getByText('1',{exact:true}).waitFor();
+    await page.getByRole('article',{name:'Sales today',exact:true}).getByText('₱100.00',{exact:true}).waitFor();
+    const chart=page.getByRole('figure',{name:'Daily merchandise sales in PHP'});
+    assert.equal(await chart.getByRole('listitem').count(),7);
+    assert.deepEqual(await chart.locator('time').evaluateAll(elements=>elements.map(e=>e.dateTime)),Array.from({length:7},(_,i)=>'2026-11-'+(23+i)));
+    assert.match(await chart.getByRole('listitem').last().getAttribute('aria-label'),/Nov 29: ₱100.00, today/);
+    assert.match(await chart.getByRole('listitem').first().getAttribute('aria-label'),/₱0.00/);
+    await chart.getByRole('listitem').last().focus();await noOverflow();
+    const low=page.getByRole('region',{name:'Low stock',exact:true});
+    assert.equal(await low.getByRole('listitem').count(),3);
+    assert.match(await low.getByRole('listitem').first().innerText(),/Out of stock rice/);
+    assert.match(await low.getByRole('listitem').nth(1).innerText(),/Physical: 5 bottles · Reorder level: 5 bottles/);
+    const notifications=page.getByRole('region',{name:'Recent notifications',exact:true});
+    await notifications.getByText('Alert product 4: low stock',{exact:true}).waitFor();
+    assert.deepEqual(await notifications.getByRole('listitem').locator('p.font-semibold').allTextContents(),['Alert product 4: low stock','Alert product 3: low stock','Alert product 2: low stock']);
+    assert.equal(await notifications.getByText('Unread',{exact:true}).count(),2);
+    assert.match(await notifications.locator('time').first().innerText(),/12:00/); // Manila, despite the browser's Los Angeles timezone.
+    assert.equal(await page.getByRole('heading',{name:/Schedule reviews|Pending stock additions|Pending count corrections|Store operations/}).count(),0);
+    assert.equal(await page.getByRole('link',{name:'View monitoring',exact:true}).getAttribute('href'),'/supervisor/low-stock');
+    assert.equal(await page.getByRole('link',{name:'View all',exact:true}).getAttribute('href'),'/supervisor/notifications');
     assert.equal(await page.getByRole('table').count(),0);assert.equal(await page.locator('input[type="search"]').count(),0);
     assert.equal(await page.getByRole('link',{name:'Notifications',exact:true}).count(),1);assert.equal(await page.getByRole('link',{name:/Open profile, Maria/}).count(),1);
-    assert.equal(await page.locator('header button:disabled').count(),0);await noOverflow();await screenshot('dashboard');
-    await page.getByRole('link',{name:'Pending stock additions, 55',exact:true}).click();await page.getByRole('button',{name:'Review addition #1',exact:true}).click();
+    assert.equal(await page.locator('header button:disabled').count(),0);await noOverflow();
+    // Reset the chart's keyboard-focus scroll before capturing the existing sticky header.
+    await page.evaluate(()=>{document.activeElement?.blur();window.scrollTo(0,0);});
+    await page.screenshot({path:output+width+'-dashboard.png',fullPage:true});
+    await page.getByRole('link',{name:'View sales report',exact:true}).click();await page.getByLabel('Report type').waitFor();assert.equal(await page.getByLabel('Report type').inputValue(),'daily_sales');
+    await goto('/supervisor/stock-approvals?section=addition&status=pending');await page.getByRole('button',{name:'Review addition #1',exact:true}).click();
     await page.getByRole('button',{name:/Approve addition of 20/}).evaluate(element=>{element.click();element.click();});
     await page.getByText('Stock addition approved.',{exact:true}).waitFor();assert.equal(calls.filter(c=>c.path.endsWith('/stock-receipts/1/decision')).length,1);
     await page.getByLabel('Pending approval total').filter({hasText:'109 pending approvals'}).waitFor();
@@ -91,8 +140,7 @@ try {
     await page.getByRole('button',{name:'Review correction #101',exact:true}).click();assert.equal(await page.getByRole('button',{name:'Approve count 1',exact:true}).isDisabled(),true);await page.keyboard.press('Escape');
     await page.getByLabel('Search stock approvals').fill('B-000055');await page.getByText(/of 1 requests/).waitFor();await page.getByText('B-000055',{exact:true}).waitFor();
     await page.getByLabel('Search stock approvals').fill('');await page.getByText(/of 55 requests/).waitFor();await screenshot('stock-approvals');
-    await goto('/supervisor/dashboard');await page.getByRole('link',{name:'Pending stock additions, 54',exact:true}).waitFor();await page.getByRole('link',{name:'Pending count corrections, 55',exact:true}).waitFor();
-    await page.getByRole('link',{name:'Pending count corrections, 55',exact:true}).click();await page.getByText(/of 55 requests/).waitFor();assert.equal(new URL(page.url()).searchParams.get('section'),'correction');assert.equal(new URL(page.url()).searchParams.get('status'),'pending');
+    await goto('/supervisor/stock-approvals?section=correction&status=pending');await page.getByText(/of 55 requests/).waitFor();assert.equal(new URL(page.url()).searchParams.get('section'),'correction');assert.equal(new URL(page.url()).searchParams.get('status'),'pending');
     await goto('/supervisor/dashboard');
     await page.getByRole('link',{name:'Ready for pickup, 1',exact:true}).click();await page.getByText(/of 1 orders/).waitFor();
     await page.getByRole('button',{name:'Confirm pickup for '+ref(1),exact:true}).click();await page.getByRole('button',{name:'Use PIN instead'}).click();await page.getByLabel('8-digit pickup PIN').fill('00123456');await page.getByRole('button',{name:'Validate PIN'}).click();
@@ -114,9 +162,21 @@ try {
     await page.getByRole('button',{name:'Pickers & Packers',exact:true}).click();await page.getByRole('navigation',{name:'workers pages'}).getByRole('button',{name:'Next'}).click();await page.getByText(/Page 2 of 6/).waitFor();await page.getByLabel('Search picking and packing workers').fill('Last Page');await page.getByText(/of 1 workers/).waitFor();await page.getByRole('button',{name:'Edit',exact:true}).click();await page.getByRole('dialog',{name:'Edit Worker'}).waitFor();await page.keyboard.press('Escape');assert.equal(await page.getByLabel('Search picking and packing workers').inputValue(),'Last Page');await page.getByRole('button',{name:'+ Add Worker',exact:true}).click();await page.getByRole('dialog',{name:'Add Worker'}).waitFor();assert.equal(await page.getByRole('dialog').locator('input[type="password"],input[type="email"]').count(),0);await page.keyboard.press('Escape');
     await page.getByRole('button',{name:'Cashiers',exact:true}).click();await page.getByRole('heading',{name:'Cashiers',exact:true}).waitFor();await page.getByRole('button',{name:'+ Add Cashier',exact:true}).waitFor();await noOverflow();
     await goto('/supervisor/digital-payments');await page.getByText(/of 55 transactions/).waitFor();assert.equal(await page.locator('tbody tr').count(),10);await page.getByLabel('Search transactions').fill('Last Page');await page.getByText(/of 1 transactions/).waitFor();assert.equal(await page.locator('tbody tr').count(),1);await noOverflow();
-    await noOverflow();empty=true;await goto('/supervisor/dashboard');await page.getByText('Your store has no active orders.').waitFor();await page.getByRole('link',{name:'Waiting orders, 0',exact:true}).click();await page.getByText('No matching orders.').waitFor();await noOverflow();
+    salesUnavailable=true;await goto('/supervisor/dashboard');await page.getByText('Sales are unavailable. Refresh the dashboard to try again.',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('article',{name:'Sales today',exact:true}).getByText('Unavailable',{exact:true}).count(),1);
+    assert.equal(await page.getByRole('article',{name:'Completed today',exact:true}).getByText('Unavailable',{exact:true}).count(),1);
+    await page.getByRole('link',{name:/Active orders, /}).click();await page.getByLabel('Order queue').waitFor();assert.equal(await page.getByLabel('Order queue').inputValue(),'active');
+    salesUnavailable=false;noticeFailure=true;await goto('/supervisor/dashboard');await page.getByRole('button',{name:'Retry notifications',exact:true}).waitFor();await page.getByRole('article',{name:'Sales today',exact:true}).getByText('₱100.00',{exact:true}).waitFor();
+    noticeFailure=false;await page.getByRole('button',{name:'Retry notifications',exact:true}).click();await page.getByText('Alert product 4: low stock',{exact:true}).waitFor();
+    summaryFailure=true;await page.getByRole('button',{name:'Refresh dashboard',exact:true}).click();await page.getByText('Dashboard data could not be loaded.',{exact:true}).waitFor();
+    summaryFailure=false;await page.getByRole('button',{name:'Refresh dashboard',exact:true}).click();await page.getByRole('article',{name:'Sales today',exact:true}).getByText('₱100.00',{exact:true}).waitFor();
+    await noOverflow();empty=true;await goto('/supervisor/dashboard');await page.getByText('Your store has no active orders.').waitFor();
+    await page.getByRole('article',{name:'Sales today',exact:true}).getByText('₱0.00',{exact:true}).waitFor();await page.getByRole('article',{name:'Completed today',exact:true}).getByText('0',{exact:true}).waitFor();
+    await page.getByText('No recent notifications.',{exact:true}).waitFor();await page.getByText('No active products are at or below their reorder level.',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('figure',{name:'Daily merchandise sales in PHP'}).getByRole('listitem').count(),7);
+    await page.getByRole('link',{name:'Active orders, 0',exact:true}).click();await page.getByText('No matching orders.').waitFor();await noOverflow();
     role='inventory_worker';await goto('/inventory/dashboard');await page.getByRole('region',{name:'Inventory tasks'}).waitFor();const productsLink=page.getByRole('link',{name:'View products',exact:true});assert.match(await productsLink.locator('..').innerText(),/\b2\b/);await productsLink.click();await page.getByText('Inactive product',{exact:true}).waitFor();
-    assert.deepEqual(errors,[]);await context.close();console.log('PASS '+width+'px: dashboard counts, approve once, selected-type loading, 55-record search/pages, PIN/cash/claim, guards, resolution-only history, alias, empty states and keyboard drawer.');
+    assert.deepEqual(errors,[]);await context.close();console.log('PASS '+width+'px: four dashboard cards, 7-day sales, stock/notification previews, unread preservation, sales-report link, loading/error/zero states, usable queues, approval/pickup/navigation regressions and no overflow.');
   }
   await writeFile(output+'results.json',JSON.stringify({viewports:[1366,390,320],fixturesOnly:true,workingDatabaseWrites:0,passed:true},null,2));
 } finally {await browser?.close();await server.close();}

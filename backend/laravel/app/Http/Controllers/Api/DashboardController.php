@@ -7,6 +7,8 @@ use App\Models\Order;
 use App\Models\StoreInventory;
 use App\Models\User;
 use App\Services\PaymentEvidence;
+use App\Services\LowStockMonitor;
+use App\Services\Reports\DailySales;
 use App\Services\StoreStaffAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -78,8 +80,48 @@ class DashboardController extends Controller
                 'recent_adjustments' => (clone $adjustments)->orderByDesc('updated_at')->orderByDesc('id')->limit(5)->get(['id', 'store_inventory_id', 'status', 'reason', 'updated_at']),
                 'recent_reports' => DB::table('low_stock_reports')->where('store_id', $storeId)->orderByDesc('id')->limit(5)->get(['id', 'store_inventory_id', 'note', 'created_at']),
                 'recent_activity' => DB::table('inventory_availability_logs')->where('store_id', $storeId)->orderByDesc('id')->limit(5)->get(['id', 'store_inventory_id', 'previous_status', 'new_status', 'created_at']),
+                ...($role === 'supervisor' ? $this->supervisor($storeId, $start) : []),
             ]);
         }, 3)->header('Cache-Control', 'no-store');
+    }
+
+    private function supervisor(int $storeId, CarbonImmutable $start): array
+    {
+        $lowStock = LowStockMonitor::lowQuery(StoreInventory::forStore($storeId)
+            ->whereHas('product', fn ($query) => $query->forStore($storeId)))
+            ->with('product')->orderBy('hard_stock_qty')->orderBy('store_inventory_id')->limit(3)->get();
+
+        $sales = ['available' => false, 'completed_today' => null, 'sales_today_centavos' => null, 'days' => null];
+        try {
+            $today = $start->setTimezone('Asia/Manila');
+            $from = $today->subDays(6);
+            // One store-scoped report supplies both cards and every chart point.
+            // DailySales validates payment evidence and dates qualifying physical handovers in Manila.
+            $report = app(DailySales::class)->build([
+                'from' => $from->format('Y-m-d'), 'until' => $today->format('Y-m-d'),
+                'store_id' => $storeId, 'mode' => 'all', 'include_profit' => false,
+            ]);
+            $rows = collect($report['sections'][0]['rows'])->keyBy('date');
+            $days = [];
+            for ($date = $from; $date->lte($today); $date = $date->addDay()) {
+                $day = $date->format('Y-m-d');
+                $row = $rows->get($day);
+                $days[] = ['date' => $day, 'completed_orders' => (int) ($row['orders'] ?? 0),
+                    'sales_centavos' => (int) ($row['merchandise'] ?? 0)];
+            }
+            $last = $days[6];
+            $sales = ['available' => true, 'completed_today' => $last['completed_orders'],
+                'sales_today_centavos' => $last['sales_centavos'], 'days' => $days];
+        } catch (\Throwable $error) {
+            // A failed sales read must never turn into zero sales or hide the order queues.
+            report($error);
+        }
+
+        return ['sales' => $sales, 'low_stock_preview' => $lowStock->map(fn ($item) => [
+            'store_inventory_id' => $item->store_inventory_id, 'product_name' => $item->product->product_name,
+            'physical_quantity' => $item->hard_stock_qty, 'reorder_level' => $item->low_stock_threshold,
+            'selling_unit' => $item->product->selling_unit,
+        ])];
     }
 
     private function admin(CarbonImmutable $start, CarbonImmutable $end): array

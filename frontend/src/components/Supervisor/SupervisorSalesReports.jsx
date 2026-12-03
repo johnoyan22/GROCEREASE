@@ -1,2 +1,6 @@
 import ReportsWorkspace from '../reports/ReportsWorkspace';
-export function SupervisorSalesReports() { return <ReportsWorkspace role="supervisor" />; }
+import { useSearchParams } from 'react-router-dom';
+export function SupervisorSalesReports() {
+  const [params] = useSearchParams();
+  return <ReportsWorkspace role="supervisor" initialType={params.get('type') ?? undefined} />;
+}
