@@ -121,7 +121,7 @@ class ReportAccess
         $statuses = match ($input['type']) {
             'batches' => ['all', 'active', 'expired', 'depleted', 'on_hold', 'inactive', 'expiring_30'],
             'stock_changes' => ['all', 'approved', 'pending', 'rejected'],
-            'subscriptions' => ['all', 'paid', 'pending', 'overdue', 'voided'],
+            'subscriptions' => ['all', 'paid', 'partial', 'pending', 'overdue', 'voided'],
             'registered_stores' => ['all', 'active', 'inactive'],
             'user_accounts' => ['all', 'active', 'inactive'],
             default => ['all'],

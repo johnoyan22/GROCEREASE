@@ -28,9 +28,9 @@ const plan = { id: 3, name: 'Browser fixture plan', status: 'inactive', version:
 let browser;
 try {
   browser = await chromium.launch({ channel: process.env.QA_BROWSER_CHANNEL || 'msedge', headless: true });
-  for (const width of [1440, 390]) for (const prefix of ['admin', 'supervisor', 'staff']) {
+  for (const width of [1366, 390]) for (const prefix of ['admin', 'supervisor', 'staff']) {
     const admin = prefix === 'admin', role = admin ? 'admin' : 'supervisor';
-    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    const context = await browser.newContext({ viewport: { width, height: 768 } });
     await context.addCookies([{ name: 'XSRF-TOKEN', value: 'qa', url: origin }]);
     await context.route('**/sanctum/csrf-cookie', route => route.fulfill({ status: 204 }));
     let failRead = false, failWrite = true, created = false; const writes = [], reads = [], errors = [];
@@ -72,16 +72,16 @@ try {
     if (admin) {
       await page.getByLabel('Store', { exact: true }).selectOption('1');
       await page.getByRole('button',{name:'Allocation Rules',exact:true}).click();
-      await page.getByRole('button',{name:'Edit allocation rules',exact:true}).click();
-      await page.getByLabel('Credits',{exact:true}).fill('3');
-      await page.getByLabel('Equivalent amount (\u20b1)').fill('1.50');
+      await page.getByRole('button',{name:'Edit incentive rule',exact:true}).click();
+      await page.getByLabel('Credits required',{exact:true}).fill('3');
+      await page.getByLabel('Incentive amount (\u20b1)').fill('1.50');
       await page.getByText(/3 credits =.*1\.50/).waitFor();
-      await page.getByLabel('Equivalent amount (\u20b1)').fill('2.25');
+      await page.getByLabel('Incentive amount (\u20b1)').fill('2.25');
       await page.getByText(/3 credits =.*2\.25/).waitFor();
-      await page.getByRole('dialog').getByRole('button',{name:'Save allocation rules',exact:true}).click();
+      await page.getByRole('dialog').getByRole('button',{name:'Save incentive rule',exact:true}).click();
       await page.getByRole('button', { name: 'Retry same request', exact: true }).waitFor();
       const key = writes.at(-1).body.idempotency_key;
-      assert.equal(await page.getByLabel('Equivalent amount (\u20b1)', { exact: true }).isDisabled(), true);
+      assert.equal(await page.getByLabel('Incentive amount (\u20b1)', { exact: true }).isDisabled(), true);
       await page.getByRole('button', { name: 'Retry same request', exact: true }).click();
       await page.getByRole('dialog').waitFor({ state: 'detached' }); assert.equal(writes.at(-1).body.idempotency_key, key);
       await page.getByRole('button',{name:'Earnings',exact:true}).click();
@@ -93,7 +93,7 @@ try {
       const cells = await page.locator('tbody tr').first().locator('td').allTextContents(); assert.equal(cells[2], '3'); assert.equal(cells[3], '3');
       await page.getByRole('button', { name: 'Next', exact: true }).click(); await page.getByText(/25 records.*Page 2 of 2/).waitFor();
       assert.ok(reads.some(query => query.includes('page=2')));
-      await page.getByRole('button', { name: 'View Details', exact: true }).click();
+      await page.getByRole('button', { name: 'View details', exact: true }).click();
       await page.getByRole('heading', { name: 'Worker incentive details', exact: true }).waitFor();
       await page.reload(); await page.getByRole('heading', { name: 'Worker incentive details', exact: true }).waitFor();
       await page.goBack(); await page.getByRole('dialog').waitFor({ state: 'detached' });

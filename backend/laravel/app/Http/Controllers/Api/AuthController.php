@@ -133,6 +133,8 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
+        $input = $request->validate(['push_device' => 'nullable|uuid']);
+        app(\App\Services\ShopperPush::class)->revoke($request->user()->id, $input['push_device'] ?? null);
         Auth::guard('web')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

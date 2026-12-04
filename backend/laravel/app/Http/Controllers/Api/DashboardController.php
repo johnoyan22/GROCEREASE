@@ -169,7 +169,7 @@ class DashboardController extends Controller
         $verifiedPaymentForBill = function ($query) use ($mode): void {
             $query->selectRaw('1')->from('subscription_payments as p')
                 ->join('subscription_payment_verifications as v', 'v.payment_id', '=', 'p.id')
-                ->where('p.mode', $mode)->whereColumn('p.active_bill_key', 'b.id');
+                ->where('p.mode', $mode)->whereColumn('p.active_bill_key', 'b.id')->whereColumn('p.amount_centavos', '>=', 'b.amount_centavos');
         };
         $paidSubscriptions = (clone $activeBills)->whereExists($verifiedPaymentForBill)->count();
         $overdueSubscriptions = (clone $activeBills)->where('b.due_on', '<', $today)

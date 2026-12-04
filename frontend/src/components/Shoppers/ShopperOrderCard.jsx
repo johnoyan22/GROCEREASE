@@ -5,6 +5,7 @@ import { databaseDate } from '../../services/dates';
 import { operationalStatus } from '../../services/operational-status';
 import StoreLogo from '../StoreLogo';
 import ShopperOrderProgress from './ShopperOrderProgress';
+import ShopperSubstitutions from './ShopperSubstitutions';
 import OrderPayment from '../orders/OrderPayment';
 import OrderPickup from '../orders/OrderPickup';
 import OrderReceipt from '../orders/OrderReceipt';
@@ -30,6 +31,7 @@ export default function ShopperOrderCard({ order, onSaved, onFailure }) {
   return <article aria-label={order.order_reference} className="min-w-0 rounded-2xl border border-gray-200 bg-white p-4 sm:p-5">
     <header className="flex items-start gap-3"><StoreLogo store={{store_name:order.store_name,logo_url:order.store_logo_url}} /><div className="min-w-0"><h2 className="break-words font-bold">{order.store_name}</h2><p className="mt-1 text-xs text-gray-600">{order.order_reference}</p></div></header>
     <ShopperOrderProgress order={order} />
+    <ShopperSubstitutions order={order} onSaved={onSaved} onFailure={onFailure} />
     <dl className="space-y-2 border-y border-gray-100 py-3 text-sm"><div><dt className="text-xs text-gray-500">Pickup window · Philippine time</dt><dd className="mt-1 font-semibold">{order.pickup_window_start_at ? stamp(order.pickup_window_start_at)+' – '+stamp(order.pickup_window_end_at) : 'Pickup schedule unavailable'}</dd></div><div className="flex flex-wrap justify-between gap-2"><dt>Payment</dt><dd className="font-semibold">{order.payment_status==='unpaid' && order.payment_method==='cash_on_pickup' && order.status!=='canceled' ? 'Pay on pickup' : operationalStatus(order.payment_status)[0]}</dd></div><div className="flex flex-wrap justify-between gap-2 text-base font-bold"><dt>Total</dt><dd>{money.format(order.total_centavos/100)}</dd></div></dl>
     {order.pickup_schedule_review_required && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">The store must review your pickup schedule before release. Your saved window is unchanged. Contact the store.</p>}
     {['no_show','unclaimed_pending_resolution'].includes(order.claim_status) && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{order.unclaimed_reason || 'The pickup deadline passed. Contact the store for resolution.'}{order.refund_status && !['none','not_required'].includes(order.refund_status) ? ' Refund: '+order.refund_status.replaceAll('_',' ')+'.' : ''}</p>}

@@ -35,7 +35,7 @@ try{
   });
   await page.goto(origin+'/__http-checkout?qa=1');
   assert.deepEqual(await page.evaluate(()=>({secure:isSecureContext,uuid:typeof crypto.randomUUID,random:typeof crypto.getRandomValues})),{secure:false,uuid:'undefined',random:'function'});
-  await page.getByLabel('Pickup window',{exact:true}).selectOption('10:00/11:00');await page.getByRole('button',{name:'Review current prices and pickup schedule',exact:true}).click();await page.getByRole('button',{name:'Confirm / Place Order',exact:true}).click();
+  await page.getByLabel('Pickup window',{exact:true}).selectOption('10:00/11:00');await page.getByRole('button',{name:'Place order',exact:true}).click();
   if(loseResponse){await page.getByText('The result is uncertain.',{exact:false}).waitFor();const first=placements[0].idempotency_key;await page.reload();await page.getByText('GE-ORD-00000009 is recorded at HTTP QA Store.',{exact:true}).waitFor();assert.deepEqual(recoveries,[first]);}
   else await page.getByText('GE-ORD-00000009 is recorded at HTTP QA Store.',{exact:true}).waitFor();
   assert.equal(placements.length,1);assert.deepEqual(errors,[]);await context.close();console.log('PASS: real HTTP/nonsecure origin without randomUUID; '+(loseResponse?'lost-response recovery reuses the persisted key with no duplicate placement.':'checkout sends a valid v4 idempotency key.'));

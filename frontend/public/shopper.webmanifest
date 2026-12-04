@@ -1,0 +1,14 @@
+{
+  "id": "/shopper/dashboard",
+  "name": "GrocerEase",
+  "short_name": "GrocerEase",
+  "start_url": "/shopper/dashboard",
+  "scope": "/shopper/",
+  "display": "standalone",
+  "theme_color": "#006e00",
+  "background_color": "#ffffff",
+  "icons": [
+    { "src": "/shopper-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/shopper-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

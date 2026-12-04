@@ -4,11 +4,14 @@ export const phpInput = cents => (Number(cents) / 100).toFixed(2);
 export function financialPayload(action, form, mode, key) {
   const common = { mode, idempotency_key: key, reason: form.reason };
   switch (action) {
+    case 'record_subscription': return { mode, idempotency_key: key,
+      ...(form.bill_id ? { id: Number(form.bill_id) } : { coverage_from: form.coverage_from, due_on: form.due_on, expected_version: form.expected_version }),
+      amount: form.amount, paid_on: form.paid_on, method: form.method, evidence: form.evidence, received_and_verified: form.received_and_verified };
     case 'paid_subscription': return { ...common, ...(form.bill_id ? { id: Number(form.bill_id) } : { coverage_from: form.coverage_from, due_on: form.due_on, expected_version: form.expected_version }),
       amount: form.amount, paid_on: form.paid_on, method: form.method, evidence: form.evidence, allocation: form.allocation, ...(form.initial_rate ? { rate: form.initial_rate } : {}) };
     case 'allocate_receipt': return { ...common, id: form.id, allocation: form.allocation, ...(form.initial_rate ? { rate: form.initial_rate } : {}) };
     case 'markup': return { ...common, expected_version: form.expected_version, rate_bps: form.markup_percent === '' ? null : percentBps(form.markup_percent), approval_note: form.approval_note || null };
-    case 'agreement': return { ...common, amount: form.amount, period: form.period, starts_on: form.starts_on, status: form.status, expected_version: form.expected_version };
+    case 'agreement': return { ...common, reason: form.reason || undefined, amount: form.amount, period: form.period, starts_on: form.starts_on, status: form.status, expected_version: form.expected_version };
     case 'bill': return { ...common, coverage_from: form.coverage_from, due_on: form.due_on, expected_version: form.expected_version };
     case 'payment': return { ...common, id: form.id, amount: form.amount, paid_on: form.paid_on, method: form.method, evidence: form.evidence };
     case 'contribute': return { ...common, id: form.id, amount: form.amount };

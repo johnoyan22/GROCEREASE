@@ -83,7 +83,8 @@ class CheckoutPricing
                 ->where('status', StoreInventory::STATUS_ACTIVE)
                 ->whereKey($requested['store_inventory_id'])->lockForUpdate()->first();
             if (! $inventory) {
-                $this->invalid($index, 'A product is unavailable in the selected store. Refresh your cart.');
+                $item = StoreInventory::forStore($store->store_id)->with('product')->whereKey($requested['store_inventory_id'])->first();
+                $this->invalid($index, ($item?->product?->product_name ?? 'Product #'.$requested['store_inventory_id']).' is unavailable. Return to your cart to adjust this item.');
             }
             // Use a current locking read after waiting for the store lock (including on MariaDB).
             $inventory->setRelation('product', Product::forStore($store->store_id)

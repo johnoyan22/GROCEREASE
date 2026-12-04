@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getInventoryItems, getStockAdjustments, getLowStockReports, getAvailabilityHistory, getStockReceipts } from '../services/api';
+import useBackgroundRefresh from './useBackgroundRefresh';
 
 const emptyState = { store: null, inventory: [], adjustments: [], receipts: [], reports: [], history: [], loading: true, error: '' };
 
@@ -47,9 +48,9 @@ export default function useStoreStock() {
   }, [version]);
 
   const reload = useCallback(function () {
-    setState(emptyState);
     setVersion(function (current) { return current + 1; });
   }, []);
+  useBackgroundRefresh(reload);
 
   return { ...state, reload };
 }

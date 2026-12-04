@@ -79,7 +79,7 @@ class WorkerIncentiveController extends Controller
             $queries = app(WorkerIncentiveQueries::class); $store = $context['store'];
             $result = match ($section) {
                 'daily' => $queries->daily($store->store_id, $f['mode'], $f),
-                'allocation_rules' => ['rule' => $queries->allocationRule($store->store_id, $f['mode'])],
+                'allocation_rules' => ['rule' => $queries->allocationRule($store->store_id, $f['mode']), 'proceeds' => $queries->proceedsSummary($store->store_id, $f['mode'])],
                 'proceeds' => $queries->subscriptionProceeds($store->store_id, $f['mode']),
                 'plans' => $queries->plans($store->store_id, $f['mode'], $f),
                 'workers' => $queries->workers($store->store_id, $f['mode'], $f),
@@ -146,7 +146,7 @@ class WorkerIncentiveController extends Controller
 
     public function write(Request $r, int $store, string $action)
     {
-        abort_unless(in_array($action, ['configure', 'plan', 'rules', 'allocate', 'allocate_receipt', 'return_unused', 'payment', 'correct_payment'], true), 404);
+        abort_unless(in_array($action, ['configure', 'plan', 'rules', 'allocate', 'allocate_receipt', 'add_fund', 'return_unused', 'payment', 'correct_payment'], true), 404);
         $today = now('Asia/Manila')->format('Y-m-d');
         $id = ['required', 'integer', 'min:1']; $version = ['required', 'integer', 'between:1,4294967294'];
         $date = ['required', 'date_format:Y-m-d', 'after_or_equal:1900-01-01', 'before_or_equal:9998-12-31'];
@@ -157,6 +157,7 @@ class WorkerIncentiveController extends Controller
             'rules' => $rule + ['id' => $id, 'expected_version' => $version, 'status' => ['required', Rule::in(['active', 'inactive', 'closed'])]],
             'allocate', 'return_unused' => ['id' => $id, 'expected_version' => $version, 'amount' => ['required', 'string']],
             'allocate_receipt' => ['id' => $id, 'allocation' => ['required', 'string']],
+            'add_fund' => ['amount' => ['required', 'string']],
             'payment' => ['worker_id' => $id, 'earning_ids' => ['required', 'array', 'min:1', 'max:100'], 'earning_ids.*' => ['required', 'integer', 'min:1', 'distinct'],
                 'paid_on' => [...$date, 'before_or_equal:'.$today], 'method' => ['required', Rule::in(['cash', 'bank_transfer', 'other'])],
                 'reference' => ['required', 'string', 'min:3', 'max:300', 'regex:/\S/u'], 'already_paid' => ['required', 'accepted']],
@@ -165,13 +166,15 @@ class WorkerIncentiveController extends Controller
         };
         $raw = json_decode($r->getContent(), true) ?? [];
         foreach (['rate', 'amount', 'allocation'] as $field) if (isset($raw[$field]) && is_string($raw[$field])) abort_if(trim($raw[$field]) !== $raw[$field], 422, 'Money inputs cannot contain surrounding whitespace.');
-        $in = $this->only($r, $fields + ['mode' => ['required', Rule::in(['actual', 'test'])], 'idempotency_key' => ['required', 'uuid'], 'reason' => ['required', 'string', 'min:3', 'max:500', 'regex:/\S/u']]);
+        $in = $this->only($r, $fields + ['mode' => ['required', Rule::in(['actual', 'test'])], 'idempotency_key' => ['required', 'uuid'],
+            'reason' => [$action === 'add_fund' ? 'prohibited' : 'required', 'string', 'min:3', 'max:500', 'regex:/\S/u']]);
+        if ($action === 'add_fund') $in['reason'] = 'Allocated verified subscription proceeds';
         $mode = $in['mode']; $key = $in['idempotency_key']; unset($in['mode'], $in['idempotency_key']);
         foreach (['id', 'worker_id', 'expected_version', 'expected_plan_id', 'credits'] as $field) if (isset($in[$field])) $in[$field] = (int) $in[$field];
         if (isset($in['earning_ids'])) { $in['earning_ids'] = array_map('intval', $in['earning_ids']); sort($in['earning_ids']); }
         foreach (['already_paid', 'confirm_no_payment_made'] as $field) if (isset($in[$field])) $in[$field] = filter_var($in[$field], FILTER_VALIDATE_BOOLEAN);
         try {
-            $service = $action === 'allocate_receipt' ? app(FinancialLedger::class) : app(WorkerIncentives::class);
+            $service = in_array($action, ['allocate_receipt', 'add_fund'], true) ? app(FinancialLedger::class) : app(WorkerIncentives::class);
             if ($action === 'allocate_receipt') $in['funding_only_plan'] = true;
             $result = $service->execute($r->user()->id, $store, $mode, $action, $key, $in);
         }

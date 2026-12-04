@@ -59,6 +59,7 @@ class StockReceiptController extends Controller
                 abort_unless($existing->requested_by_user_id === $context['user']->id && $same, 409, 'This submission identity was already used for another receipt.');
                 return response()->json(['message' => 'This stock addition was already submitted.', 'receipt' => $this->data($existing)])->header('Cache-Control', 'no-store, private');
             }
+            abort_unless($inventory->status === StoreInventory::STATUS_ACTIVE, 409, 'Add stock to an active product.');
             $receipt = StockReceipt::create([...$details, 'store_id' => $inventory->store_id, 'operation_id' => $key,
                 'request_hash' => $hash, 'requested_by_user_id' => $context['user']->id]);
             return response()->json(['message' => 'Stock addition submitted for Supervisor approval. Stock is unchanged.', 'receipt' => $this->data($receipt->refresh())], 201)->header('Cache-Control', 'no-store, private');

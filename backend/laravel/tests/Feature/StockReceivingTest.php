@@ -12,12 +12,69 @@ use App\Models\StoreInventory;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\TransactionTestCase;
 
 class StockReceivingTest extends TransactionTestCase
 {
+    public function test_product_photo_lifecycle_uses_normal_writes_and_shopper_catalog(): void
+    {
+        Storage::fake('local');
+        $image = fn ($name = 'photo.png') => UploadedFile::fake()->createWithContent($name,
+            base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII='));
+        $api = '/api/inventory/items';
+        $headers = ['Accept'=>'application/json'];
+        $id = $this->signIn($this->inventoryWorker)->post($api, [
+            'product_name'=>'Photo product','category_id'=>\Tests\Support\CategoryFixture::id($this->store->store_id,'Drinks'),
+            'selling_unit'=>'bottle','selling_price'=>'20.00','status'=>'active','photo'=>$image(),
+        ], $headers)->assertCreated()->json('inventory.store_inventory_id');
+        $item = StoreInventory::findOrFail($id);
+        $original = $item->product->image_path;
+        $url = fn ($path) => '/api/public/product-photos/'.basename($path);
+        Storage::disk('local')->assertExists($original);
+        $this->get($url($original))->assertOk()->assertHeader('Content-Type','image/png');
+        $this->signIn($this->shopper)->getJson('/api/shopper/stores/'.$this->store->store_id.'/products')
+            ->assertOk()->assertJsonPath('products.0.image_path',$original);
+
+        $edit = ['selling_price'=>'22.00','status'=>'active'];
+        $this->signIn($this->inventoryWorker)->putJson($api.'/'.$id, $edit)
+            ->assertOk()->assertJsonPath('inventory.image_path',$original);
+        foreach ([
+            UploadedFile::fake()->createWithContent('spoofed.png','This is not an image.'),
+            $image()->size(2049),
+        ] as $file) {
+            $this->post($api.'/'.$id, ['_method'=>'PUT','photo'=>$file,...$edit], $headers)
+                ->assertUnprocessable()->assertJsonValidationErrors('photo');
+        }
+        DB::unprepared("CREATE TRIGGER fixture_reject_product_update BEFORE UPDATE ON products
+            WHEN NEW.product_name = 'Fail after upload' BEGIN SELECT RAISE(ABORT, 'Fixture write error'); END");
+        $this->post($api.'/'.$id, ['_method'=>'PUT','product_name'=>'Fail after upload','photo'=>$image(),...$edit], $headers)
+            ->assertServerError();
+        DB::unprepared('DROP TRIGGER fixture_reject_product_update');
+        $this->assertSame([$original], Storage::disk('local')->files('product-uploads'));
+        $foreignWorker = $this->account('inventory_worker',$this->otherStore,$this->admin);
+        $this->signIn($foreignWorker)->post($api.'/'.$id, ['_method'=>'PUT','photo'=>$image(),...$edit], $headers)->assertNotFound();
+        Storage::disk('local')->assertExists($original);
+        $this->assertSame($original,$item->fresh()->product->image_path);
+
+        $new = $this->signIn($this->inventoryWorker)->post($api.'/'.$id, ['_method'=>'PUT','photo'=>$image('new.png'),...$edit], $headers)
+            ->assertOk()->json('inventory.image_path');
+        $this->assertNotSame($original,$new);
+        $this->get($url($original))->assertNotFound();
+        $this->get($url($new))->assertOk();
+        $this->post($api.'/'.$id, ['_method'=>'PUT','remove_photo'=>'1',...$edit], $headers)
+            ->assertOk()->assertJsonPath('inventory.image_path',null);
+        $this->get($url($new))->assertNotFound();
+        Storage::disk('local')->assertMissing($new);
+
+        $item->product->update(['image_path'=>'products/drinks/fixture.webp']);
+        $this->signIn($this->shopper)->getJson('/api/shopper/stores/'.$this->store->store_id.'/products')
+            ->assertOk()->assertJsonPath('products.0.image_path','products/drinks/fixture.webp');
+    }
+
     // Reuse the real pickup helpers, but start with an empty, isolated store.
     protected function setUp(): void
     {
@@ -82,6 +139,35 @@ class StockReceivingTest extends TransactionTestCase
         $this->assertSame($physical, StoreInventory::findOrFail(Order::findOrFail($id)->items->first()->store_inventory_id)->hard_stock_qty);
         $this->putJson($this->path('handover'), ['physically_handed_over' => true])->assertOk();
         $this->putJson($this->path('handover'), ['physically_handed_over' => true])->assertConflict();
+    }
+
+    public function test_first_and_second_delivery_and_one_batch_correction_keep_other_expiry_intact(): void
+    {
+        $id = $this->product()['store_inventory_id'];
+        $url = '/api/inventory/items/'.$id;
+        $first = $this->receiptPayload(['quantity'=>6, 'expiry_date'=>'2027-04-01']);
+        $pending = $this->signIn($this->inventoryWorker)->postJson($url.'/stock-receipts',$first)
+            ->assertCreated()->json('receipt.id');
+        $this->postJson($url.'/stock-receipts',$first)->assertOk()->assertJsonPath('receipt.id',$pending);
+        $this->assertSame(0, StoreInventory::findOrFail($id)->hard_stock_qty);
+        $this->approve(['id'=>$pending]);
+        $this->assertSame(6, StoreInventory::findOrFail($id)->hard_stock_qty);
+        $this->approve($this->receipt($id,['quantity'=>8,'expiry_date'=>'2027-07-01']));
+
+        $batches = $this->signIn($this->inventoryWorker)->getJson($url.'/batches')->assertOk()->json('batches');
+        [$target,$unchanged] = $batches;
+        $request = $this->postJson($url.'/stock-adjustments',[
+            'inventory_batch_id'=>$target['id'],'operation_id'=>(string) Str::uuid(),
+            'requested_remaining_quantity'=>5, 'expected_stock_version'=>$target['stock_version'],
+            'reason'=>'Physical count of the earlier expiry only.',
+        ])->assertCreated()->json('adjustment.id');
+        $this->getJson($url.'/batches')->assertOk()->assertJsonPath('batches.0.pending_adjustment_id',$request)
+            ->assertJsonPath('batches.0.remaining_quantity',6)->assertJsonPath('batches.1.remaining_quantity',8);
+        $this->signIn($this->supervisor)->putJson('/api/supervisor/stock-adjustments/'.$request.'/decision',['decision'=>'approved'])->assertOk();
+        $this->assertSame(13, StoreInventory::findOrFail($id)->hard_stock_qty);
+        $this->assertSame(5, InventoryBatch::findOrFail($target['id'])->remaining_quantity);
+        $this->assertSame(8, InventoryBatch::findOrFail($unchanged['id'])->remaining_quantity);
+        $this->assertSame('2027-07-01', InventoryBatch::findOrFail($unchanged['id'])->expiry_date->format('Y-m-d'));
     }
 
     public function test_requested_coke_water_example_and_fefo_pickups(): void

@@ -40,10 +40,18 @@ try {
         $bill = $ledger->execute($admins[0],$store,'test','bill',(string)Str::uuid(),$base+['coverage_from'=>'2026-01-01','due_on'=>'2026-01-31','expected_version'=>1])['id'];
         $payment = $ledger->execute($admins[0],$store,'test','payment',(string)Str::uuid(),$base+['id'=>$bill,'amount'=>'500.00','paid_on'=>'2026-01-10','method'=>'cash','evidence'=>'Disposable receipt'])['id'];
         $ledger->execute($admins[0],$store,'test','verify',(string)Str::uuid(),$base+['id'=>$payment,'expected_version'=>1]);
-        file_put_contents($runtime,json_encode(compact('admins','store','payment')));
+        $fundStore = Store::create(['store_name'=>'Disposable fund allocation TEST','address'=>'Isolated only'])->store_id;
+        $ledger->execute($admins[0],$fundStore,'test','agreement',(string)Str::uuid(),$base+['amount'=>'2000.00','period'=>'monthly','starts_on'=>'2026-01-01','status'=>'active','expected_version'=>0]);
+        $ledger->execute($admins[0],$fundStore,'test','record_subscription',(string)Str::uuid(),$base+['amount'=>'2000.00',
+            'coverage_from'=>'2026-01-01','due_on'=>'2026-01-31','expected_version'=>1,'paid_on'=>'2026-01-10','method'=>'cash','evidence'=>'Disposable funding receipt']);
+        file_put_contents($runtime,json_encode(compact('admins','store','payment','fundStore')));
         echo json_encode(['status'=>200]); exit;
     }
     $state = json_decode(file_get_contents($runtime),true,flags:JSON_THROW_ON_ERROR);
+    if ($action === 'inspect_fund') {
+        echo json_encode(app(\App\Services\WorkerIncentiveQueries::class)->proceedsSummary($state['fundStore'],'test'));
+        exit;
+    }
     if ($action === 'inspect') {
         $budget = DB::table('incentive_budgets')->where(['store_id'=>$state['store'],'mode'=>'test'])->first();
         echo json_encode(['status'=>200,'available'=>(int)($budget?->available_centavos??0),'reserved'=>(int)($budget?->reserved_centavos??0),
@@ -59,12 +67,12 @@ try {
         $actor = $state['admins'][$args['actor']??0];
         $in = ['reason'=>'Isolated concurrent financial test'];
         if ($action === 'contribute') $in += ['id'=>$state['payment'],'amount'=>$args['amount']];
-        elseif ($action === 'reserve') $in += ['amount'=>$args['amount']];
+        elseif (in_array($action,['reserve','add_fund'],true)) $in += ['amount'=>$args['amount']];
         elseif ($action === 'release') $in += ['id'=>$args['id']];
         elseif ($action === 'reverse_payment') $in += ['id'=>$state['payment'],'expected_version'=>2];
         elseif ($action === 'policy') $in += ['expected_version'=>0,'fee_enabled'=>true,'rate_bps'=>300,'approval_note'=>'Test store approval','digital_enabled'=>true];
         elseif ($action === 'bill') $in += ['coverage_from'=>$args['from'],'due_on'=>'2026-02-28','expected_version'=>1];
-        return $ledger->execute($actor,$state['store'],'test',$action,$args['key'],$in);
+        return $ledger->execute($actor,$action==='add_fund'?$state['fundStore']:$state['store'],'test',$action,$args['key'],$in);
     });
     echo json_encode(['status'=>200,'result'=>$result]);
 } catch (HttpExceptionInterface $e) { echo json_encode(['status'=>$e->getStatusCode(),'message'=>$e->getMessage()]); }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Mail, Lock } from 'lucide-react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { login } from '../../services/api';
 
 function LoginForm() {
@@ -23,6 +23,7 @@ function togglePasswordVisibility(event) {
 }
 
   const navigate = useNavigate();
+  const order = useLocation().state?.shopperOrder;
   const [searchParams] = useSearchParams();
   const [isLoading, setIsLoading] = useState(false);
 
@@ -61,7 +62,7 @@ function togglePasswordVisibility(event) {
         return;
       }
 
-      navigate(destination, { replace: true });
+      navigate(user.role?.slug === 'shopper' && /^[1-9]\d*$/.test(order) ? destination + '?tab=Orders&order=' + order : destination, { replace: true });
     } catch (error) {
       setErrorMessage(error.message || 'Login failed. Please try again.');
     } finally {

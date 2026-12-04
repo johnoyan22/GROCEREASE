@@ -44,7 +44,7 @@ export function checkoutPickupWindows(hours) {
 
 export function pickupWindowValue(window) { return window.pickup_start + '/' + window.pickup_end; }
 export function checkoutWindowFits(hours, start, end) {
-  return checkoutPickupWindows(hours).some((window) => window.pickup_start === start && window.pickup_end === end);
+  return checkoutPickupWindows(hours).some((window) => !window.full && window.pickup_start === start && window.pickup_end === end);
 }
 export function pickupWindowLabel(window) {
   return pickupTimeLabel(window.pickup_start) + ' – ' + pickupTimeLabel(window.pickup_end);

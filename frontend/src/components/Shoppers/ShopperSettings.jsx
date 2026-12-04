@@ -1,42 +1,32 @@
-import { useState } from 'react';
-import {
-  User, Lock, Mail, Bell, ShoppingCart, Sparkles, Receipt,
-  Store, History, Wallet, Settings as SettingsIcon
-} from 'lucide-react';
+import { useId, useState } from 'react';
+import { User, Lock, Mail } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { changeShopperPassword } from '../../services/api';
+import { changeShopperPassword, updateShopperPaymentPreference } from '../../services/api';
 
-// Place ToggleSwitch OUTSIDE ShopperSettings here
-const ToggleSwitch = ({ enabled, setEnabled }) => (
-  <div className="flex items-center gap-2">
-    <button type="button" aria-label="Toggle preference" aria-pressed={enabled} onClick={() => setEnabled(!enabled)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg">
-      <span className={'flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ' + (enabled ? 'bg-[#006e00]' : 'bg-gray-300')}><span className={'h-4 w-4 rounded-full bg-white shadow-md transition-transform ' + (enabled ? 'translate-x-4' : 'translate-x-0')} /></span>
-    </button>
-    <span className="text-[11px] font-medium text-gray-700">
-      {enabled ? 'Enabled' : 'Disabled'}
-    </span>
-  </div>
-);
+import { paymentChoices } from '../../services/payments';
+import ShopperPushSetting from './ShopperPushSetting';
 
-export default function ShopperSettings({ user }) {
-  const fullName =`${user?.profile?.first_name || ''} ${user?.profile?.last_name || ''}`.trim();
-  // Notification States
-  const [orderStatus, setOrderStatus] = useState(true);
-  const [paymentAlerts, setPaymentAlerts] = useState(true);
-  const [pickupReminders, setPickupReminders] = useState(true);
-  const [aiAlerts, setAiAlerts] = useState(true);
-  const [altProductUpdates, setAltProductUpdates] = useState(true);
-
-  // Shopping & Pickup States
-  const [altSuggestions, setAltSuggestions] = useState(true);
-  const [aiRecommendation, setAiRecommendation] = useState(true);
-  const [digitalReceipt, setDigitalReceipt] = useState(true);
-
-  // App Preference States
-  const [historyForRec, setHistoryForRec] = useState(true);
-  const [budgetMonitoring, setBudgetMonitoring] = useState(true);
-
+export default function ShopperSettings({ user, onUserUpdated, onEditProfile }) {
+  const fullName = [user?.profile?.first_name, user?.profile?.last_name].filter(Boolean).join(' ');
   const navigate = useNavigate();
+  const group = useId();
+  const [preference, setPreference] = useState(user?.preferred_payment_method ?? 'cash_on_pickup');
+  const [paymentSaving, setPaymentSaving] = useState(false);
+  const [paymentResult, setPaymentResult] = useState(null);
+
+  async function savePreference(event) {
+    event.preventDefault();
+    if (paymentSaving) return;
+    setPaymentSaving(true);
+    setPaymentResult(null);
+    try {
+      const saved = await updateShopperPaymentPreference(preference);
+      onUserUpdated(current => ({ ...current, ...saved }));
+      setPaymentResult({ message: 'Preferred payment method saved.' });
+    } catch (failure) {
+      setPaymentResult({ message: failure.message, error: true });
+    } finally { setPaymentSaving(false); }
+  }
 
 const [showPasswordForm, setShowPasswordForm] = useState(false);
 const [currentPassword, setCurrentPassword] = useState('');
@@ -168,10 +158,6 @@ async function handlePasswordSubmit(event) {
       {/* Page Title Header */}
       <div className="mb-6">
         <h1 className="text-sm font-bold text-black">Settings</h1>
-        <p className="text-xs text-amber-700 mt-2">
-          Account information is live. The preference controls below are previews
-          only and are not saved yet.
-        </p>
       </div>
 
       <div className="max-w-5xl space-y-4">
@@ -187,6 +173,7 @@ async function handlePasswordSubmit(event) {
               <h2 className="text-xs font-bold text-black">Account & Security</h2>
             </div>
 
+            <button type="button" onClick={onEditProfile} className="mb-3 min-h-10 text-sm font-semibold text-green-800 underline">Edit profile</button>
             <div className="space-y-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-gray-200">
                 <div className="flex items-center gap-2 text-gray-700">
@@ -335,158 +322,18 @@ async function handlePasswordSubmit(event) {
             </div>
           </div>
 
-          {/* 2. Notification Preferences Card */}
-          <div className="border border-gray-300 rounded-xl p-4 bg-white">
-            <div className="flex items-center gap-2 mb-4">
-              <div className="p-1.5 bg-emerald-100 rounded-full text-emerald-800">
-                <Bell className="w-4 h-4" />
-              </div>
-              <h2 className="text-xs font-bold text-black">Notification Preferences</h2>
-            </div>
-
-            <div className="space-y-2.5 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-gray-200">
-                <div className="flex items-center gap-2 text-gray-700">
-                  <Bell className="w-4 h-4 text-gray-500" />
-                  <span>Order Status Updates</span>
-                </div>
-                <ToggleSwitch enabled={orderStatus} setEnabled={setOrderStatus} />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-gray-200">
-                <div className="flex items-center gap-2 text-gray-700">
-                  <Bell className="w-4 h-4 text-gray-500" />
-                  <span>Payment Alerts</span>
-                </div>
-                <ToggleSwitch enabled={paymentAlerts} setEnabled={setPaymentAlerts} />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-gray-200">
-                <div className="flex items-center gap-2 text-gray-700">
-                  <Bell className="w-4 h-4 text-gray-500" />
-                  <span>Pickup Reminders</span>
-                </div>
-                <ToggleSwitch enabled={pickupReminders} setEnabled={setPickupReminders} />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-gray-200">
-                <div className="flex items-center gap-2 text-gray-700">
-                  <Bell className="w-4 h-4 text-gray-500" />
-                  <span>AI Recommendation Alerts</span>
-                </div>
-                <ToggleSwitch enabled={aiAlerts} setEnabled={setAiAlerts} />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                <div className="flex items-center gap-2 text-gray-700">
-                  <Bell className="w-4 h-4 text-gray-500" />
-                  <span>Alternative Product Updates</span>
-                </div>
-                <ToggleSwitch enabled={altProductUpdates} setEnabled={setAltProductUpdates} />
-              </div>
-            </div>
-          </div>
-
+          <form onSubmit={savePreference} className="h-fit space-y-3 rounded-xl border border-gray-300 bg-white p-4">
+            <fieldset disabled={paymentSaving} className="space-y-2">
+              <legend className="mb-2 text-sm font-bold">Preferred payment method</legend>
+              {paymentChoices.map(([value, label]) => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-3 text-sm has-checked:border-green-700 has-checked:bg-green-50">
+                <input type="radio" className="accent-green-700" name={group} checked={preference === value} onChange={() => setPreference(value)} />{label}
+              </label>)}
+            </fieldset>
+            <button type="submit" disabled={paymentSaving || preference === (user?.preferred_payment_method ?? 'cash_on_pickup')} className="min-h-11 rounded-lg bg-green-700 px-4 text-sm font-semibold text-white disabled:opacity-50">Save payment preference</button>
+            {paymentResult && <p role={paymentResult.error ? 'alert' : 'status'} className={paymentResult.error ? 'text-sm text-red-700' : 'text-sm text-green-800'}>{paymentResult.message}</p>}
+          </form>
         </div>
-
-        {/* Bottom Row Grid */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-
-          {/* 3. Shopping & Pickup Preferences Card */}
-          <div className="border border-gray-300 rounded-xl p-4 bg-white">
-            <div className="flex items-center gap-2 mb-4">
-              <div className="p-1.5 bg-emerald-100 rounded-full text-emerald-800">
-                <ShoppingCart className="w-4 h-4" />
-              </div>
-              <h2 className="text-xs font-bold text-black">Shopping & Pickup Preferences</h2>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200">
-                <div className="flex items-center gap-2 text-gray-700">
-                  <Store className="w-4 h-4 text-gray-500" />
-                  <span className="text-[11px]">Preferred Pickup Branch</span>
-                </div>
-                <span className="text-[10px] text-gray-800 font-medium">
-                  Not configured
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200">
-                <div className="flex items-center gap-2 text-gray-700">
-                  <ShoppingCart className="w-4 h-4 text-gray-500" />
-                  <span>Alternative Product Suggestion</span>
-                </div>
-                <ToggleSwitch enabled={altSuggestions} setEnabled={setAltSuggestions} />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200">
-                <div className="flex items-center gap-1.5 text-gray-700">
-                  <span className="bg-emerald-100 text-[#006e00] text-[9px] font-bold px-1 py-0.2 rounded flex items-center gap-0.5">
-                    <Sparkles className="w-2.5 h-2.5" /> AI
-                  </span>
-                  <span>AI Recommendation</span>
-                </div>
-                <ToggleSwitch enabled={aiRecommendation} setEnabled={setAiRecommendation} />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                <div className="flex items-center gap-2 text-gray-700">
-                  <Receipt className="w-4 h-4 text-gray-500" />
-                  <span>Digital Receipt After Claim</span>
-                </div>
-                <ToggleSwitch enabled={digitalReceipt} setEnabled={setDigitalReceipt} />
-              </div>
-            </div>
-          </div>
-
-          {/* 4. App Preferences Card */}
-          <div className="border border-gray-300 rounded-xl p-4 bg-white">
-            <div className="flex items-center gap-2 mb-4">
-              <div className="p-1.5 bg-emerald-100 rounded-full text-emerald-800">
-                <SettingsIcon className="w-4 h-4" />
-              </div>
-              <h2 className="text-xs font-bold text-black">App Preferences</h2>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200">
-                <div className="flex items-center gap-2 text-gray-700">
-                  <History className="w-4 h-4 text-gray-500" />
-                  <span>Shopping History for Recommendation</span>
-                </div>
-                <ToggleSwitch enabled={historyForRec} setEnabled={setHistoryForRec} />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                <div className="flex items-center gap-2 text-gray-700">
-                  <Wallet className="w-4 h-4 text-gray-500" />
-                  <span>Show Budget Monitoring in Cart</span>
-                </div>
-                <ToggleSwitch enabled={budgetMonitoring} setEnabled={setBudgetMonitoring} />
-              </div>
-            </div>
-          </div>
-
-        </div>
-
-        {/* Footer Action Buttons */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end pt-2">
-          <button
-            type="button"
-            disabled
-            className="border border-gray-300 text-gray-400 text-xs font-semibold px-4 py-1.5 rounded-lg cursor-not-allowed"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled
-            className="bg-gray-200 text-gray-500 text-xs font-semibold px-4 py-1.5 rounded-lg cursor-not-allowed"
-          >
-            Save Preferences — unavailable
-          </button>
-        </div>
+        <ShopperPushSetting />
       </div>
     </div>
   );

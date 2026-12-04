@@ -124,6 +124,7 @@ class OrderController extends Controller
             $record->reservation_status = 'released';
             $record->canceled_at = now();
             $record->save();
+            app(OrderNotifications::class)->notify($record, 'status_canceled', 'Your Cash on Pickup order was cancelled.');
             app(\App\Services\WorkerIncentives::class)->releaseLocked($record, $user->id);
             OrderStatusHistory::create([
                 'order_id' => $record->order_id, 'changed_by_user_id' => $user->id,

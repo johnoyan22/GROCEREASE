@@ -57,15 +57,19 @@ class PickupClaim
         $verified = DB::table('pickup_verifications')->where('order_id', $record->order_id)->lockForUpdate()->first();
         $credential = $this->current($record);
         abort_unless($verified && (int) $verified->pickup_credential_id === $credential->id, 409, 'Pickup verification requires reconciliation.');
+        $shortages = app(OrderShortages::class);
+        $shortageLines = $shortages->lines($record);
         foreach ($record->items()->orderBy('store_inventory_id')->get() as $item) {
-            $inventory = StoreInventory::forStore($record->store_id)->whereKey($item->store_inventory_id)->lockForUpdate()->firstOrFail();
-            abort_if($inventory->soft_stock_qty < $item->quantity || $inventory->hard_stock_qty < $item->quantity, 409, 'Reserved stock requires reconciliation.');
-            app(\App\Services\BatchStock::class)->handover($inventory, $item);
-            $inventory->hard_stock_qty -= $item->quantity;
-            $inventory->soft_stock_qty -= $item->quantity;
-            $inventory->stock_version += 1;
-            $inventory->save();
-            app(\App\Services\LowStockMonitor::class)->evaluate($inventory, $store, 'physical_handover');
+            foreach ($shortages->fulfillment($item, $shortageLines->get($item->order_item_id)) as $inventoryId => $quantity) {
+                $inventory = StoreInventory::forStore($record->store_id)->whereKey($inventoryId)->lockForUpdate()->firstOrFail();
+                abort_if($inventory->soft_stock_qty < $quantity || $inventory->hard_stock_qty < $quantity, 409, 'Reserved stock requires reconciliation.');
+                app(BatchStock::class)->handover($inventory, $item, $quantity);
+                $inventory->hard_stock_qty -= $quantity;
+                $inventory->soft_stock_qty -= $quantity;
+                $inventory->stock_version += 1;
+                $inventory->save();
+                app(LowStockMonitor::class)->evaluate($inventory, $store, 'physical_handover');
+            }
         }
         $handoverId = DB::table('order_handovers')->insertGetId([
             'order_id' => $record->order_id, 'order_payment_id' => $payment->id,

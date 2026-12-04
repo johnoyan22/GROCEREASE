@@ -43,6 +43,7 @@ function AppRoutes() {
 
     <Route element={<ProtectedRoute allowedRoles={['shopper']} requireVerifiedEmail/>}>
       <Route path="/shopper/dashboard" element={<ShopperDashboard />} />
+      <Route path="/shopper/payment-methods" element={<Navigate to="/shopper/dashboard?tab=Settings" replace />} />
     </Route>
 
       <Route element={<ProtectedRoute allowedRoles={['inventory_worker']}/>}>

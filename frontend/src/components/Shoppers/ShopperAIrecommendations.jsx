@@ -49,7 +49,7 @@ function ProductCard({ item, onAdd, onAlternatives }) {
         <p className="text-xs font-black text-black mt-0.5">{formatPrice(item.selling_price)}</p>
         {item.size && <p className="text-xs text-gray-500">{item.size}</p>}
         <p className="text-xs text-gray-500 mt-0.5 truncate" title={item.reason}>{item.reason}</p>
-        <p className="mt-1 text-xs text-gray-500">Available: {item.available_stock} · Limit/order: {item.max_per_order ?? 'No extra limit'}</p>
+        {item.max_per_order != null && <p className="mt-1 text-xs text-gray-500">Limit per order: {item.max_per_order}</p>}
         <button
           type="button"
           onClick={() => onAdd(item, 1)}

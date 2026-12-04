@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\Worker;
 use App\Models\WorkerAssignment;
 use App\Services\OrderData;
+use App\Services\OrderShortages;
 use App\Services\StoreStaffAccess;
 use App\Services\WorkerDelegation;
 use Illuminate\Http\JsonResponse;
@@ -70,6 +71,9 @@ class WorkerAssignmentController extends Controller
             $delegation->requireSchema();
             $record = Order::where('store_id', $context['store']->store_id)->whereKey($order)->lockForUpdate()->firstOrFail();
             abort_unless($record->status === 'preparing', 409, 'Only a Preparing order can finish its preparation task.');
+            $shortages = app(OrderShortages::class);
+            $shortages->requireResolved($record);
+            $shortageLines = $shortages->lines($record);
             $role = $validated['role'];
             abort_if($role === 'preparation' && !$record->usesSinglePreparer(), 422, 'Review separate responsibilities on this order.');
             $roles = $role === 'preparation' ? ['picking', 'packing'] : [$role];
@@ -79,8 +83,10 @@ class WorkerAssignmentController extends Controller
                 409, 'Assign the required preparation responsibilities before reviewing them.');
             if ($role === 'packing') abort_unless(DB::table('worker_role_contributions')->where(['order_id' => $record->order_id, 'role' => 'picking'])->lockForUpdate()->first(), 409, 'Verify picking before reviewing packing.');
             foreach ($record->items()->orderBy('order_item_id')->lockForUpdate()->get() as $item) {
-                $inventory = $access->inventory($context['store'], $item->store_inventory_id);
-                app(\App\Services\BatchStock::class)->validateItem($inventory, $item);
+                foreach ($shortages->fulfillment($item, $shortageLines->get($item->order_item_id)) as $inventoryId => $quantity) {
+                    $inventory = $access->inventory($context['store'], $inventoryId);
+                    app(\App\Services\BatchStock::class)->validateItem($inventory, $item, $quantity);
+                }
                 abort_unless($item->prepared_qty === $item->quantity, 409, 'Complete the digital item checklist before reviewing preparation.');
             }
             $assignment = WorkerAssignment::whereKey($active->first()->assignment_id)->lockForUpdate()->firstOrFail();
@@ -110,12 +116,17 @@ class WorkerAssignmentController extends Controller
             abort_unless($record->status === 'preparing', 409, 'Only Preparing orders accept checklist changes.');
             abort_if(DB::table('worker_role_contributions')->where(['order_id' => $record->order_id, 'role' => 'picking'])->lockForUpdate()->first(), 409, 'Verified picking is immutable. Review discrepancies with the Supervisor.');
             abort_unless(DB::table('active_order_worker_roles')->where(['order_id' => $record->order_id, 'role' => 'picking'])->lockForUpdate()->first(), 409, 'Assign a picking responsibility first.');
+            $shortages = app(OrderShortages::class);
+            $shortageLines = $shortages->lines($record);
             foreach ($validated['items'] as $requested) {
                 $item = $record->items()->whereKey($requested['order_item_id'])->lockForUpdate()->firstOrFail();
-                $inventory = $access->inventory($context['store'], $item->store_inventory_id);
-                app(\App\Services\BatchStock::class)->validateItem($inventory, $item);
                 $quantity = (int) $requested['prepared_qty'];
-                abort_if($quantity > $item->quantity, 422, 'Prepared quantity cannot exceed the ordered quantity.');
+                $fulfillment = $shortages->fulfillment($item, $shortageLines->get($item->order_item_id));
+                abort_if($quantity > array_sum($fulfillment), 422, 'Prepared quantity cannot exceed the units available for this line.');
+                foreach ($fulfillment as $inventoryId => $reserved) {
+                    $inventory = $access->inventory($context['store'], $inventoryId);
+                    app(\App\Services\BatchStock::class)->validateItem($inventory, $item, $reserved);
+                }
                 $note = trim($requested['substitution_note'] ?? '');
                 if ($item->prepared_qty === $quantity) {
                     if ($note === '') continue;

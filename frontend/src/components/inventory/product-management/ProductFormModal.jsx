@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getCategoryOptions } from '../../../services/api';
 import useModalFocus from '../../../hooks/useModalFocus';
 import InventorySearchSelect from '../shared/InventorySearchSelect';
+import ProductImage from '../../ProductImage';
 
 function ProductFormModal({ product, storeName, onClose, onSave }) {
   const isEditing = Boolean(product);
@@ -35,6 +36,34 @@ function ProductFormModal({ product, storeName, onClose, onSave }) {
   const [errors, setErrors] = useState({});
   const legacySize = Boolean(product?.size && !product?.size_unit);
   const [replaceLegacy, setReplaceLegacy] = useState(false);
+  const [photo, setPhoto] = useState(null);
+  const [preview, setPreview] = useState('');
+  const [removePhoto, setRemovePhoto] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const fileInput = useRef(null);
+
+  useEffect(() => {
+    if (!preview) return;
+    return () => URL.revokeObjectURL(preview);
+  }, [preview]);
+
+  function selectPhoto(event) {
+    const [file] = event.target.files;
+    if (!file) return;
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) {
+      event.target.value = '';
+      setPhotoError('Choose a JPEG, PNG, or WebP photo up to 2 MB.');
+      setPhoto(null); setPreview('');
+      return;
+    }
+    setPhotoError(''); setRemovePhoto(false);
+    setPhoto(file); setPreview(URL.createObjectURL(file));
+  }
+
+  function clearPhoto(removeSaved) {
+    fileInput.current.value = '';
+    setPhoto(null); setPreview(''); setPhotoError(''); setRemovePhoto(removeSaved);
+  }
 
   function change(event) {
     const { name, value } = event.target;
@@ -43,7 +72,7 @@ function ProductFormModal({ product, storeName, onClose, onSave }) {
 
   async function submit(event) {
     event.preventDefault();
-    if (saving || !categories?.options || (!form.category_id && !isEditing)) return;
+    if (saving || photoError || !categories?.options || (!form.category_id && !isEditing)) return;
     setSaving(true);
     setFailure('');
     setErrors({});
@@ -52,6 +81,8 @@ function ProductFormModal({ product, storeName, onClose, onSave }) {
         size_amount: form.size_unit ? form.size_amount : null, size_unit: form.size_unit || null };
       if (isEditing && !form.category_id) delete details.category_id;
       if (legacySize && !replaceLegacy) { delete details.size_amount; delete details.size_unit; }
+      if (photo) details.photo = photo;
+      if (removePhoto) details.remove_photo = true;
       await onSave(details);
     } catch (error) {
       setErrors(error.errors || {});
@@ -125,11 +156,23 @@ function ProductFormModal({ product, storeName, onClose, onSave }) {
               <select name="status" value={form.status} onChange={change} disabled={saving} className={inputClass}><option value="inactive">Inactive</option><option value="active">Active</option></select>
               {errors.status && <span className="mt-1 block text-xs text-red-700">{errors.status[0]}</span>}
             </label>
+            <div className="space-y-2 text-sm sm:col-span-2">
+              <label className="block font-medium">Product photo <span className="font-normal text-gray-500">(optional)</span>
+                <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={selectPhoto} disabled={saving} className={inputClass} />
+              </label>
+              <p className="text-xs text-gray-600">JPEG, PNG, or WebP up to 2 MB.</p>
+              {preview ? <img src={preview} alt="Selected product photo preview" className="h-28 w-28 rounded-lg border object-contain" /> :
+                product?.image_path && !removePhoto && <ProductImage product={product} className="h-28 w-28 border" />}
+              {(photo || photoError) && <button type="button" onClick={()=>clearPhoto(false)} disabled={saving} className="rounded-lg border px-3 py-2">Clear selection</button>}
+              {product?.image_path && !photo && !removePhoto && <button type="button" onClick={()=>clearPhoto(true)} disabled={saving} className="rounded-lg border px-3 py-2">Remove photo</button>}
+              {removePhoto && <button type="button" onClick={()=>clearPhoto(false)} disabled={saving} className="rounded-lg border px-3 py-2">Keep existing photo</button>}
+              {(photoError || errors.photo?.[0]) && <p role="alert" className="text-xs text-red-700">{photoError || errors.photo[0]}</p>}
+            </div>
           </div>
           <p className="mt-4 text-xs text-gray-500">Product details and prices belong only to your assigned store. Stock quantities require Supervisor approval.</p>
           <div className="mt-5 flex justify-end gap-3 border-t border-gray-100 pt-4">
             <button type="button" onClick={onClose} disabled={saving} className="rounded-lg border border-gray-300 px-4 py-2.5 text-sm disabled:opacity-50">Cancel</button>
-            <button type="submit" disabled={saving || !categories?.options || (!isEditing && (!form.category_id || categories.options.length === 0))} className="rounded-lg bg-green-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-green-800 disabled:opacity-50">{saving ? 'Saving...' : isEditing ? 'Save Product' : 'Add Product'}</button>
+            <button type="submit" disabled={saving || !!photoError || !categories?.options || (!isEditing && (!form.category_id || categories.options.length === 0))} className="rounded-lg bg-green-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-green-800 disabled:opacity-50">{saving ? 'Saving...' : isEditing ? 'Save Product' : 'Add Product'}</button>
           </div>
         </form>
       </section>

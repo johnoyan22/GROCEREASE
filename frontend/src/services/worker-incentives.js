@@ -4,6 +4,7 @@ export const incentiveStatus = value => ({ not_included: 'Not included', committ
 export const workerRole = value => ({ picker: 'Picker', packer: 'Packer', picker_packer: 'Picker/Packer', preparing: 'Picker/Packer', picking: 'Picking', packing: 'Packing' }[value] ?? value);
 export const creditLabel = units => { const value = Number(units); return String(Math.trunc(value / 1000)) + (value % 1000 ? '.'+String(value % 1000).padStart(3, '0').replace(/0+$/, '') : ''); };
 export function incentivePayload(action, form, mode, idempotencyKey) {
+  if (action === 'add_fund') return { mode, idempotency_key: idempotencyKey, amount: form.amount };
   const base = { mode, idempotency_key: idempotencyKey, reason: form.reason };
   if (action === 'configure') return { ...base, rate: form.rate, ...(form.credits == null ? {} : { credits: Number(form.credits) }), effective_on: form.effective_on, expected_plan_id: form.expected_plan_id ?? null, expected_version: Number(form.expected_version) };
   if (action === 'plan') return { ...base, name: form.name, rate: form.rate, effective_on: form.effective_on };

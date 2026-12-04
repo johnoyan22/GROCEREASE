@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { getCurrentUser } from '../../services/api';
 
 function ProtectedRoute({ allowedRoles, requireVerifiedEmail = false }) {
+  const location = useLocation();
   const [user, setUser] = useState(null);
   const [isChecking, setIsChecking] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -77,7 +78,8 @@ function ProtectedRoute({ allowedRoles, requireVerifiedEmail = false }) {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    const order = location.pathname === '/shopper/dashboard' ? new URLSearchParams(location.search).get('order') : null;
+    return <Navigate to="/login" state={/^[1-9]\d*$/.test(order) ? { shopperOrder: order } : undefined} replace />;
   }
 
   if (!allowedRoles.includes(user.role?.slug)) {

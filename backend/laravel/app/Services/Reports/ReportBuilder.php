@@ -386,7 +386,7 @@ class ReportBuilder
             ->leftJoin('subscription_payment_reversals as r', 'r.payment_id', '=', 'p.id')
             ->where('p.mode', $mode)->whereNull('r.id')
             ->groupBy('p.bill_id')->select('p.bill_id')
-            ->selectRaw('MAX(v.created_at) as verified_at')->selectRaw('MAX(p.paid_on) as paid_on');
+            ->selectRaw('MAX(v.created_at) as verified_at')->selectRaw('MAX(p.paid_on) as paid_on')->selectRaw('SUM(p.amount_centavos) as received_centavos');
         $billsQuery = DB::table('subscription_bills as b')->join('stores as s', 's.store_id', '=', 'b.store_id')
             ->leftJoinSub($verifiedPayments, 'vp', 'vp.bill_id', '=', 'b.id')
             ->where('b.mode', $mode)->when($this->filters['store_id'] !== null, fn ($q) => $q->where('b.store_id', $this->filters['store_id']));
@@ -397,17 +397,20 @@ class ReportBuilder
                 ->when(ctype_digit($needle), fn ($q) => $q->orWhere('b.id', (int) $needle)));
         }
         $status = $this->filters['status'];
-        if ($status === 'paid') $billsQuery->whereNotNull('vp.verified_at')->whereNotNull('b.active_period_key');
+        if ($status === 'paid') $billsQuery->whereColumn('vp.received_centavos','>=','b.amount_centavos')->whereNotNull('b.active_period_key');
+        elseif ($status === 'partial') $billsQuery->whereColumn('vp.received_centavos','<','b.amount_centavos')->whereNotNull('b.active_period_key');
         elseif ($status === 'voided') $billsQuery->whereNull('b.active_period_key');
         elseif ($status === 'overdue') $billsQuery->whereNotNull('b.active_period_key')->whereNull('vp.verified_at')->where('b.due_on', '<', $today);
         elseif ($status === 'pending') $billsQuery->whereNotNull('b.active_period_key')->whereNull('vp.verified_at')->where('b.due_on', '>=', $today);
         $bills = $this->rows($billsQuery->select('b.id', 'b.store_id', 'b.amount_centavos', 'b.period', 'b.agreement_version',
             'b.coverage_from', 'b.coverage_until', 'b.due_on', 'b.active_period_key', 'b.created_at', 's.store_name',
-            'vp.verified_at', 'vp.paid_on')->orderBy('b.id'));
+            'vp.verified_at', 'vp.paid_on', 'vp.received_centavos')->orderBy('b.id'));
         $billRows = [];
         $billed = 0;
         foreach ($bills as $bill) {
-            $state = !$bill->active_period_key ? 'Voided' : ($bill->verified_at ? 'Paid (verified)' : ($bill->due_on < $today ? 'Overdue' : 'Pending'));
+            $state = !$bill->active_period_key ? 'Voided' : ($bill->verified_at
+                ? ((int) $bill->received_centavos >= (int) $bill->amount_centavos ? 'Paid (verified)' : 'Partially paid')
+                : ($bill->due_on < $today ? 'Overdue' : 'Pending'));
             $billed += (int) $bill->amount_centavos;
             $billRows[] = ['bill' => '#'.$bill->id, 'store' => $bill->store_name, 'period' => $bill->period.' · agreement v'.$bill->agreement_version,
                 'coverage' => $bill->coverage_from.' to '.$bill->coverage_until, 'due' => $bill->due_on,
@@ -445,15 +448,13 @@ class ReportBuilder
                 'status' => $payment->reversed_at ? 'Reversed' : ($payment->verified_at ? 'Verified' : 'Unverified')];
         }
 
-        $unpaid = fn ($query) => $query->whereNotExists(fn ($q) => $q->selectRaw('1')->from('subscription_payments as p')
-            ->join('subscription_payment_verifications as v', 'v.payment_id', '=', 'p.id')
-            ->leftJoin('subscription_payment_reversals as r', 'r.payment_id', '=', 'p.id')
-            ->whereColumn('p.bill_id', 'b.id')->where('p.mode', $mode)->whereNull('r.id'));
-        $outstanding = DB::table('subscription_bills as b')->where('b.mode', $mode)->whereNotNull('b.active_period_key')
+        $outstanding = DB::table('subscription_bills as b')->leftJoinSub($verifiedPayments, 'vp', 'vp.bill_id', '=', 'b.id')
+            ->where('b.mode', $mode)->whereNotNull('b.active_period_key')
+            ->whereRaw('COALESCE(vp.received_centavos, 0) < b.amount_centavos')
             ->when($this->filters['store_id'] !== null, fn ($q) => $q->where('b.store_id', $this->filters['store_id']));
-        $allOutstanding = $unpaid(clone $outstanding)->selectRaw('COUNT(*) as count, COALESCE(SUM(b.amount_centavos), 0) as amount')->first();
-        $overdue = $unpaid((clone $outstanding)->where('b.due_on', '<', $today))
-            ->selectRaw('COUNT(*) as count, COALESCE(SUM(b.amount_centavos), 0) as amount')->first();
+        $balance = 'COUNT(*) as count, COALESCE(SUM(b.amount_centavos - COALESCE(vp.received_centavos, 0)), 0) as amount';
+        $allOutstanding = (clone $outstanding)->selectRaw($balance)->first();
+        $overdue = (clone $outstanding)->where('b.due_on', '<', $today)->selectRaw($balance)->first();
         $this->metric('Matching bills issued during period', count($billRows));
         $this->metric('Amount billed in period (including later-voided bills)', $billed, 'money');
         $this->metric('Verified receipts in period', $verifiedTotal, 'money');

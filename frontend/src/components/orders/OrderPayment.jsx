@@ -5,7 +5,7 @@ import StatusBadge from '../StatusBadge';
 
 const awaiting = ['awaiting_confirmation', 'awaiting_webhook', 'reconciliation_required', 'creating'];
 
-export default function OrderPayment({ order, onSaved, autoStart = false }) {
+export default function OrderPayment({ order, onSaved, autoStart = false, autoRedirect = false }) {
   const [payment, setPayment] = useState(order.payment_checkout);
   const [error, setError] = useState('');
   const [confirmationUnavailable, setConfirmationUnavailable] = useState(false);
@@ -39,10 +39,10 @@ export default function OrderPayment({ order, onSaved, autoStart = false }) {
       const returned = new URLSearchParams(window.location.search).get('payment_order') === String(order.order_id);
       if (!autoStart && !returned) return;
       initialized.current = true;
-      perform(autoStart && payment?.status === 'pending');
+      perform(autoStart && payment?.status === 'pending', autoRedirect);
     });
     return () => { active = false; };
-  }, [autoStart, order.order_id, order.payment_method, order.payment_status, order.status, payment?.status, perform]);
+  }, [autoStart, autoRedirect, order.order_id, order.payment_method, order.payment_status, order.status, payment?.status, perform]);
   if (order.payment_method !== 'digital') return null;
   const provider = payment?.provider ?? (payment ? 'paymongo' : null);
   const paid = order.payment_status === 'paid' || payment?.status === 'paid';

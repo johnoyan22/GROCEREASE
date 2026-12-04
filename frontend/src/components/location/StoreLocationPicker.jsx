@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import useBackgroundRefresh from '../../hooks/useBackgroundRefresh';
 import { findNearbyStores, getPublicStore, searchPublicStores } from '../../services/api';
 import { automaticStore, coordinatePair } from '../../services/storeLocation';
 import LocationFields from './LocationFields';
 import StoreLogo from '../StoreLogo';
 
 const blank = { latitude: '', longitude: '' };
-const openingLabel = { open: 'Open now', closed: 'Closed now', unknown: 'Hours not configured' };
+const openingLabel = { open: 'Open now', closed: 'Closed now', temporarily_closed: 'Temporarily closed', unknown: 'Hours not configured' };
 
 function StoreList({ stores, selectedId, disabled, onChoose }) {
   return <ul className="divide-y divide-gray-100">{stores.slice(0,20).map(store => <li key={store.store_id}>
@@ -24,6 +25,10 @@ export default function StoreLocationPicker({ selectedStore, onSelect, canAutoSe
   const [nearby, setNearby] = useState(null), [notice, setNotice] = useState(''), [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false), [search, setSearch] = useState(''), [page, setPage] = useState(1);
   const [manual, setManual] = useState({ stores: [], has_more: false }), [searching, setSearching] = useState(true), [searchError, setSearchError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const lastSearch = useRef('');
+  const refresh = useCallback(() => setRevision(n => n + 1), []);
+  useBackgroundRefresh(refresh);
   const [selectionError, setSelectionError] = useState('');
   const current = useRef({ onSelect, eligible: canAutoSelect && !selectedStore?.store_id && !disabled });
   const request = useRef(null), generation = useRef(0), alive = useRef(true);
@@ -40,15 +45,17 @@ export default function StoreLocationPicker({ selectedStore, onSelect, canAutoSe
   useEffect(() => {
     const controller = new AbortController(); let active = true;
     const timer = setTimeout(() => {
-      setSearching(true); setSearchError('');
+      const key = JSON.stringify([search, page]);
+      if (lastSearch.current !== key) setSearching(true);
+      setSearchError('');
       searchPublicStores({ q: search, page, signal: controller.signal }).then(data => {
         if (!Array.isArray(data.stores)) throw new Error('Could not read the registered store list. Try searching again.');
-        if (active) setManual(data);
+        if (active) { lastSearch.current = key; setManual(data); }
       }).catch(error => { if (active && error.name !== 'AbortError') setSearchError(error.message); })
         .finally(() => { if (active) setSearching(false); });
     }, 200);
     return () => { active = false; clearTimeout(timer); controller.abort(); };
-  }, [search, page]);
+  }, [search, page, revision]);
 
   useEffect(() => { searchInput.current?.focus({preventScroll:true}); }, []);
 
@@ -100,7 +107,7 @@ export default function StoreLocationPicker({ selectedStore, onSelect, canAutoSe
   function resetPoint() { cancelPending(); setPoint(blank); setNearby(null); setNotice('Location cleared. Your store choice is kept.'); setFailure(''); }
   const rows = nearby?.stores ?? [];
   return <section aria-label="Store location selection" className="min-w-0 rounded-xl border border-gray-200 bg-white p-4 text-sm">
-    {selectedStore && <div className="mb-4 flex min-w-0 items-center gap-3"><StoreLogo store={selectedStore} /><div className="min-w-0"><p className="text-xs text-gray-500">Current store</p><p className="break-words font-semibold">{selectedStore.store_name}</p></div></div>}
+    {selectedStore && <div className="mb-4 flex min-w-0 items-center gap-3"><StoreLogo store={selectedStore} /><div className="min-w-0"><p className="text-xs text-gray-500">Current store</p><p className="break-words font-semibold">{selectedStore.store_name}</p>{(selectedStore.temporarily_closed || selectedStore.opening_status === 'temporarily_closed') && <p className="font-semibold text-amber-900">Temporarily closed</p>}</div></div>}
     <div className="space-y-4">
       <section aria-label="Search registered stores" className="space-y-4"><label className="block font-semibold">Search registered stores<input ref={searchInput} type="search" maxLength={100} value={search} onChange={e => { setSearching(true); setSearch(e.target.value); setPage(1); }} placeholder="Store name or address" className="mt-2 min-h-11 w-full rounded-lg border border-gray-300 p-2 text-base" /></label>
       {busy && <p role="status">Finding nearby registered stores...</p>}

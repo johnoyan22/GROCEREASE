@@ -1,6 +1,8 @@
+import RecordsSkeleton from '../../RecordsSkeleton';
+
 export default function InventoryLoadState({ loading, error, onRetry }) {
   if (loading) {
-    return <p role="status" className="rounded-xl border border-gray-200 bg-white p-6 text-sm text-gray-600">Loading your store inventory...</p>;
+    return <RecordsSkeleton label="Loading your store inventory..." />;
   }
   if (!error) return null;
   return (

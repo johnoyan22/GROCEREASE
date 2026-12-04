@@ -29,7 +29,6 @@ import { SupervisorReturnRefund } from './SupervisorReturnRefund'
 import { SupervisorSystemConfiguration } from './SupervisorSystemConfiguration'
 import { SupervisorProfile } from './SupervisorProfile'
 import { SupervisorNotifications } from './SupervisorNotifications'
-import { SupervisorLogout } from './SupervisorLogout'
 
 export default function SupervisorApp({ basePath = '/supervisor', loginPath = '/login' }) {
   return (
@@ -54,7 +53,6 @@ export default function SupervisorApp({ basePath = '/supervisor', loginPath = '/
           <Route path="system-configuration" element={<SupervisorSystemConfiguration />} />
           <Route path="profile" element={<SupervisorProfile />} />
           <Route path="notifications" element={<SupervisorNotifications />} />
-          <Route path="logout" element={<SupervisorLogout />} />
           <Route path="*" element={<Navigate to="dashboard" replace />} />
         </Route>
       </Routes>

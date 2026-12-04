@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Order;
 use App\Models\Store;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -13,6 +14,13 @@ class PickupScheduling
     public const TIMEZONE = 'Asia/Manila';
     public const PREPARATION_MINUTES = [30, 60, 90, 120, 180];
     public const WINDOW_MINUTES = [60, 120];
+
+    public function temporarilyClosed(Store $store): bool
+    {
+        return Schema::hasColumn('store_pickup_exceptions', 'whole_store_closed')
+            && DB::table('store_pickup_exceptions')->where('store_id', $store->store_id)
+                ->where('date', now(self::TIMEZONE)->toDateString())->where('whole_store_closed', true)->exists();
+    }
 
     public function requireSchema(): void
     {
@@ -72,8 +80,15 @@ class PickupScheduling
         $ready = ($now->greaterThan($storeOpening) ? $now : $storeOpening)->addMinutes($store->pickup_preparation_minutes);
         $closing = $at($hours['closes_at']);
         $windows = [];
+        $capacity = $store->pickup_window_capacity;
+        $booked = $capacity === null ? collect() : $this->bookings($store, $at('00:00'), $at('00:00')->addDay());
         for ($start = $at($hours['opens_at']); ($end = $start->addMinutes($store->pickup_window_minutes))->lessThanOrEqualTo($closing); $start = $end) {
-            if ($start->greaterThanOrEqualTo($ready)) $windows[] = ['pickup_start' => $start->format('H:i'), 'pickup_end' => $end->format('H:i')];
+            if ($start->lessThan($ready)) continue;
+            $window = ['pickup_start' => $start->format('H:i'), 'pickup_end' => $end->format('H:i')];
+            if ($capacity !== null) {
+                $window['full'] = $booked->filter(fn (Order $order) => $order->pickup_window_start_at->lt($end) && $order->pickup_window_end_at->gt($start))->count() >= $capacity;
+            }
+            $windows[] = $window;
         }
         return [...$hours, 'windows' => $windows, 'earliest_start_at' => $windows[0]['pickup_start'] ?? null,
             'today' => $now->format('Y-m-d'), 'server_now' => $now->toIso8601String()];
@@ -82,10 +97,30 @@ class PickupScheduling
     public function resolveCheckout(Store $store, array $selection): array
     {
         $hours = $this->checkoutAvailability($store, $selection['pickup_date']);
-        $match = collect($hours['windows'])->contains(fn ($window) => $window['pickup_start'] === $selection['pickup_start'] && $window['pickup_end'] === $selection['pickup_end']);
-        if (!$match) throw ValidationException::withMessages(['pickup_start' => 'This pickup window is no longer available. Refresh availability, select a window and review again.']);
+        $match = collect($hours['windows'])->first(fn ($window) => $window['pickup_start'] === $selection['pickup_start'] && $window['pickup_end'] === $selection['pickup_end']);
+        if (!$match || ($match['full'] ?? false)) throw ValidationException::withMessages(['pickup_start' => 'This pickup window is no longer available. Choose another window.']);
         $at = fn (string $time) => CarbonImmutable::createFromFormat('!Y-m-d H:i', $selection['pickup_date'].' '.$time, self::TIMEZONE)->utc();
         return ['pickup_window_start_at' => $at($selection['pickup_start']), 'pickup_window_end_at' => $at($selection['pickup_end']), 'scheduled_store_closes_at' => $at($hours['store_closes_at'])];
+    }
+
+    private function bookings(Store $store, CarbonImmutable $from, CarbonImmutable $until, ?int $except = null)
+    {
+        // Store locks serialize booking, closure, cancellation and payment expiry across shoppers.
+        return Order::where('store_id', $store->store_id)
+            ->where('pickup_window_start_at', '<', $until->utc())->where('pickup_window_end_at', '>', $from->utc())
+            ->whereIn('reservation_status', ['active', 'fulfilled'])->where('status', '<>', 'canceled')
+            ->when($except !== null, fn ($query) => $query->where('order_id', '<>', $except))
+            ->lockForUpdate()->get(['order_id', 'pickup_window_start_at', 'pickup_window_end_at']);
+    }
+
+    public function requireCapacityForReschedule(Store $store, Order $order, array $schedule): void
+    {
+        $capacity = $store->pickup_window_capacity;
+        if ($capacity === null || ($order->pickup_window_start_at?->eq($schedule['pickup_window_start_at'])
+            && $order->pickup_window_end_at?->eq($schedule['pickup_window_end_at']))) return;
+        if ($this->bookings($store, $schedule['pickup_window_start_at'], $schedule['pickup_window_end_at'], $order->order_id)->count() >= $capacity) {
+            throw ValidationException::withMessages(['pickup_start' => 'This pickup window is full. Choose another window.']);
+        }
     }
 
     public function availability(Store $store, string $date): array

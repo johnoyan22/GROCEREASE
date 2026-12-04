@@ -1,8 +1,9 @@
 import StatusBadge from '../StatusBadge';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { getSupervisorOrders, getSupervisorOrder, lookupOrderReference } from '../../services/api';
 import useStorePage from '../../hooks/useStorePage';
+import useBackgroundRefresh from '../../hooks/useBackgroundRefresh';
 import { databaseDate } from '../../services/dates';
 import InventoryPageHeader from '../inventory/shared/InventoryPageHeader';
 import RecordPager from '../inventory/shared/RecordPager';
@@ -10,22 +11,28 @@ import { OrderCard } from '../orders/OrderWorkspace';
 import PickupClaimModal from '../orders/PickupClaimModal';
 import { OrderDocumentDialog } from '../orders/OrderReceipt';
 import SupervisorDialog from './SupervisorDialog';
+import RecordsSkeleton from '../RecordsSkeleton';
 
 import { orderStatusLabels } from '../../services/operational-status';
 const stamp=value=>databaseDate(value)?.toLocaleString('en-PH',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Manila'}) || 'Not scheduled';
 function OrderDetails({id,storeId,resolutionOnly,revision,onSaved,onClose,onPickup}) {
   const [response,setResponse]=useState(null),[retry,setRetry]=useState(0);
+  const refresh = useCallback(() => setRetry(v => v + 1), []);
+  useBackgroundRefresh(refresh);
   const key=id+':'+revision+':'+retry;
   useEffect(()=>{const controller=new AbortController();let active=true;
     getSupervisorOrder(id,{signal:controller.signal,resolutionOnly}).then(data=>{
       if(data.store?.store_id!==storeId || data.order?.store_id!==storeId)throw new Error('Your store assignment changed. Refresh this page.');
-      if(active)setResponse({key,data,error:''});
-    }).catch(error=>{if(active&&error.name!=='AbortError')setResponse({key,error:error.message});});
+      if(active)setResponse({id,storeId,key,data,error:''});
+    }).catch(error=>{if(active&&error.name!=='AbortError')setResponse(previous => ({
+      id, storeId, key, error: error.message,
+      data: previous?.id === id && previous.storeId === storeId && ![401,403,404].includes(error.status) ? previous.data : null,
+    }));});
     return()=>{active=false;controller.abort();};
   },[id,storeId,resolutionOnly,key]);
-  const current=response?.key===key?response:null,order=current?.data?.order;
+  const current=response?.id===id && response.storeId===storeId ? response : null,order=current?.data?.order;
   return <SupervisorDialog title={(resolutionOnly?'Resolution case #':'Order #')+id} wide onClose={onClose}>
-    {!current&&<p role="status">Loading order details...</p>}
+    {!current&&<RecordsSkeleton label="Loading order details..." />}
     {current?.error&&<p role="alert" className="text-sm text-red-700">{current.error} <button type="button" onClick={()=>setRetry(v=>v+1)} className="font-semibold underline">Retry details</button></p>}
     {order&&<>{order.status==='completed'&&<p className="mb-3 rounded-lg bg-green-50 p-3 text-sm text-green-800">Already claimed. Pickup cannot be repeated.</p>}
       <OrderCard order={order} role="supervisor" workers={[]} onSaved={onSaved} onFailure={failure=>{if([401,403,404,409].includes(failure.status))setRetry(v=>v+1);}} onOpenPickup={onPickup} />
@@ -67,9 +74,9 @@ export default function SupervisorOrderQueue({resolutionOnly=false}) {
       {!resolutionOnly&&<button type="button" onClick={findReference} disabled={!search.trim()||finding||!orders.store} className="rounded-lg border border-green-700 bg-white px-3 py-2.5 text-sm text-green-800 disabled:opacity-40">{finding?'Finding...':'Find exact reference'}</button>}
       {resolutionOnly?<select aria-label="Resolution status" value={caseStatus} onChange={e=>change('case_status',e.target.value)} className="rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm"><option value="all">All cases</option><option value="pending">Open cases</option><option value="resolved">Resolved history</option></select>:<select aria-label="Order queue" value={queue} onChange={e=>change('queue',e.target.value)} className="rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm">{[['active','Active orders'],['waiting','Waiting'],['preparing','Preparing'],['ready','Ready for pickup'],['schedule_reviews','Schedule reviews'],['all','All orders / history']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>}
     </div>
-    {orders.loading&&<p role="status" className="p-5 text-sm text-gray-600">Loading {resolutionOnly?'resolution cases':'orders'}...</p>}
+    {orders.loading&&<RecordsSkeleton label={resolutionOnly?'Loading resolution cases...':'Loading orders...'} />}
     {orders.error&&<p role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-700">{orders.error} <button type="button" onClick={orders.reload} className="underline">Retry orders</button></p>}
-    {orders.data&&<section aria-label={resolutionOnly?'Resolution records':'Order records'} className="overflow-hidden rounded-xl border border-gray-200 bg-white"><div className="overflow-x-auto"><table className="inventory-records w-full min-w-[960px] table-fixed text-left text-sm"><colgroup>{[16,19,24,14,12,15].map((width,index)=><col key={index} style={{width:width+'%'}} />)}</colgroup><thead className="border-b border-gray-200 bg-gray-50 text-xs text-gray-600"><tr>{['Order','Shopper','Pickup window (PH)',resolutionOnly?'Case / decision':'Preparation','Payment','Next action'].map(label=><th key={label} scope="col" className="px-3 py-3 font-semibold">{label}</th>)}</tr></thead><tbody className="divide-y divide-gray-100">{rows.map(order=><tr key={order.order_id} className="align-top hover:bg-gray-50/60"><td className="px-3 py-3 text-xs font-semibold">{order.order_reference}</td><td className="break-words px-3 py-3 font-medium">{order.shopper_name}</td><td className="px-3 py-3 text-xs">{stamp(order.pickup_window_start_at)}<span className="mt-1 block text-gray-500">to {stamp(order.pickup_window_end_at)}</span></td><td className="px-3 py-3 text-xs"><StatusBadge status={resolutionOnly ? order.claim_status : order.status} />{resolutionOnly?<p className="mt-1 text-gray-600">{order.refund_status.replaceAll('_',' ')}</p>:order.pickup_schedule_review_required&&<p className="mt-1 text-amber-800">Schedule review</p>}</td><td className="px-3 py-3 text-xs"><StatusBadge status={order.payment_status} /><p className="mt-1 text-gray-500">{order.payment_method==='cash_on_pickup'?'Cash on pickup':'Digital'}</p></td><td className="px-3 py-3"><button type="button" aria-label={(order.operations?.can_open_pickup&&!resolutionOnly?'Confirm pickup for ':'View details for ')+order.order_reference} onClick={()=>order.operations?.can_open_pickup&&!resolutionOnly?openPickup(order):detail(order.order_id)} className="rounded-lg border border-green-700 px-3 py-2 text-xs font-semibold text-green-800">{resolutionOnly?'Review case':order.operations?.can_open_pickup?'Confirm pickup':order.pickup_schedule_review_required?'Review schedule':['waiting','preparing'].includes(order.status)?'Preparation details':'View Details'}</button></td></tr>)}</tbody></table></div>{!rows.length&&<p className="p-6 text-sm text-gray-600">{resolutionOnly?'No matching return or refund cases.':'No matching orders.'}</p>}<RecordPager meta={meta} noun={resolutionOnly?'cases':'orders'} onChange={value=>change('page',value)} /></section>}
+    {orders.data&&<section aria-label={resolutionOnly?'Resolution records':'Order records'} className="overflow-hidden rounded-xl border border-gray-200 bg-white"><div className="overflow-x-auto"><table className="inventory-records w-full min-w-[960px] table-fixed text-left text-sm"><colgroup>{[16,19,24,14,12,15].map((width,index)=><col key={index} style={{width:width+'%'}} />)}</colgroup><thead className="border-b border-gray-200 bg-gray-50 text-xs text-gray-600"><tr>{['Order','Shopper','Pickup window (PH)',resolutionOnly?'Case / decision':'Preparation','Payment','Next action'].map(label=><th key={label} scope="col" className="px-3 py-3 font-semibold">{label}</th>)}</tr></thead><tbody className="divide-y divide-gray-100">{rows.map(order=><tr key={order.order_id} className="align-top hover:bg-gray-50/60"><td className="px-3 py-3 text-xs font-semibold">{order.order_reference}</td><td className="break-words px-3 py-3 font-medium">{order.shopper_name}</td><td className="px-3 py-3 text-xs">{stamp(order.pickup_window_start_at)}<span className="mt-1 block text-gray-500">to {stamp(order.pickup_window_end_at)}</span></td><td className="px-3 py-3 text-xs"><StatusBadge status={resolutionOnly ? order.claim_status : order.status} />{order.operations?.needs_shortage_resolution && <p className="mt-1 font-semibold text-amber-900">Needs resolution</p>}{resolutionOnly?<p className="mt-1 text-gray-600">{order.refund_status === 'pending' ? 'Refund review pending' : order.refund_status.replaceAll('_',' ')}</p>:order.pickup_schedule_review_required&&<p className="mt-1 text-amber-800">Schedule review</p>}</td><td className="px-3 py-3 text-xs"><StatusBadge status={order.payment_status} /><p className="mt-1 text-gray-500">{order.payment_method==='cash_on_pickup'?'Cash on pickup':'Digital'}</p></td><td className="px-3 py-3"><button type="button" aria-label={(order.operations?.can_open_pickup&&!resolutionOnly?'Confirm pickup for ':'View details for ')+order.order_reference} onClick={()=>order.operations?.can_open_pickup&&!resolutionOnly?openPickup(order):detail(order.order_id)} className="rounded-lg border border-green-700 px-3 py-2 text-xs font-semibold text-green-800">{resolutionOnly?'Review case':order.operations?.can_open_pickup?'Confirm pickup':order.pickup_schedule_review_required?'Review schedule':['waiting','preparing'].includes(order.status)?'Preparation details':'View Details'}</button></td></tr>)}</tbody></table></div>{!rows.length&&<p className="p-6 text-sm text-gray-600">{resolutionOnly?'No matching return or refund cases.':'No matching orders.'}</p>}<RecordPager meta={meta} noun={resolutionOnly?'cases':'orders'} onChange={value=>change('page',value)} /></section>}
     {id&&orders.store&&<OrderDetails key={id} id={id} storeId={orders.store.store_id} resolutionOnly={resolutionOnly} revision={revision} onSaved={saved} onClose={closeDetails} onPickup={openPickup} />}
     {pickup!==undefined&&orders.store&&<PickupClaimModal storeId={orders.store.store_id} orderContext={pickup} onClose={()=>{setPickup(undefined);orders.reload();}} onDocument={orderId=>{setPickup(undefined);setDocumentOrder({id:orderId,summary:true});}} onClaimed={(order,message)=>{setPickup(undefined);saved(message);setDocumentOrder({id:order.order_id,summary:false});}} />}
     {documentOrder&&<OrderDocumentDialog orderId={documentOrder.id} role="supervisor" summary={documentOrder.summary} onClose={()=>setDocumentOrder(null)} />}

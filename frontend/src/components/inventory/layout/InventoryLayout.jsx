@@ -12,6 +12,7 @@ function InventoryLayout({ children, activePage = "Dashboard" }) {
     const sidebar=document.querySelector('nav[aria-label="Inventory navigation"]')?.closest('aside');
     document.body.style.overflow='hidden';sidebar?.querySelector('a[aria-current="page"], a')?.focus();
     const keyboard=event=>{
+      if(event.target.closest?.('dialog[open]'))return;
       if(event.key==='Escape'){event.preventDefault();setIsSidebarOpen(false);return;}
       if(event.key!=='Tab')return;
       const controls=[...(sidebar?.querySelectorAll('button, a[href]')??[])].filter(item=>item.getClientRects().length);

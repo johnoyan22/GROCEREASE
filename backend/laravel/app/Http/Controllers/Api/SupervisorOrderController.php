@@ -24,7 +24,8 @@ class SupervisorOrderController extends Controller
             if (!empty($input['status'])) $query->where('status',$input['status']);
             if (($input['queue']??'')==='resolutions' && ($input['case_status']??'all')!=='all') {
                 $pending=($input['case_status']==='pending');
-                $query->where(fn($q)=>$pending ? $q->whereIn('claim_status',['no_show','unclaimed_pending_resolution'])->whereNotIn('refund_status',['completed','declined'])
+                $query->where(fn($q)=>$pending ? $q->whereNotIn('refund_status',['completed','declined'])
+                    ->where(fn ($r) => $r->whereIn('claim_status',['no_show','unclaimed_pending_resolution'])->orWhereExists($queues->shortageQuery(...)))
                     : $q->where(fn($r)=>$r->whereIn('refund_status',['completed','declined'])->orWhereExists(fn($d)=>$d->selectRaw('1')->from('order_dispositions')->whereColumn('order_dispositions.order_id','orders.order_id'))));
             }
             $search=trim($input['search']??'');

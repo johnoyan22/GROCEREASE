@@ -26,7 +26,7 @@ export default function BatchCountModal({ batch, onClose, onSaved }) {
   }, []);
 
   function keyboard(event) {
-    if (event.key === 'Escape') { event.preventDefault(); if (!saving.current) onClose(); }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!saving.current) onClose(); }
     if (event.key !== 'Tab') return;
     const items = [...dialog.current.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled)')];
     if (!items.length) { event.preventDefault(); dialog.current.focus(); return; }

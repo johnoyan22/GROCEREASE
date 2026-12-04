@@ -18,8 +18,15 @@ class SupervisorOrderQueue
         if ($queue === 'schedule_reviews') $query->where('pickup_schedule_review_required', true);
         if ($queue === 'resolutions') $query->where(fn ($q) => $q->whereIn('claim_status', ['no_show', 'unclaimed_pending_resolution'])
             ->orWhereIn('refund_status', ['pending_decision', 'pending', 'completed', 'declined'])
-            ->orWhereExists(fn ($d) => $d->selectRaw('1')->from('order_dispositions')->whereColumn('order_dispositions.order_id', 'orders.order_id')));
+            ->orWhereExists(fn ($d) => $d->selectRaw('1')->from('order_dispositions')->whereColumn('order_dispositions.order_id', 'orders.order_id'))
+            ->orWhereExists($this->shortageQuery(...)));
         return $query;
+    }
+
+    public function shortageQuery($query)
+    {
+        return $query->selectRaw('1')->from('order_item_shortages')->whereColumn('order_item_shortages.order_id', 'orders.order_id')
+            ->where('status', '<>', 'accepted');
     }
 
     public function actions(Order $order, array $pickup): array
@@ -32,8 +39,11 @@ class SupervisorOrderQueue
         $pickupAllowed = $active && $order->status === 'ready_for_pickup' && $order->claim_status === 'claimable'
             && !$order->pickup_schedule_review_required && (!$deadline || $deadline->isFuture())
             && ($order->payment_method === 'cash_on_pickup' || ($order->payment_status === 'paid' && $pickup['payment_valid']));
-        return ['can_reschedule' => $reschedule, 'can_open_pickup' => $pickupAllowed,
+        $shortage = $order->status === 'preparing' && app(OrderShortages::class)->unresolved($order);
+        return ['can_reschedule' => $reschedule, 'can_open_pickup' => $pickupAllowed && !$shortage, 'needs_shortage_resolution' => $shortage,
             'can_resell' => $order->claim_status === 'no_show' && $order->payment_status === 'unpaid' && $order->reservation_status === 'active',
-            'can_request_refund_review' => $order->claim_status === 'unclaimed_pending_resolution' && $order->payment_status === 'paid' && $order->refund_status === 'pending_decision'];
+            'can_request_refund_review' => $order->payment_status === 'paid' && (
+                ($order->claim_status === 'unclaimed_pending_resolution' && $order->refund_status === 'pending_decision')
+                || ($shortage && $order->refund_status === 'not_required'))];
     }
 }

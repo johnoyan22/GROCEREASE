@@ -11,6 +11,40 @@ use Tests\Support\TransactionTestCase;
 
 class IncentiveSimplificationTest extends TransactionTestCase
 {
+    public function test_recorded_receipts_and_multi_receipt_funding_track_actual_amounts_and_retry(): void
+    {
+        $finance = '/api/admin/financial/'.$this->store->store_id;
+        $incentives = '/api/admin/worker-incentives/stores/'.$this->store->store_id;
+        $this->signIn($this->admin)->postJson($finance.'/agreement', [
+            'amount'=>'1000.00', 'period'=>'monthly', 'starts_on'=>'2026-08-01', 'status'=>'active',
+            'expected_version'=>0, 'idempotency_key'=>(string) Str::uuid(),
+        ])->assertOk();
+        $this->getJson($incentives.'?section=allocation_rules')->assertOk()
+            ->assertJsonPath('proceeds.verified_receipt_count',0)->assertJsonPath('proceeds.available_centavos',0);
+        $postReceipt = fn ($date,$amount,$evidence,$extra = []) => $this->postJson($finance.'/record_subscription', $extra + [
+            'coverage_from'=>$date, 'due_on'=>$date, 'expected_version'=>1, 'amount'=>$amount,
+            'paid_on'=>$date, 'method'=>'cash', 'evidence'=>$evidence, 'received_and_verified'=>true, 'idempotency_key'=>(string) Str::uuid(),
+        ]);
+        $postReceipt('2026-08-01','500.00','Fixture partial receipt',['received_and_verified'=>false])->assertUnprocessable();
+        $first = $postReceipt('2026-08-01','500.00','Fixture partial receipt')->assertOk()->json('result.id');
+        $second = $postReceipt('2026-09-01','1500.00','Fixture excess receipt')->assertOk()->json('result.id');
+        $this->getJson($finance.'?section=subscriptions&status=partial')->assertOk()->assertJsonPath('records.total',1)
+            ->assertJsonPath('records.data.0.amount_centavos',100000)->assertJsonPath('records.data.0.payment_amount_centavos',50000);
+        $this->getJson($finance.'?section=subscriptions&status=paid')->assertOk()
+            ->assertJsonPath('records.data.0.amount_centavos',100000)->assertJsonPath('records.data.0.payment_amount_centavos',150000);
+        $this->getJson($incentives.'?section=allocation_rules')->assertOk()
+            ->assertJsonPath('proceeds.verified_receipt_count',2)->assertJsonPath('proceeds.available_centavos',200000);
+        $fund = ['amount'=>'800.00', 'idempotency_key'=>(string) Str::uuid()];
+        $this->postJson($incentives.'/add_fund',$fund)->assertOk()->assertJsonPath('result.receipt_count',2);
+        $this->postJson($incentives.'/add_fund',$fund)->assertOk()->assertJsonPath('result.allocation_centavos',80000);
+        $this->assertDatabaseHas('incentive_movements',['kind'=>'contribution','payment_id'=>$first,'amount_centavos'=>50000]);
+        $this->assertDatabaseHas('incentive_movements',['kind'=>'contribution','payment_id'=>$second,'amount_centavos'=>30000]);
+        $this->assertDatabaseCount('worker_incentive_allocations',1);
+        $this->postJson($incentives.'/add_fund',['amount'=>'1201.00','idempotency_key'=>(string) Str::uuid()])->assertUnprocessable();
+        $this->getJson($incentives.'?section=allocation_rules')->assertOk()
+            ->assertJsonPath('proceeds.available_centavos',120000);
+    }
+
     protected bool $legacyPreparation = true;
     protected function setUp(): void
     {

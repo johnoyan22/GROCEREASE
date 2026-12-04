@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getDashboardSummary } from '../services/api';
+import useBackgroundRefresh from './useBackgroundRefresh';
 
 export default function useDashboardSummary(role, refreshKey = '') {
   const [state, setState] = useState({ data: null, loading: true, error: '' });
   const [version, setVersion] = useState(0);
   const reload = useCallback(({ keepData = false } = {}) => {
-    setState(current => ({ data: keepData ? current.data : null, loading: true, error: '' }));
+    setState(current => ({ data: keepData ? current.data : null, loading: !keepData || !current.data, error: '' }));
     setVersion(current => current + 1);
   }, []);
   useEffect(() => {
@@ -24,15 +25,7 @@ export default function useDashboardSummary(role, refreshKey = '') {
     });
     return () => controller.abort();
   }, [role, refreshKey, version]);
-  useEffect(() => {
-    window.addEventListener('grocerease-data-changed', reload);
-    window.addEventListener('focus', reload);
-    const timer = window.setInterval(reload, 60000);
-    return () => {
-      window.removeEventListener('grocerease-data-changed', reload);
-      window.removeEventListener('focus', reload);
-      window.clearInterval(timer);
-    };
-  }, [reload]);
+  const refresh = useCallback(() => reload({ keepData: true }), [reload]);
+  useBackgroundRefresh(refresh);
   return { ...state, reload };
 }

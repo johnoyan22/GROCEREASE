@@ -1,7 +1,7 @@
 import logo from "../../../assets/images/Logo.png";
-import { NavLink, useNavigate } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 import { Bell } from 'lucide-react';
-import { logout } from '../../../services/api';
+import LogoutButton from '../../LogoutButton';
 
 const navigationItems = [
   { label: "Dashboard", href: "/inventory/dashboard", icon: "dashboard" },
@@ -103,17 +103,6 @@ function NavIcon({ name }) {
 }
 
 function Sidebar({ isOpen, onClose }) {
-  const navigate = useNavigate();
-
-  const handleLogout = async () => {
-      try {
-        await logout();
-        navigate('/login', { replace: true});
-      } catch (error) {
-        console.error('Could not log out:', error);
-        alert('Logout failed. Please try again');
-      }
-    };
   return (
     <aside
       className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-60 shrink-0 transform flex-col justify-between border-r border-gray-200 bg-white transition-transform duration-200 motion-reduce:transition-none lg:sticky lg:top-0 lg:translate-x-0 ${
@@ -164,17 +153,15 @@ function Sidebar({ isOpen, onClose }) {
       </div>
 
       <div className="border-t border-gray-100 p-3">
-        <button
-          type="button"
-          onClick={handleLogout}
+        <LogoutButton
           className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-red-500 hover:bg-red-50"
         >
           <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
             <path d="m16 17 5-5-5-5M21 12H9" />
           </svg>
-         <span >Logout</span>
-        </button>
+         <span>Logout</span>
+        </LogoutButton>
       </div>
     </aside>
   );

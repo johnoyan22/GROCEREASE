@@ -22,13 +22,16 @@ class OrderData
             $order->setRelation('items', $order->items()->orderBy('order_item_id')->lockForUpdate()->get());
             $order->setRelation('history', $order->history()->lockForUpdate()->get());
         } else $order->loadMissing(['items', 'history']);
+        $shortages = app(OrderShortages::class);
+        $shortageLines = $shortages->lines($order);
         $items = [];
         foreach ($order->items as $item) {
             $items[] = [...$item->only([
                 'order_item_id', 'store_inventory_id', 'product_name', 'sku', 'size', 'selling_unit',
                 'quantity', 'unit_price_centavos', 'line_total_centavos',
                 'prepared_qty', 'prepared_by_user_id', 'prepared_at',
-            ]), 'picking_batches' => $includeOperations ? app(BatchStock::class)->pickingData($item) : []];
+            ]), 'shortage' => $shortages->present($shortageLines->get($item->order_item_id)),
+                'picking_batches' => $includeOperations ? app(BatchStock::class)->pickingData($item) : []];
         }
         $history = [];
         foreach ($order->history as $entry) {
@@ -57,6 +60,7 @@ class OrderData
             'pickup_window_end_at' => $order->pickup_window_end_at?->toIso8601String(),
             'claim_expires_at' => $order->claim_expires_at?->toIso8601String(),
             'claim_status' => $order->claim_status, 'refund_status' => $order->refund_status,
+            'needs_shortage_resolution' => $shortageLines->contains(fn ($line) => $line->status !== 'accepted'),
             'pickup_schedule_review_required' => (bool) $order->pickup_schedule_review_required,
             'unclaimed_reason' => $order->unclaimed_reason, 'ready_at' => $order->ready_at?->toIso8601String(),
             'items' => $items, 'history' => $history,

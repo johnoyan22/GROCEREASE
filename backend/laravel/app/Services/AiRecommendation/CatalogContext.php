@@ -34,6 +34,6 @@ class CatalogContext
 
     public function lines(Collection $rows): string
     {
-        return $rows->map(fn ($p) => json_encode(['id' => $p->product_id, 'name' => mb_substr($p->product_name, 0, 180), 'category' => mb_substr($p->category, 0, 80), 'package' => [$p->size_amount ?? null, $p->size_unit ?? null], 'selling_unit' => $p->selling_unit ?? null, 'price_php' => $p->selling_price, 'available_units' => min($p->available_stock, $p->max_per_order ?? $p->available_stock)], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))->implode("\n");
+        return $rows->map(fn ($p) => json_encode(['id' => $p->product_id, 'name' => mb_substr($p->product_name, 0, 180), 'category' => mb_substr($p->category, 0, 80), 'package' => [$p->size_amount ?? null, $p->size_unit ?? null], 'selling_unit' => $p->selling_unit ?? null, 'price_php' => $p->selling_price], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))->implode("\n");
     }
 }

@@ -11,6 +11,8 @@ class OrderDocument
     {
         // Deliberate print projection: no account IDs, secrets, notes or payment evidence.
         $order->loadMissing('items');
+        $shortages = app(OrderShortages::class);
+        $shortageLines = $shortages->lines($order);
         $payment = DB::table('order_payments')->where('order_id', $order->order_id)->first();
         $evidence = app(PaymentEvidence::class);
         $confirmed = $evidence->valid($order, $payment);
@@ -28,7 +30,11 @@ class OrderDocument
             'payment_confirmed' => $confirmed,
             'payment_display_status' => $order->payment_status === 'paid' ? ($confirmed ? 'Paid' : 'Recorded / evidence review') : 'Pending / Unpaid',
             'sandbox' => $sandbox,
-            'items' => $order->items->map(fn ($item) => $item->only(['product_name', 'size', 'selling_unit', 'quantity', 'unit_price_centavos', 'line_total_centavos']))->values()->all(),
+            'items' => $order->items->map(fn ($item) => [
+                ...$item->only(['product_name', 'size', 'selling_unit', 'quantity', 'unit_price_centavos', 'line_total_centavos']),
+                'substitution' => $shortageLines->get($item->order_item_id)?->status === 'accepted'
+                    ? $shortages->present($shortageLines->get($item->order_item_id)) : null,
+            ])->values()->all(),
         ];
     }
 }

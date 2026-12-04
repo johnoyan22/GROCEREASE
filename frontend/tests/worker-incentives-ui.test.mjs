@@ -49,7 +49,7 @@ beforeEach(t => {
     if (/\/records\/payment\/1$/.test(url.pathname)) return json({ record: { id: 1, type: 'payment', status: 'payment_recorded', amount_centavos: 1001, worker_name: worker.full_name }, payment: { id: 1 }, records: paged([]), correction: null });
     const section = url.searchParams.get('section');
     if (section === 'proceeds') return json({ records: paged([{ id: 42, paid_on: '2026-11-20', available_centavos: 500 }]) });
-    if (section === 'allocation_rules') return json({ store: {store_id:1,store_name:'Scoped store'}, today:'2026-11-20', rule:{ plan, latest:{rate_centavos:1001,effective_on:'2026-11-20'}, effective:{rate_centavos:1001} } });
+    if (section === 'allocation_rules') return json({ store: {store_id:1,store_name:'Scoped store'}, today:'2026-11-20', proceeds:{verified_receipt_count:1,available_centavos:500}, rule:{ plan, latest:{rate_centavos:1001,effective_on:'2026-11-20'}, effective:{rate_centavos:1001} } });
     return json({ store: { store_id: 1, store_name: 'Scoped store' }, today: '2026-11-20', mode: url.searchParams.get('mode'), summary,
       records: section === 'plans' ? paged([plan]) : section === 'records' ? paged([{ type: 'payment', id: 1, reference: 'WIP-00000001', worker_name: worker.full_name, amount_centavos: 1001, status: 'payment_recorded', occurred_at: '2026-11-20 07:20:00' }]) : paged([worker], Number(url.searchParams.get('page') || 1), 25, 2) });
   };
@@ -92,11 +92,11 @@ test('stale worker searches cannot overwrite a newer result and network errors r
 
 test('an uncertain Admin rule submission keeps its key and immutable fields for a safe same-request retry', async () => {
   const posts = []; write = async (_url, body) => { posts.push(body); return posts.length === 1 ? json({ message: 'Outcome uncertain' }, 503) : json({ result: { id: 3 } }); };
-  await mount('admin', '?store=1'); assert.ok(btn('Earnings')); await click('Allocation Rules'); await click('Edit allocation rules');
-  await fill('Credits', '3'); await fill('Equivalent amount (\u20b1)', '1.50'); assert.match(document.body.textContent,/3 credits =.*1\.50/);
-  await click('Save allocation rules'); assert.match(document.body.textContent, /Outcome uncertain/);
-  assert.equal(document.querySelector('button[aria-label="Close dialog"]').disabled, true); assert.equal(control('Equivalent amount (\u20b1)').disabled, false);
-  assert.equal(control('Equivalent amount (\u20b1)').closest('fieldset').disabled, true);
+  await mount('admin', '?store=1'); assert.ok(btn('Earnings')); await click('Allocation Rules'); await click('Edit incentive rule');
+  await fill('Credits required', '3'); await fill('Incentive amount (\u20b1)', '1.50'); assert.match(document.body.textContent,/3 credits =.*1\.50/);
+  await click('Save incentive rule'); assert.match(document.body.textContent, /Outcome uncertain/);
+  assert.equal(document.querySelector('button[aria-label="Close dialog"]').disabled, true); assert.equal(control('Incentive amount (\u20b1)').disabled, false);
+  assert.equal(control('Incentive amount (\u20b1)').closest('fieldset').disabled, true);
   await click('Retry same request'); assert.equal(posts.length, 2); assert.deepEqual(posts[0], posts[1]);
   assert.match(posts[0].idempotency_key, /^[a-f0-9-]{36}$/); assert.equal(posts[0].status, undefined); assert.equal(posts[0].actor_id, undefined);
   assert.equal(document.querySelector('dialog'), null);
@@ -104,7 +104,7 @@ test('an uncertain Admin rule submission keeps its key and immutable fields for 
 
 test('selected unpaid entries determine the displayed amount and the payload contains only identities and attestation', async () => {
   const posts = []; write = async (_url, body) => { posts.push(body); return json({ result: { id: 1 } }); };
-  await mount('admin', '?store=1'); await click('View Details'); await click('Record payment already made');
+  await mount('admin', '?store=1'); await click('View details'); await click('Record payment already made');
   const dialog = document.querySelector('dialog');
   for (const el of dialog.querySelectorAll('input[type="checkbox"]')) await act(async () => el.click()); await settle();
   assert.match(dialog.textContent, /2 selected/); assert.match(dialog.textContent, /10.01/);
@@ -119,23 +119,23 @@ test('Admin allocates verified subscription proceeds and daily earnings remain u
   const posts = [];
   write = async (url, body) => { posts.push({ url, body }); return json({ result: { id: 42 } }); };
   await mount('admin', '?store=1&tab=rules');
-  await click('Allocate subscription proceeds');
-  await fill('Verified subscription receipt', '42');
-  await fill('Amount to allocate (\u20b1)', '1.50');
-  await fill('Reason', 'Use approved proceeds');
-  const action = [...document.querySelector('dialog').querySelectorAll('button')].find(button => button.textContent === 'Allocate subscription proceeds');
+  await click('Add fund');
+  assert.equal(control('Verified subscription receipt'), undefined);
+  await fill('Amount (\u20b1)', '1.50');
+  assert.equal(control('Reason'), undefined);
+  const action = [...document.querySelector('dialog').querySelectorAll('button')].find(button => button.textContent === 'Add fund');
   await act(async () => action.click()); await settle();
   assert.equal(posts.length, 1);
-  assert.match(posts[0].url.pathname, /\/stores\/1\/allocate_receipt$/);
-  assert.equal(posts[0].body.id, 42);
-  assert.equal(posts[0].body.allocation, '1.50');
+  assert.match(posts[0].url.pathname, /\/stores\/1\/add_fund$/);
+  assert.equal(posts[0].body.id, undefined);
+  assert.equal(posts[0].body.amount, '1.50');
   await click('Earnings');
   assert.match(document.querySelector('tbody').textContent, /Casey Worker.*Unpaid/);
 });
 
 test('direct worker details are store-scoped and Supervisor payment details never fetch private evidence', async () => {
   await mount('supervisor', '?worker=9'); assert.match(document.body.textContent, /Worker not found in your store/);
-  await click('Close'); await click('View Details');
+  await click('Close'); await click('View details');
   assert.equal(btn('View private payment reference'), undefined); assert.equal(btn('Correct / review record'), undefined);
   assert.equal(calls.filter(c => c.url.includes('/evidence')).length, 0); assert.doesNotMatch(document.body.textContent, /PRIVATE EVIDENCE/);
 });

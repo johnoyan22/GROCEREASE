@@ -65,9 +65,19 @@ try {
       if (path === '/api/shopper/orders') return respond({ order: { order_id: 9, order_reference: 'GE-ORD-00000009', store_name: 'QA Store', payment_method: 'cash_on_pickup', payment_status: 'unpaid', status: 'waiting', reservation_status: 'active', total_centavos: 10000, pickup_window_start_at: day + 'T04:00:00Z', pickup_window_end_at: day + 'T05:00:00Z' } }, 201);
       if (path === '/api/supervisor/pickup-settings') {
         if (method === 'PUT') {
-          const body = req.postDataJSON(); assert.equal(body.pickup_preparation_minutes, 90); assert.equal(body.pickup_window_minutes, 120); assert.equal(body.store_id, undefined);
+          const body = req.postDataJSON();
+          assert.equal(body.store_id, undefined);
+          if (body.section === 'hours') {
+            assert.deepEqual(body.operating_hours[1], { opens_at: '09:00', closes_at: '20:30' });
+            policy = { ...policy, operating_hours: body.operating_hours, pickup_service_hours: { ...policy.pickup_service_hours, 1: { opens_at: '09:00', closes_at: '18:00' } } };
+            return respond({ ...settings(), message: 'Store hours saved.' });
+          }
+          assert.equal(body.section, 'pickup'); assert.equal(body.operating_hours, undefined);
+          assert.equal(body.pickup_preparation_minutes, 90); assert.equal(body.pickup_window_minutes, 120);
           assert.deepEqual(body.pickup_service_hours[1], { opens_at: '09:30', closes_at: '20:00' });
-          history = [{ id: 1, changed_by_user_id: 3, created_at: '2032-05-10T02:15:00Z', previous_settings: policy, new_settings: body }]; policy = body;
+          const current = { ...policy, ...body };
+          history = [{ id: 1, changed_by_user_id: 3, created_at: '2032-05-10T02:15:00Z', previous_settings: policy, new_settings: current }];
+          policy = current;
         }
         return respond({ ...settings(), message: 'Pickup settings saved.' });
       }
@@ -84,8 +94,8 @@ try {
     assert.equal(await window.inputValue(), ''); await window.focus(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
     assert.equal(await window.inputValue(), '12:00/13:00');
     await page.getByRole('heading', { name: 'Checkout', exact: true }).click(); await shot('checkout'); const box = await page.getByRole('dialog').boundingBox(); assert.ok(box.x >= 0 && box.x + box.width <= width + 1);
-    await page.getByRole('button', { name: 'Review current prices and pickup schedule', exact: true }).click();
-    await page.getByRole('button', { name: 'Confirm / Place Order', exact: true }).click();
+
+    await page.getByRole('button', { name: 'Place order', exact: true }).click();
     await page.getByText('GE-ORD-00000009 is recorded at QA Store.', { exact: true }).waitFor();
     await page.getByText(/Pickup: .*12:00.*1:00/).waitFor(); await noOverflow();
     const placed = writes.find((entry) => entry.path === '/api/shopper/orders').body;
@@ -95,6 +105,9 @@ try {
     assert.equal(await pickupStart.evaluate((el) => el.tagName), 'SELECT');
     await page.getByLabel('Monday store open opening time', { exact: true }).fill('09:00');
     await page.getByLabel('Monday store open closing time', { exact: true }).fill('20:30');
+    await page.getByRole('button', { name: 'Save store hours', exact: true }).click();
+    await page.getByText('Store hours saved.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Use suggested Monday pickup hours', exact: true }).click();
     assert.equal(await pickupStart.inputValue(), '10:00'); assert.equal(await pickupEnd.inputValue(), '19:30');
     const starts = await pickupStart.locator('option').evaluateAll((items) => items.map((item) => item.value).filter(Boolean));
     assert.ok(starts.every((time) => time >= '09:00' && time < '19:30'));
@@ -118,7 +131,7 @@ try {
     await noOverflow();
     await page.evaluate(() => sessionStorage.clear()); availabilityMode = 'empty';
     await page.goto(origin + '/__pickup-window-browser?view=checkout'); await page.getByText('No pickup windows available for this date. Choose another date.', { exact: true }).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Review current prices and pickup schedule', exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole('button', { name: 'Place order', exact: true }).isDisabled(), true);
     availabilityMode = 'error'; await date.fill('2032-05-11'); await page.getByRole('button', { name: 'Retry pickup windows', exact: true }).waitFor();
     availabilityMode = 'normal'; await page.getByRole('button', { name: 'Retry pickup windows', exact: true }).click();
     await window.getByRole('option', { name: '12:00 PM – 2:00 PM' }).waitFor({ state: 'attached' }); assert.equal(await window.inputValue(), '');

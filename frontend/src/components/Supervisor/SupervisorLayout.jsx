@@ -11,7 +11,7 @@ function DrawerFocus({ sidebarRef, returnFocus, close }) {
   useEffect(()=>{
     const element=sidebarRef.current,previous=returnFocus.current,overflow=document.body.style.overflow;
     document.body.style.overflow='hidden';element.querySelector('a[aria-current="page"], a, button')?.focus();
-    const keyboard=event=>{if(event.key==='Escape'){event.preventDefault();close();return;}if(event.key!=='Tab')return;
+    const keyboard=event=>{if(event.target.closest?.('dialog[open]'))return;if(event.key==='Escape'){event.preventDefault();close();return;}if(event.key!=='Tab')return;
       const items=[...element.querySelectorAll('button, a[href]')].filter(item=>item.getClientRects().length);
       if(event.shiftKey&&document.activeElement===items[0]){event.preventDefault();items.at(-1)?.focus();}else if(!event.shiftKey&&document.activeElement===items.at(-1)){event.preventDefault();items[0]?.focus();}};
     document.addEventListener('keydown',keyboard);return()=>{document.removeEventListener('keydown',keyboard);document.body.style.overflow=overflow;if(previous?.isConnected)previous.focus({preventScroll:true});};

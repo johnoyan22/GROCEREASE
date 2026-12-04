@@ -61,8 +61,10 @@ export function cartSummary(cart, products) {
     let lineCentavos = 0;
     if (!product) {
       error = 'This product is unavailable. Remove it from your cart.';
+    } else if (product.available_stock === 0) {
+      error = 'Out of stock. Remove this item to continue.';
     } else if (item.quantity > maximumQuantity(product)) {
-      error = 'Reduce the quantity to match current stock and the per-order limit.';
+      error = 'Reduce this item’s quantity to continue.';
     }
     if (product) {
       const priceParts = String(product.selling_price).split('.');

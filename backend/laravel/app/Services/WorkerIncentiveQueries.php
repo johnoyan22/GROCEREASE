@@ -44,15 +44,25 @@ class WorkerIncentiveQueries
             'available_for_settlement_centavos' => $capacity];
     }
 
-    public function subscriptionProceeds(int $store, string $mode): array
+    private function receiptBalances(int $store, string $mode): Builder
     {
-        $receipts = DB::table('subscription_payments as p')->join('subscription_payment_verifications as v', 'v.payment_id', '=', 'p.id')
+        return app(SubscriptionFunding::class)->eligibleReceipts($store, $mode)
             ->join('subscription_bills as b', 'b.id', '=', 'p.bill_id')
-            ->where(['p.store_id' => $store, 'p.mode' => $mode])->whereNotNull('p.active_bill_key')
             ->select('p.id', 'p.paid_on', 'b.coverage_from', 'b.coverage_until')
             ->selectRaw("CAST(p.amount_centavos AS DECIMAL(20,0)) - COALESCE((SELECT SUM(CASE WHEN m.kind = 'contribution' THEN CAST(m.amount_centavos AS DECIMAL(20,0)) ELSE -CAST(m.amount_centavos AS DECIMAL(20,0)) END) FROM incentive_movements m WHERE m.payment_id = p.id AND m.kind IN ('contribution','contribution_return')), 0) AS available_centavos");
 
-        return ['records' => DB::query()->fromSub($receipts, 'receipts')->where('available_centavos', '>', 0)
+    }
+
+    public function proceedsSummary(int $store, string $mode): array
+    {
+        $summary = DB::query()->fromSub($this->receiptBalances($store, $mode), 'receipts')
+            ->selectRaw('COUNT(*) AS verified_receipt_count, SUM(CASE WHEN available_centavos > 0 THEN available_centavos ELSE 0 END) AS available_centavos')->first();
+        return ['verified_receipt_count'=>(int) $summary->verified_receipt_count, 'available_centavos'=>(int) $summary->available_centavos];
+    }
+
+    public function subscriptionProceeds(int $store, string $mode): array
+    {
+        return ['records' => DB::query()->fromSub($this->receiptBalances($store, $mode), 'receipts')->where('available_centavos', '>', 0)
             ->orderByDesc('paid_on')->orderByDesc('id')->paginate(15)];
     }
 

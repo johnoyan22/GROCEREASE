@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import useBackgroundRefresh from './useBackgroundRefresh';
 import { findCheckoutAttempt, getShopperProducts, getShopperStores } from '../services/api';
 import { cartFingerprint, cartSummary, changeCartQuantity, readSavedCart } from '../services/cart';
 import { clearCheckoutAttempt, readCheckoutAttempt } from '../services/checkout';
@@ -9,6 +10,7 @@ import { PREFERRED_STORE_KEY, readPreferredStore } from '../services/storeLocati
 export default function useShopperCart(userId) {
   const [cart, setCart] = useState(() => readSavedCart(sessionStorage, userId));
   const latestCart = useRef(cart);
+  const selectedStore = useRef(null);
   const aiAdds = useRef(new Set());
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -16,6 +18,9 @@ export default function useShopperCart(userId) {
   const [storesError, setStoresError] = useState('');
   const [storesLoading, setStoresLoading] = useState(true);
   const [catalog, setCatalog] = useState({ store: null, products: [], loading: Boolean(cart.store_id), error: '' });
+  const [background, setBackground] = useState(0);
+  const refreshCatalog = useCallback(() => setBackground(n => n + 1), []);
+  useBackgroundRefresh(refreshCatalog);
   const [version, setVersion] = useState(0);
   const [recovery, setRecovery] = useState({ loading: true, error: '' });
   const [message, setMessage] = useState('');
@@ -73,7 +78,7 @@ export default function useShopperCart(userId) {
       if (active && error.name !== 'AbortError') { setStoresError(error.message); setStoresLoading(false); }
     });
     return () => { active = false; controller.abort(); };
-  }, [version]);
+  }, [version, background]);
 
   useEffect(() => {
     if (preferenceHandled.current || recovery.loading || recovery.error || storesLoading || storesError) return;
@@ -97,16 +102,20 @@ export default function useShopperCart(userId) {
     if (!storeId) return;
     const controller = new AbortController();
     let active = true;
-    selectShopperStore(storeId, { signal: controller.signal }).then(function () {
-      return getShopperProducts(storeId, { signal: controller.signal });
-    }).then(function (result) {
+    const read = (selectedStore.current === storeId ? Promise.resolve() : selectShopperStore(storeId, { signal: controller.signal }).then(() => {
+      if (active) selectedStore.current = storeId;
+    })).then(() => getShopperProducts(storeId, { signal: controller.signal }));
+    read.then(function (result) {
       if (result.store?.store_id !== storeId || !Array.isArray(result.products)) throw new Error('Unexpected store products response.');
-      if (active) setCatalog({ store: result.store, products: result.products, loading: false, error: '' });
+      if (active) setCatalog({ store: result.store, products: result.products, feePolicy: result.fee_policy, loading: false, error: '' });
     }).catch(function (error) {
-      if (active && error.name !== 'AbortError') setCatalog({ store: null, products: [], loading: false, error: error.message });
+      if (active && error.name !== 'AbortError') setCatalog(current => ({
+        ...(current.store?.store_id === storeId && ![401,403,404].includes(error.status) ? current : { store: null, products: [] }),
+        loading: false, error: error.message,
+      }));
     });
     return () => { active = false; controller.abort(); };
-  }, [storeId, version]);
+  }, [storeId, version, background]);
 
   useEffect(function () {
     try { sessionStorage.setItem('grocerease-cart-' + userId, JSON.stringify(cart)); }

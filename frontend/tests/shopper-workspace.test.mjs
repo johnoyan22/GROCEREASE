@@ -113,7 +113,7 @@ test('header and dashboard open the same empty My Cart without placing an order'
   assert.ok(text().includes('You have no active orders.'));
   const cartButton = document.querySelector('[aria-label="Open My Cart, 0 items"]');
   await click(cartButton); assert.ok(text().includes('Your cart is empty'));
-  assert.ok(button('Proceed to Checkout').disabled);
+  assert.ok(button('Proceed to checkout').disabled);
   await click(button('Dashboard')); await click(button('View Cart'));
   assert.equal(document.querySelector('h1').textContent, 'My Cart');
   assert.equal(calls.filter(call => call.options.method === 'POST').length, 0);
@@ -148,7 +148,7 @@ test('another Shopper and another store never inherit the previous cart', async 
 test('failed catalog prices are unavailable and checkout stays disabled', async () => {
   sessionStorage.setItem('grocerease-cart-5', JSON.stringify({ store_id: 1, items: [{ store_inventory_id: 7, quantity: 2 }] }));
   failCatalog = true; await mount(); assert.ok(text().includes('Not available'));
-  await click(button('My Cart')); assert.ok(text().includes('Catalog unavailable')); assert.ok(button('Proceed to Checkout').disabled);
+  await click(button('My Cart')); assert.ok(text().includes('Catalog unavailable')); assert.ok(button('Proceed to checkout').disabled);
 });
 
 test('Stores opens ready to search, selects the first store and opens its catalog', async () => {
@@ -234,13 +234,13 @@ test('header search navigates to Browse and applies the entered product search',
   assert.ok(text().includes('No matching active products'));
 });
 
-for (const method of ['cash_on_pickup', 'wallet', 'card']) test('Checkout requires a pickup window and explicit final review for ' + method, async () => {
+for (const method of ['cash_on_pickup', 'wallet', 'card']) test('Checkout requires a pickup window and automatically quoted totals for ' + method, async () => {
   channels = method === 'cash_on_pickup' ? [] : ['gcash', 'card'];
   let placed = 0;
   root = createRoot(document.getElementById('root'));
   await act(async () => root.render(createElement(Checkout, { cart: { store_id: 1, items: [{ store_inventory_id: 7, quantity: 2 }] }, userId: 5, onPlaced: () => { placed++; }, onClose: () => {} })));
   await settle();
-  assert.ok(button('Confirm / Place Order').disabled);
+  assert.ok(button('Place order').disabled);
   const wallet = document.querySelector('[value="wallet"]');
   assert.equal(wallet.disabled, channels.length === 0);
   if (method !== 'cash_on_pickup') await click(document.querySelector('[value="' + method + '"]'));
@@ -248,12 +248,12 @@ for (const method of ['cash_on_pickup', 'wallet', 'card']) test('Checkout requir
   assert.equal(document.querySelectorAll('input[type="time"]').length, 0);
   await act(async () => { const window = document.querySelector('#checkout-pickup-window'); window.value = schedule.pickup_start + '/' + schedule.pickup_end; window.dispatchEvent(new Event('change', { bubbles: true })); });
   await settle();
-  assert.equal(button('Review current prices and pickup schedule').disabled, false);
-  await click(button('Review current prices and pickup schedule'));
+  const action = method === 'cash_on_pickup' ? 'Place order' : 'Continue to payment';
+  assert.equal(button(action).disabled, false);
   assert.equal(calls.filter(call => call.url.endsWith('/shopper/orders')).length, 0);
   const quote = calls.find(call => call.url.endsWith('/checkout/quote'));
   assert.equal(JSON.parse(quote.options.body).payment_method, method === 'cash_on_pickup' ? 'cash_on_pickup' : 'digital');
-  await click(button('Confirm / Place Order'));
+  await click(button(action));
   assert.equal(placed, 1); assert.ok(text().includes('GE-ORD-00000009 is recorded at Store A'));
   const body = JSON.parse(calls.find(call => call.url.endsWith('/shopper/orders')).options.body);
   assert.equal(body.pickup_start, schedule.pickup_start); assert.equal(body.quote_token, 'review-token');

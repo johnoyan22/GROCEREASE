@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import useModalFocus from '../../hooks/useModalFocus';
 import {
   NavLink,
-  useNavigate,
   useOutletContext
 } from 'react-router-dom';
 
@@ -19,7 +18,7 @@ import {
   Menu,
   X
 } from 'lucide-react';
-import { logout } from '../../services/api';
+import LogoutButton from '../LogoutButton';
 import logo from '../../assets/images/Logo.png';
 
 const navItems = [
@@ -41,7 +40,6 @@ function DrawerFocus({ sidebarRef, close }) {
 }
 
 export default function AdminLayout({ children }) {
-  const navigate = useNavigate();
   const { user } = useOutletContext();
   const [menuOpen, setMenuOpen] = useState(false);
   const sidebarRef = useRef(null);
@@ -58,16 +56,6 @@ export default function AdminLayout({ children }) {
       fullName = accountName;
     }
   }
-
-  const handleLogout = async () => {
-    try {
-      await logout();
-      navigate('/login', { replace: true});
-    } catch (error) {
-      console.error('Could not log out:', error);
-      alert('Logout failed. Please try again');
-    }
-  };
 
   return (
     <div className="flex min-h-screen bg-[#F8FAFC] text-slate-800 antialiased font-sans">
@@ -128,13 +116,12 @@ export default function AdminLayout({ children }) {
             <UserRound size={18} />
             <span>Profile</span>
           </NavLink>
-          <button
-            onClick={handleLogout}
+          <LogoutButton
             className="w-full flex items-center gap-3.5 px-4 py-2.5 rounded-xl text-sm font-medium text-red-500 hover:bg-red-50 transition-all"
           >
             <LogOut size={18} />
             Logout
-          </button>
+          </LogoutButton>
         </div>
       </aside>
 

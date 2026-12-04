@@ -73,8 +73,8 @@ class SinglePreparerEarningsTest extends TransactionTestCase
             'paid_on' => '2026-10-20', 'method' => 'cash', 'evidence' => 'Verified isolated proceeds', 'allocation' => '0.00'])->assertOk()->json('result.id');
         $this->getJson($admin.'?section=proceeds')->assertOk()->assertJsonPath('records.data.0.id', $receipt);
         $key = (string) Str::uuid();
-        $this->write($admin, 'allocate_receipt', ['id' => $receipt, 'allocation' => '1.50'], $key)->assertOk();
-        $this->write($admin, 'allocate_receipt', ['id' => $receipt, 'allocation' => '1.50'], $key)->assertOk();
+        $this->postJson($admin.'/add_fund', ['amount'=>'1.50', 'idempotency_key'=>$key])->assertOk();
+        $this->postJson($admin.'/add_fund', ['amount'=>'1.50', 'idempotency_key'=>$key])->assertOk();
         $this->assertDatabaseCount('worker_incentive_allocations', 1);
         $this->write($admin, 'allocate_receipt', ['id' => $receipt, 'allocation' => '8.51'])->assertConflict();
         $this->getJson($admin.$query)->assertOk()->assertJsonPath('records.data.0.earned_centavos', 150)->assertJsonPath('records.data.0.settlement_status', 'Unpaid');

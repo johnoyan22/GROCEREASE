@@ -28,4 +28,12 @@ try {
   state = await run('inspect'); assert.ok(state.available>=0); assert.ok(state.reserved>=0);
   assert.equal(state.available+state.reserved,state.reversed ? 0 : 40000);
   console.log('PASS: isolated MariaDB migrations; stale-snapshot concurrent source allocation, identical retry, budget reservation, one-time release, policy edit, overlapping bill, reversal/reservation race; Actual isolation.');
+  const fundKey = randomUUID();
+  const fundRetry = await Promise.all([call('add_fund',{amount:'800.00',key:fundKey}),call('add_fund',{amount:'800.00',key:fundKey})]);
+  assert.deepEqual(statuses(fundRetry),[200,200]); assert.deepEqual(fundRetry[0].result,fundRetry[1].result);
+  assert.equal((await run('inspect_fund')).available_centavos,120000);
+  const funding = await Promise.all([call('add_fund',{amount:'800.00',actor:0}),call('add_fund',{amount:'800.00',actor:1})]);
+  assert.deepEqual(statuses(funding),[200,422]);
+  assert.equal((await run('inspect_fund')).available_centavos,40000);
+  console.log('PASS: automatic receipt allocation retries once and rejects one of two concurrent requests that would over-allocate.');
 } finally { await run('cleanup'); console.log('Disposable financial schema removed.'); }

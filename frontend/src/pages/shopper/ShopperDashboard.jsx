@@ -17,9 +17,9 @@ import ShopperMyOrders from '../../components/Shoppers/ShopperMyOrders';
 import ShopperPickupInformation from '../../components/Shoppers/ShopperPickupInformation';
 import ShopperNotifications from '../../components/Shoppers/ShopperNotifications';
 import ShopperMyProfile from '../../components/Shoppers/ShopperMyProfile';
-import ShopperPaymentMethods from '../../components/Shoppers/ShopperPaymentMethods';
 import ShopperHistory from '../../components/Shoppers/ShopperHistory';
 import ShopperSettings from '../../components/Shoppers/ShopperSettings';
+import { registerShopperWorker } from '../../services/shopper-push';
 
 export default function ShopperDashboard() {
   const navigate = useNavigate();
@@ -79,9 +79,17 @@ export default function ShopperDashboard() {
 }
 
 function ShopperWorkspace({ user, setUser }) {
+  useEffect(() => { registerShopperWorker().catch(() => {}); }, []);
   const [params,setParams] = useSearchParams();
-  const tabs = ['Dashboard','Stores','Browse','Cart','AI','Orders','Pickup','Notifications','Profile','Payment','History','Settings'];
-  const activeTab = tabs.includes(params.get('tab')) ? params.get('tab') : params.has('payment_order') ? 'Orders' : 'Dashboard';
+  const tabs = ['Dashboard','Stores','Browse','Cart','AI','Orders','Pickup','Notifications','Profile','History','Settings'];
+  const legacyPayment = ['Payment', 'Payment Methods'].includes(params.get('tab'));
+  const activeTab = legacyPayment ? 'Settings' : tabs.includes(params.get('tab')) ? params.get('tab') : params.has('payment_order') ? 'Orders' : 'Dashboard';
+  useEffect(() => {
+    if (!legacyPayment) return;
+    const next = new URLSearchParams(params);
+    next.set('tab', 'Settings');
+    setParams(next, { replace: true });
+  }, [legacyPayment, params, setParams]);
   function setActiveTab(tab) { const next=new URLSearchParams(params); tab==='Dashboard'?next.delete('tab'):next.set('tab',tab); if(tab!=='Orders'){next.delete('order');next.delete('payment_order');next.delete('payment_return');} setParams(next); }
   function openOrder(id) { cancelSelection(); const next=new URLSearchParams(params);next.set('tab','Orders');next.set('order',String(id));next.delete('payment_order');setParams(next);setMenuOpen(false); }
   const [search, setSearch] = useState('');
@@ -158,15 +166,14 @@ function ShopperWorkspace({ user, setUser }) {
         {activeTab === 'Stores' && <main className="space-y-4 p-4 sm:p-6"><h1 className="text-2xl font-bold">Stores</h1>{shopping.locked && <div role={shopping.recovery.error ? 'alert' : 'status'} className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{shopping.recovery.error || 'Checking your previous checkout before changing stores...'}{shopping.recovery.error && <button type="button" onClick={() => navigateTab('Cart')} className="ml-2 font-semibold underline">Review cart</button>}</div>}<StoreLocationPicker selectedStore={selectedStore} disabled={shopping.locked || selectingStore || !shopping.preferenceReady} canAutoSelect={!shopping.storeId && shopping.cart.items.length === 0 && !shopping.hadStorePreference && shopping.preferenceReady} onSelect={(store, options) => requestStore(store.store_id, options?.automatic)} /></main>}
         {activeTab === 'Dashboard' && <ShopperMainContent onOpenOrder={openOrder} setActiveTab={navigateTab} shopping={shopping} summary={summary} />}
         {activeTab === 'Browse' && <ShopperBrowseProducts key={shopping.storeId ?? 'no-store'} shopping={shopping} search={search} setSearch={setSearch} onChooseStore={() => navigateTab('Stores')} />}
-        {activeTab === 'Cart' && <ShopperMyCart onOrders={openOrder} shopping={shopping} userId={user.id} onContinue={() => setActiveTab('Browse')} />}
+        {activeTab === 'Cart' && <ShopperMyCart preference={user.preferred_payment_method} onOrders={openOrder} shopping={shopping} userId={user.id} onContinue={() => setActiveTab('Browse')} />}
         {activeTab === 'AI' && <ShopperAIRecommendations key={shopping.storeId ?? 'no-store'} shopping={shopping} onAddToCart={shopping.addRecommendation} onSelectStore={() => navigateTab('Stores')} onSwitchStore={requestStore} onViewCart={() => setActiveTab('Cart')} />}
         {activeTab === 'Orders' && <ShopperMyOrders targetOrder={params.get('order') || params.get('payment_order')} />}
         {(activeTab === 'Pickup' || activeTab === 'Pick up Information') && <ShopperPickupInformation />}
         {activeTab === 'Notifications' && <ShopperNotifications onOpenOrder={openOrder} />}
         {(activeTab === 'Profile' || activeTab === 'My Profile') && <ShopperMyProfile user={user} onProfileUpdated={setUser} />}
-        {(activeTab === 'Payment' || activeTab === 'Payment Methods') && <ShopperPaymentMethods key={shopping.storeId} storeId={shopping.storeId} />}
         {activeTab === 'History' && <ShopperHistory />}
-        {activeTab === 'Settings' && <ShopperSettings user={user} />}
+        {activeTab === 'Settings' && <ShopperSettings user={user} onUserUpdated={setUser} onEditProfile={() => navigateTab('Profile')} />}
       </div>
     </div>
     <ShopperBottomNavigation activeTab={activeTab} onNavigate={navigateTab} />

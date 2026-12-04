@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getInventoryItems } from '../services/api';
+import useBackgroundRefresh from './useBackgroundRefresh';
 
 const emptyInventory = { store: null, inventory: [], loading: true, error: '' };
 
@@ -27,7 +28,7 @@ export default function useStoreInventory() {
           : error.status === 401
             ? 'Your session has expired. Please sign in again.'
             : 'Could not load your store inventory. Check your connection and retry.';
-        setState({ store: null, inventory: [], loading: false, error: message });
+        setState(current => ({ ...([401, 403, 404].includes(error.status) ? emptyInventory : current), loading: false, error: message }));
       });
 
     return () => {
@@ -37,9 +38,11 @@ export default function useStoreInventory() {
   }, [version]);
 
   const reload = useCallback(() => {
-    setState(emptyInventory);
+    setState(current => ({ ...current, loading: !current.store, error: '' }));
     setVersion((current) => current + 1);
   }, []);
+  const refresh = useCallback(() => setVersion(current => current + 1), []);
+  useBackgroundRefresh(refresh);
 
   return { ...state, reload };
 }

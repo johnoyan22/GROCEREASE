@@ -41,12 +41,13 @@ class FinancialLedger
                 'accounting_context' => app(AccountingContext::class)->current(),
                 'actor_id' => $actor, 'payload_hash' => $hash, 'created_at' => now()]);
             $result = match ($kind) {
-                'paid_subscription', 'allocate_receipt' => app(SubscriptionFunding::class)->save($actor, $store, $mode, $kind, $key, $input),
+                'paid_subscription', 'record_subscription', 'allocate_receipt' => app(SubscriptionFunding::class)->save($actor, $store, $mode, $kind, $key, $input),
+                'add_fund' => app(SubscriptionFunding::class)->allocateAcrossReceipts($actor, $store, $mode, $key, $input),
                 'markup' => app(ProductMarkup::class)->save($actor, $store, $input),
                 'agreement' => $this->agreement($store, $mode, $input),
                 'bill' => $this->bill($actor, $store, $mode, $input),
                 'void_bill' => $this->voidBill($actor, $store, $mode, $input),
-                'payment' => $this->payment($actor, $store, $mode, $input),
+                'payment', 'recorded_subscription_receipt' => $this->payment($actor, $store, $mode, $input, $kind === 'recorded_subscription_receipt'),
                 'verify', 'reverse_payment' => $this->paymentAction($actor, $store, $mode, $kind, $key, $input),
                 'contribute' => $this->contribute($actor, $store, $mode, $key, $input),
                 'return_contribution', 'reserve', 'release' => $this->fundAction($actor, $store, $mode, $kind, $key, $input),
@@ -113,12 +114,12 @@ class FinancialLedger
         return ['id' => $bill->id, 'status' => 'voided'];
     }
 
-    private function payment(int $actor, int $store, string $mode, array $in): array
+    private function payment(int $actor, int $store, string $mode, array $in, bool $recordedReceipt = false): array
     {
         $bill = $this->source('subscription_bills', $in['id'], $store, $mode);
         abort_unless($bill->active_period_key, 422, 'A voided bill cannot receive payment.');
         $amount = FinancialMoney::parse($in['amount']);
-        abort_unless($amount === (int) $bill->amount_centavos, 422, 'Only full settlement of this bill is supported. Partial and excess payments are not accepted.');
+        abort_unless($recordedReceipt || $amount === (int) $bill->amount_centavos, 422, 'Only full settlement of this bill is supported. Partial and excess payments are not accepted.');
         abort_if(DB::table('subscription_payments')->where('active_bill_key', $bill->id)->lockForUpdate()->first(), 409, 'This bill already has an unreversed payment entry.');
         $evidence = trim($in['evidence']);
         $hash = hash('sha256', mb_strtolower(preg_replace('/\s+/u', ' ', $evidence)));

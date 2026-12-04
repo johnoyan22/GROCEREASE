@@ -32,6 +32,7 @@ export function OrderCard({ order, role, workers, onSaved, onFailure, onOpenPick
   if (order.status === 'waiting') canChangeStatus = order.assignments.some(function (entry) { return entry.status === 'assigned'; });
   if (order.status === 'preparing') canChangeStatus = order.assignments.some(function (entry) { return entry.status === 'completed'; }) && order.items.every(function (item) { return item.prepared_qty === item.quantity; });
   if (order.status === 'preparing' && order.pickup_schedule_review_required) canChangeStatus = false;
+  if (order.needs_shortage_resolution) canChangeStatus = false;
   if (order.payment_method === 'digital' && order.payment_status !== 'paid') canChangeStatus = false;
 
   async function perform(action) {

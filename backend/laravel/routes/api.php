@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\AdminAccountController;
 Route::get('/deployment-context', fn () => response()->json(['demo' => app(\App\Services\AccountingContext::class)->demo()])->header('Cache-Control','no-store'));
 
 Route::get('/public/categories', [\App\Http\Controllers\Api\PublicCatalogController::class, 'categories'])->middleware('throttle:60,1,public-catalog:');
+Route::get('/public/product-photos/{file}', [\App\Services\ProductPhoto::class, 'show'])->where('file', '[a-f0-9]{32}\.(jpg|png|webp)')->middleware('throttle:300,1,product-photo:');
 
 Route::get('/public/stores/{store}/logo', [\App\Http\Controllers\Api\StoreDiscoveryController::class, 'logo'])->whereNumber('store')->middleware('throttle:240,1,store-logo:');
 Route::prefix('public/stores')->middleware('throttle:60,1,store-discovery:')->controller(\App\Http\Controllers\Api\StoreDiscoveryController::class)->group(function () {
@@ -80,6 +81,8 @@ Route::put('/shopper/profile', [ShopperProfileController::class, 'update'])
         'role:shopper',
     ])
     ->name('shopper.profile.update');
+Route::put('/shopper/payment-preference', [ShopperProfileController::class, 'updatePaymentPreference'])
+    ->middleware(['auth:sanctum', 'verified', 'role:shopper', 'throttle:20,1,payment-preference:']);
 
 Route::put('/shopper/password',[ShopperProfileController::class, 'updatePassword'])
     ->middleware([
@@ -127,7 +130,7 @@ Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
         Route::get('stores/{store}/plans/{plan}', 'plan')->whereNumber(['store', 'plan']);
         Route::get('stores/{store}/records/{type}/{record}', 'adminRecord')->whereNumber(['store', 'record'])->whereIn('type', ['commitment', 'earning', 'payment']);
         Route::get('stores/{store}/payments/{payment}/evidence', 'evidence')->whereNumber(['store', 'payment']);
-        Route::post('stores/{store}/{action}', 'write')->whereNumber('store')->whereIn('action', ['configure', 'plan', 'rules', 'allocate', 'allocate_receipt', 'return_unused', 'payment', 'correct_payment'])->middleware('throttle:20,1,worker-incentive-write:');
+        Route::post('stores/{store}/{action}', 'write')->whereNumber('store')->whereIn('action', ['configure', 'plan', 'rules', 'allocate', 'allocate_receipt', 'add_fund', 'return_unused', 'payment', 'correct_payment'])->middleware('throttle:20,1,worker-incentive-write:');
     });
     Route::prefix('admin/financial')->controller(\App\Http\Controllers\Api\FinancialManagementController::class)->group(function () {
         Route::get('options', 'options');
@@ -203,6 +206,7 @@ Route::middleware(['auth:sanctum', 'role:supervisor'])->group(function () {
     Route::get('/supervisor/pickup-hours', [StorePickupSettingsController::class, 'supervisorAvailable']);
     Route::put('/supervisor/pickup-settings', [StorePickupSettingsController::class, 'supervisorUpdate'])->middleware('throttle:20,1,pickup-settings:');
     Route::post('/supervisor/pickup-closures', [StorePickupSettingsController::class, 'supervisorCloseDate'])->middleware('throttle:20,1,pickup-suspension:');
+    Route::delete('/supervisor/pickup-closures', [StorePickupSettingsController::class, 'supervisorRemoveClosure'])->middleware('throttle:20,1,pickup-suspension:');
     Route::get('/supervisor/staff', [
         StaffStoreAssignmentController::class, 'supervisorIndex',
     ])->name('supervisor.staff.index');
@@ -285,6 +289,9 @@ Route::middleware(['auth:sanctum', 'verified', 'role:shopper'])->group(function 
     Route::get('/shopper/orders/{order}/payment-session', [PaymentCheckoutController::class, 'show'])->whereNumber('order')->middleware('throttle:30,1,payment-status:');
     Route::get('/shopper/cop-status', [CopMonitoringController::class, 'shopperStatus']);
     Route::get('/shopper/order-notifications', [CopMonitoringController::class, 'notifications']);
+    Route::get('/shopper/push-subscription', [\App\Http\Controllers\Api\ShopperPushController::class, 'show'])->middleware('throttle:30,1,push-read:');
+    Route::put('/shopper/push-subscription', [\App\Http\Controllers\Api\ShopperPushController::class, 'store'])->middleware('throttle:15,1,push-write:');
+    Route::delete('/shopper/push-subscription', [\App\Http\Controllers\Api\ShopperPushController::class, 'destroy'])->middleware('throttle:15,1,push-write:');
     Route::put('/shopper/order-notifications/{notification}/read', [CopMonitoringController::class, 'readNotification'])->whereNumber('notification');
     Route::get('/shopper/stores', [ShopperCatalogController::class, 'stores'])
         ->name('shopper.stores.index');
@@ -300,6 +307,7 @@ Route::middleware(['auth:sanctum', 'verified', 'role:shopper'])->group(function 
     Route::get('/shopper/orders', [OrderController::class, 'shopperIndex'])->name('shopper.orders.index');
     Route::get('/shopper/orders/{order}', [OrderController::class, 'shopperShow'])
         ->whereNumber('order')->name('shopper.orders.show');
+    Route::put('/shopper/orders/{order}/items/{item}/substitution', [\App\Http\Controllers\Api\OrderShortageController::class, 'decide'])->whereNumber(['order', 'item']);
     Route::put('/shopper/orders/{order}/cancellation', [OrderController::class, 'cancel'])
         ->whereNumber('order')->middleware('throttle:10,1,order-cancel:')->name('shopper.orders.cancel');
     Route::get('/shopper/orders/{order}/pickup', [PickupController::class, 'shopperPickup'])
@@ -334,6 +342,8 @@ Route::middleware(['auth:sanctum', 'role:supervisor'])->group(function () {
     Route::put('/supervisor/orders/{order}/pickup-schedule', [OrderResolutionController::class, 'reschedule'])->whereNumber('order')->middleware('throttle:20,1,reschedule:');
     Route::put('/supervisor/orders/{order}/resale-disposition', [OrderResolutionController::class, 'resale'])->whereNumber('order')->middleware('throttle:20,1,resale:');
     Route::put('/supervisor/orders/{order}/refund-review', [OrderResolutionController::class, 'requestRefundReview'])->whereNumber('order')->middleware('throttle:20,1,refund-review:');
+    Route::get('/supervisor/orders/{order}/items/{item}/substitutes', [\App\Http\Controllers\Api\OrderShortageController::class, 'options'])->whereNumber(['order', 'item']);
+    Route::put('/supervisor/orders/{order}/items/{item}/shortage', [\App\Http\Controllers\Api\OrderShortageController::class, 'report'])->whereNumber(['order', 'item']);
     Route::put('/supervisor/orders/{order}/cash-payment', [PickupController::class, 'confirmCash'])
         ->whereNumber('order')->middleware('throttle:10,1,order-cash:')->name('supervisor.orders.cash');
     Route::post('/supervisor/orders/{order}/pickup-verification', [PickupController::class, 'verify'])

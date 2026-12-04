@@ -41,23 +41,33 @@ class StorePickupSettingsController extends Controller
         return DB::transaction(function () use ($request, $access) {
             $context = $access->resolve($request->user(), ['supervisor']);
             $record = $context['store'];
+            $section = $request->validate(['section' => ['sometimes', Rule::in(['hours', 'pickup'])]])['section'] ?? null;
+            $hoursRule = $section === 'pickup' ? 'prohibited' : 'required';
+            $pickupRule = $section === 'hours' ? 'prohibited' : 'required';
             $validated = $request->validate([
-                'operating_hours' => ['required', 'array:1,2,3,4,5,6,7', 'size:7'],
+                'operating_hours' => [$hoursRule, 'array:1,2,3,4,5,6,7', 'size:7'],
                 'operating_hours.*' => ['nullable', 'array:opens_at,closes_at'],
                 'operating_hours.*.opens_at' => ['required_with:operating_hours.*.closes_at', 'date_format:H:i'],
                 'operating_hours.*.closes_at' => ['required_with:operating_hours.*.opens_at', 'date_format:H:i'],
-                'pickup_service_hours' => ['required', 'array:1,2,3,4,5,6,7', 'size:7'],
+                'pickup_service_hours' => [$pickupRule, 'array:1,2,3,4,5,6,7', 'size:7'],
                 'pickup_service_hours.*' => ['nullable', 'array:opens_at,closes_at'],
                 'pickup_service_hours.*.opens_at' => ['required_with:pickup_service_hours.*.closes_at', 'date_format:H:i'],
                 'pickup_service_hours.*.closes_at' => ['required_with:pickup_service_hours.*.opens_at', 'date_format:H:i'],
-                'paid_order_holding_hours' => ['present', 'nullable', 'integer', Rule::in([24, 48])],
-                'pickup_preparation_minutes' => ['required', 'integer', Rule::in(PickupScheduling::PREPARATION_MINUTES)],
-                'pickup_window_minutes' => ['required', 'integer', Rule::in(PickupScheduling::WINDOW_MINUTES)],
+                'paid_order_holding_hours' => [$section === 'hours' ? 'prohibited' : 'present', 'nullable', 'integer', Rule::in([24, 48])],
+                'pickup_preparation_minutes' => [$pickupRule, 'integer', Rule::in(PickupScheduling::PREPARATION_MINUTES)],
+                'pickup_window_minutes' => [$pickupRule, 'integer', Rule::in(PickupScheduling::WINDOW_MINUTES)],
+                'pickup_window_capacity' => [$section === 'hours' ? 'prohibited' : 'sometimes', 'nullable', 'integer', 'min:1', 'max:2147483647'],
                 'role' => ['prohibited'], 'role_id' => ['prohibited'], 'assigned_by_user_id' => ['prohibited'],
                 'store_id' => ['prohibited'], 'user_id' => ['prohibited'], 'changed_by_user_id' => ['prohibited'],
             ]);
-            $this->validateHours($validated);
-            $previous = $record->only(['operating_hours', 'pickup_service_hours', 'paid_order_holding_hours', 'pickup_preparation_minutes', 'pickup_window_minutes']);
+            if ($section === 'hours' && $record->pickup_service_hours !== null) {
+                $validated['pickup_service_hours'] = $this->fitSavedPickupHours($record->pickup_service_hours, $validated['operating_hours']);
+            }
+            $operating = $validated['operating_hours'] ?? $record->operating_hours;
+            abort_unless(is_array($operating), 422, 'Save store hours before configuring pickup.');
+            $this->validateHours(['operating_hours' => $operating,
+                'pickup_service_hours' => $validated['pickup_service_hours'] ?? $record->pickup_service_hours ?? $operating]);
+            $previous = $record->only(['operating_hours', 'pickup_service_hours', 'paid_order_holding_hours', 'pickup_preparation_minutes', 'pickup_window_minutes', 'pickup_window_capacity']);
             $record->forceFill($validated);
             $affected = [];
             if ($record->isDirty()) {
@@ -72,10 +82,30 @@ class StorePickupSettingsController extends Controller
                 ]);
             }
             return response()->json(array_merge($this->settings($record), [
-                'message' => 'Store operating hours and pickup settings saved. Existing order schedules and deadlines were preserved.',
+                'message' => match ($section) {
+                    'hours' => 'Store hours saved.',
+                    'pickup' => 'Pickup settings saved.',
+                    default => 'Store operating hours and pickup settings saved. Existing order schedules and deadlines were preserved.',
+                },
                 'newly_affected_order_ids' => $affected,
             ]));
         }, 3);
+    }
+
+    private function fitSavedPickupHours(array $pickup, array $operating): array
+    {
+        foreach (range(1, 7) as $day) {
+            $period = $pickup[$day] ?? null;
+            $hours = $operating[$day] ?? null;
+            if (!$period || !$hours || !isset($hours['opens_at'], $hours['closes_at'])) {
+                $pickup[$day] = null;
+                continue;
+            }
+            $open = max($period['opens_at'], $hours['opens_at']);
+            $close = min($period['closes_at'], $hours['closes_at']);
+            $pickup[$day] = $open < $close ? ['opens_at' => $open, 'closes_at' => $close] : null;
+        }
+        return $pickup;
     }
 
     public function supervisorAvailable(Request $request, StoreStaffAccess $access, PickupScheduling $scheduling): JsonResponse
@@ -93,28 +123,50 @@ class StorePickupSettingsController extends Controller
         $scheduling->requireWindowSchema();
         return DB::transaction(function () use ($request, $access) {
             $context = $access->resolve($request->user(), ['supervisor']);
+            $closure = $request->validate(['whole_store_closed' => ['sometimes', 'boolean']])['whole_store_closed'] ?? false;
             $validated = $request->validate([
                 'date' => ['required', 'date_format:Y-m-d'],
-                'reason' => ['required', 'string', 'max:500', 'regex:/\S/u'],
+                'reason' => [$closure ? 'sometimes' : 'required', 'string', 'max:500', 'regex:/\S/u'],
                 'recorded_by_user_id' => ['prohibited'], 'store_id' => ['prohibited'], 'user_id' => ['prohibited'],
             ]);
             $store = $context['store'];
-            abort_if(DB::table('store_pickup_exceptions')->where('store_id', $store->store_id)->where('date', $validated['date'])->lockForUpdate()->first(), 409, 'Pickup suspension is already recorded for this date.');
+            $reason = trim($validated['reason'] ?? 'Temporary store closure');
+            abort_if($closure && $validated['date'] < now(PickupScheduling::TIMEZONE)->toDateString(), 422, 'Choose today or a future date in the Philippines.');
+            abort_if(DB::table('store_pickup_exceptions')->where('store_id', $store->store_id)->where('date', $validated['date'])->lockForUpdate()->first(), 409, 'A pickup suspension or closure is already recorded for this date.');
             DB::table('store_pickup_exceptions')->insert([
-                'store_id' => $store->store_id, 'date' => $validated['date'], 'reason' => trim($validated['reason']),
+                'store_id' => $store->store_id, 'date' => $validated['date'], 'reason' => $reason, 'whole_store_closed' => $closure,
                 'recorded_by_user_id' => $context['user']->id, 'created_at' => now(), 'updated_at' => now(),
             ]);
             $affected = $this->flagAffectedOrders($store, [], [], $validated['date']);
             DB::table('store_schedule_logs')->insert([
                 'store_id' => $store->store_id, 'changed_by_user_id' => $context['user']->id,
                 'previous_settings' => json_encode(['suspension' => null]),
-                'new_settings' => json_encode(['suspended_date' => $validated['date'], 'reason' => trim($validated['reason']), 'review_order_ids' => $affected]),
+                'new_settings' => json_encode(['suspended_date' => $validated['date'], 'whole_store_closed' => $closure, 'reason' => $reason, 'review_order_ids' => $affected]),
                 'created_at' => now(), 'updated_at' => now(),
             ]);
             return response()->json(array_merge($this->settings($store), [
-                'message' => 'Pickup suspension recorded. Review affected orders; automatic COP strikes are suppressed.',
+                'message' => $closure ? 'Store closure scheduled. Review affected orders.' : 'Pickup suspension recorded. Review affected orders; automatic COP strikes are suppressed.',
                 'newly_affected_order_ids' => $affected,
             ]));
+        }, 3);
+    }
+
+    public function supervisorRemoveClosure(Request $request, StoreStaffAccess $access): JsonResponse
+    {
+        $input = $request->validate(['date' => ['required', 'date_format:Y-m-d'], 'store_id' => ['prohibited']]);
+        return DB::transaction(function () use ($request, $access, $input) {
+            $context = $access->resolve($request->user(), ['supervisor']);
+            $store = $context['store'];
+            $removed = DB::table('store_pickup_exceptions')->where('store_id', $store->store_id)
+                ->where('date', $input['date'])->where('whole_store_closed', true)->delete();
+            abort_unless($removed, 404, 'This store closure was not found.');
+            DB::table('store_schedule_logs')->insert([
+                'store_id' => $store->store_id, 'changed_by_user_id' => $context['user']->id,
+                'previous_settings' => json_encode(['suspended_date' => $input['date'], 'whole_store_closed' => true]),
+                'new_settings' => json_encode(['removed_closure_date' => $input['date']]),
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            return response()->json([...$this->settings($store), 'message' => 'Store closure removed. Review orders already flagged for a schedule change.']);
         }, 3);
     }
 
@@ -162,6 +214,7 @@ class StorePickupSettingsController extends Controller
             'store_id' => $store->store_id, 'operating_hours' => $store->operating_hours,
             'pickup_service_hours' => $store->pickup_service_hours,
             'pickup_preparation_minutes' => $store->pickup_preparation_minutes, 'pickup_window_minutes' => $store->pickup_window_minutes,
+            'pickup_window_capacity' => $store->pickup_window_capacity, 'today' => now(PickupScheduling::TIMEZONE)->toDateString(),
             'paid_order_holding_hours' => $store->paid_order_holding_hours, 'timezone' => PickupScheduling::TIMEZONE,
             'closures' => DB::table('store_pickup_exceptions')->where('store_id', $store->store_id)->orderByDesc('date')->get(),
             'schedule_history' => $logs,

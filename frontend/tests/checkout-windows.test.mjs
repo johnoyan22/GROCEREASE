@@ -69,13 +69,13 @@ test('server date and options drive the dropdown and each choice sends an exact 
   assert.match(document.body.textContent, /Maximum .*2,500/);
   assert.equal(document.querySelectorAll('input[type="time"]').length, 0);
   assert.equal(dropdown().value, ''); assert.match(dropdown().textContent, /12:00 PM – 1:00 PM/);
-  assert.equal(button('Review current prices and pickup schedule').disabled, true);
-  await choose('12:00/13:00'); await click('Review current prices and pickup schedule');
+  assert.equal(button('Place order').disabled, true);
+  await choose('12:00/13:00');
   const payload = JSON.parse(quoteCalls()[0].options.body);
   assert.equal(payload.pickup_date, day); assert.equal(payload.pickup_start, '12:00'); assert.equal(payload.pickup_end, '13:00');
-  assert.equal(button('Confirm / Place Order').disabled, false);
-  await choose('13:00/14:00'); assert.equal(button('Confirm / Place Order').disabled, true);
-  await click('Review current prices and pickup schedule'); await click('Confirm / Place Order'); assert.equal(placed, 1);
+  assert.equal(button('Place order').disabled, false);
+  await choose('13:00/14:00'); assert.equal(button('Place order').disabled, false);
+  await click('Place order'); assert.equal(placed, 1);
   const placedPayload = JSON.parse(calls.find((c) => c.url.endsWith('/shopper/orders')).options.body);
   assert.equal(placedPayload.pickup_start, '13:00'); assert.equal(placedPayload.pickup_end, '14:00');
 });
@@ -104,28 +104,28 @@ test('empty, failed, retry and cleared-date states remain distinct without autom
 });
 
 test('focus refresh preserves an offered selection but invalidates review and explains a removed selection', async () => {
-  await mount(); await choose('12:00/13:00'); await click('Review current prices and pickup schedule');
-  await focus(); assert.equal(dropdown().value, '12:00/13:00'); assert.equal(button('Confirm / Place Order').disabled, true);
+  await mount(); await choose('12:00/13:00');
+  await focus(); assert.equal(dropdown().value, '12:00/13:00'); assert.equal(button('Place order').disabled, false);
   availability = async () => json({ store_id: 1, hours: hours(day, windows.slice(1)) }); await focus();
   assert.equal(dropdown().value, ''); assert.match(document.body.textContent, /window is no longer available/);
-  assert.equal(button('Review current prices and pickup schedule').disabled, true);
+  assert.equal(button('Place order').disabled, true);
 });
 
 test('a stale placement refreshes availability and requires a new explicit selection and review', async () => {
-  await mount(); await choose('12:00/13:00'); await click('Review current prices and pickup schedule');
-  const before = hourCalls().length; placeMode = 'stale'; await click('Confirm / Place Order');
+  await mount(); await choose('12:00/13:00');
+  const before = hourCalls().length; placeMode = 'stale'; await click('Place order');
   assert.ok(hourCalls().length > before); assert.equal(dropdown().value, '');
-  assert.equal(button('Confirm / Place Order').disabled, true); assert.match(document.body.textContent, /Select a new pickup window/);
+  assert.equal(button('Place order').disabled, true); assert.match(document.body.textContent, /Select a new pickup window/);
 });
 
 test('uncertain placement freezes selection and focus refresh until the original attempt is recovered', async () => {
-  await mount(); await choose('12:00/13:00'); await click('Review current prices and pickup schedule');
-  placeMode = 'network'; await click('Confirm / Place Order');
+  await mount(); await choose('12:00/13:00');
+  placeMode = 'network'; await click('Place order');
   const saved = JSON.parse(sessionStorage.getItem('grocerease-checkout-5')), count = hourCalls().length;
   assert.equal(dateInput().closest('fieldset').disabled, true); await focus(); assert.equal(hourCalls().length, count);
   assert.equal(JSON.parse(sessionStorage.getItem('grocerease-checkout-5')).key, saved.key);
   attemptMode = 'found'; availability = async () => json({ store_id: 1, hours: hours(day, []) });
-  await click('Check original order and refresh review'); assert.equal(placed, 1); assert.equal(hourCalls().length, count);
+  await click('Check original order'); assert.equal(placed, 1); assert.equal(hourCalls().length, count);
   assert.equal(calls.filter((c) => c.url.endsWith('/shopper/orders')).length, 1);
   assert.ok(calls.some((c) => c.url.endsWith('/checkout-attempts/' + saved.key)));
 });
@@ -139,8 +139,8 @@ test('returning to checkout recovers a saved original attempt before asking for 
 });
 
 test('a pending placement keeps the reviewed pair immutable and blocks focus refresh', async () => {
-  await mount(); await choose('12:00/13:00'); await click('Review current prices and pickup schedule');
-  placeMode = 'deferred'; await click('Confirm / Place Order'); const before = hourCalls().length;
+  await mount(); await choose('12:00/13:00');
+  placeMode = 'deferred'; await click('Place order'); const before = hourCalls().length;
   await focus(); await choose('13:00/14:00');
   assert.equal(dropdown().value, '12:00/13:00'); assert.equal(hourCalls().length, before);
   assert.equal(JSON.parse(sessionStorage.getItem('grocerease-checkout-5')).schedule.pickup_end, '13:00');
@@ -148,20 +148,20 @@ test('a pending placement keeps the reviewed pair immutable and blocks focus ref
 });
 
 test('a confirmed missing uncertain attempt refreshes windows without automatically quoting or changing the date', async () => {
-  await mount(); await choose('12:00/13:00'); await click('Review current prices and pickup schedule');
-  placeMode = 'network'; await click('Confirm / Place Order');
+  await mount(); await choose('12:00/13:00');
+  placeMode = 'network'; await click('Place order');
   availability = async () => json({ store_id: 1, hours: hours(day, []) });
   const quoted = quoteCalls().length;
-  await click('Check original order and refresh review');
+  await click('Check original order');
   assert.equal(sessionStorage.getItem('grocerease-checkout-5'), null); assert.equal(quoteCalls().length, quoted);
   assert.equal(dateInput().value, day); assert.match(document.body.textContent, /No pickup windows available/);
-  assert.equal(button('Review current prices and pickup schedule').disabled, true); assert.equal(placed, 0);
+  assert.equal(button('Place order').disabled, true); assert.equal(placed, 0);
 });
 
 test('store changes discard the previous selection and reviewed quote', async () => {
-  await mount(); await choose('12:00/13:00'); await click('Review current prices and pickup schedule');
+  await mount(); await choose('12:00/13:00');
   await mount({ cart: { ...cart, store_id: 2 } });
-  assert.equal(dropdown().value, ''); assert.equal(button('Confirm / Place Order').disabled, true);
+  assert.equal(dropdown().value, ''); assert.equal(button('Place order').disabled, true);
   assert.match(hourCalls().at(-1).url, /stores\/2\/pickup-hours/);
 });
 
@@ -172,14 +172,14 @@ test('returning to checkout refreshes GCash and uses the wallet API category for
   paymentAvailability = async () => json({ digital: { available: true, provider: 'xendit', channels: ['gcash'], reason: null } });
   await focus();
   const gcash = document.querySelector('input[value="wallet"]');
-  assert.equal(gcash.disabled, false); assert.match(gcash.parentElement.textContent, /GCash Xendit \(Test\)/);
+  assert.equal(gcash.disabled, false); assert.match(gcash.parentElement.textContent, /GCash\s*Xendit \(Test\)/);
   assert.equal(document.querySelector('input[value="card"]').disabled, true);
   await act(async () => gcash.click()); await settle();
-  await choose('12:00/13:00'); await click('Review current prices and pickup schedule');
+  await choose('12:00/13:00');
   const payload = JSON.parse(quoteCalls().at(-1).options.body);
   assert.equal(payload.payment_method, 'digital'); assert.equal(payload.payment_channel, 'wallet');
   assert.equal(gcash.checked, true);
-  await click('Confirm / Place Order');
+  await click('Continue to payment');
   const placedPayload = JSON.parse(calls.find(call => call.url.endsWith('/shopper/orders')).options.body);
   assert.equal(placedPayload.payment_method, 'digital'); assert.equal(placedPayload.payment_channel, 'wallet');
 });
@@ -188,7 +188,7 @@ test('a fresh payment check ignores an older unavailable result and can retry ne
   let finish;
   paymentAvailability = async () => new Promise(resolve => { finish = resolve; });
   await mount();
-  assert.match(document.querySelector('input[value="wallet"]').parentElement.textContent, /checking/);
+  assert.match(document.querySelector('input[value="wallet"]').parentElement.textContent, /checking/i);
   assert.equal(button('Refresh payment methods').disabled, true);
   paymentAvailability = async () => json({ digital: { available: true, provider: 'xendit', channels: ['gcash'] } });
   await focus();
@@ -226,7 +226,21 @@ test('phone tab visibility rechecks payment availability and switching stores ke
   assert.equal(requests().length, 2);
   assert.equal(document.querySelector('input[value="wallet"]').disabled, false);
   await mount({ cart: { ...cart, store_id: 2 } });
-  assert.doesNotMatch(document.querySelector('input[value="wallet"]').parentElement.textContent, /GCash Xendit/);
+  assert.doesNotMatch(document.querySelector('input[value="wallet"]').parentElement.textContent, /GCash\s*Xendit/);
   assert.equal(document.querySelector('input[value="wallet"]').disabled, true);
   assert.match(document.body.textContent, /no configured Xendit TEST business/);
+});
+
+test('saved GCash default only selects an eligible method and a checkout override leaves it unchanged', async () => {
+  paymentAvailability = async () => json({ digital: { available: true, provider: 'xendit', channels: ['gcash', 'card'] } });
+  await mount({ preference: 'wallet' });
+  assert.equal(document.querySelector('input[value="wallet"]').checked, true);
+  await choose('12:00/13:00');
+  assert.equal(JSON.parse(quoteCalls().at(-1).options.body).payment_channel, 'wallet');
+  await act(async () => document.querySelector('input[value="card"]').click()); await settle();
+  assert.equal(JSON.parse(quoteCalls().at(-1).options.body).payment_channel, 'card');
+  assert.equal(calls.some(call => call.url.endsWith('/payment-preference')), false);
+  await act(async () => root.unmount()); root = null;
+  await mount({ preference: 'wallet' });
+  assert.equal(document.querySelector('input[value="wallet"]').checked, true);
 });

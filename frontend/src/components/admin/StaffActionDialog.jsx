@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { X } from 'lucide-react';
-import ReportStorePicker from '../reports/ReportStorePicker';
+import { ActiveStorePicker } from '../reports/ReportStorePicker';
 
 const inputClass = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100';
 
@@ -19,6 +19,7 @@ export default function StaffActionDialog({ action, stores, onClose, onSave }) {
     store_id: currentStore ? String(currentStore.store_id) : '',
   });
   const [saving, setSaving] = useState(false);
+  const [selectedStore, setSelectedStore] = useState(null);
   const [failure, setFailure] = useState('');
   const [errors, setErrors] = useState({});
   const [errorStatus, setErrorStatus] = useState(null);
@@ -26,8 +27,9 @@ export default function StaffActionDialog({ action, stores, onClose, onSave }) {
 
   useEffect(() => {
     const dialog = dialogRef.current;
+    const previous = document.activeElement;
     dialog.showModal();
-    return () => dialog.close();
+    return () => { dialog.close(); if (previous?.isConnected) previous.focus({ preventScroll: true }); };
   }, []);
 
   function change(event) {
@@ -76,7 +78,6 @@ export default function StaffActionDialog({ action, stores, onClose, onSave }) {
   }
 
   const title = creating ? 'Create Staff Account' : assigning ? 'Staff Store Assignment' : 'Approve Staff Account';
-  const selectedStore = stores.find((store) => String(store.store_id) === form.store_id);
   const unchangedStore = assigning && staff?.assignment && String(staff.assignment.store_id) === form.store_id;
   const submitLabel = creating ? 'Create and approve account' : assigning ? (currentStore ? 'Transfer to store' : 'Assign to store') : 'Approve account';
   const fields = [
@@ -127,21 +128,21 @@ export default function StaffActionDialog({ action, stores, onClose, onSave }) {
           <p className="text-xs text-slate-500">After creation, use Assign store in the staff list to choose an active store.</p>
         </>}
         {assigning && <>
-          <div className="rounded-lg bg-slate-50 p-3 text-sm">
+          <div className="min-w-0 break-words rounded-lg bg-slate-50 p-4 text-sm">
             <p className="font-medium">Current store</p>
             <p>{currentStore ? `${currentStore.store_name} (#${currentStore.store_id})` : 'Unassigned'}{currentStore?.status === 'inactive' ? ' — Inactive' : ''}</p>
             {currentStore?.address && <p className="mt-1 text-xs text-slate-500">{currentStore.address}</p>}
           </div>
-          <div aria-invalid={Boolean(errors.store_id)} aria-describedby={errors.store_id ? `${id}-store_id-error` : undefined}>
-            <ReportStorePicker activeOnly label="Find an active store" value={form.store_id} onChange={value => setForm(current => ({ ...current, store_id: value }))} />
+          <div className="rounded-lg border border-slate-200 p-4" aria-invalid={Boolean(errors.store_id)} aria-describedby={errors.store_id ? `${id}-store_id-error` : undefined}>
+            <ActiveStorePicker label="New store" selected={selectedStore} onSelect={store => { setSelectedStore(store); setForm(current => ({ ...current, store_id: String(store.id) })); }} />
             {fieldError('store_id')}
           </div>
           {stores.length === 0 && <p className="text-sm text-amber-800">No active stores are available.</p>}
-          {selectedStore && !unchangedStore && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{currentStore ? `Transfer this staff account from ${currentStore.store_name} (#${currentStore.store_id}) to` : 'Assign this staff account to'} {selectedStore.store_name} (#{selectedStore.store_id}). Their store access will follow this assignment.</p>}
+          {selectedStore && !unchangedStore && <div className="break-words rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><p className="font-semibold">Assignment summary</p><p className="mt-1">{currentStore ? `Transfer from ${currentStore.store_name} to` : 'Assign to'} {selectedStore.label} (#{selectedStore.id}).</p></div>}
           {unchangedStore && <p className="text-xs text-slate-500">This account is already assigned to the selected store.</p>}
         </>}
         {!creating && !assigning && <p className="text-sm text-slate-600">Approve this existing staff account for store assignment and staff operations? Approval will be recorded under your Admin account.</p>}
-        <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+        <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
           <button type="button" onClick={onClose} disabled={saving} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm disabled:opacity-50">Cancel</button>
           <button type="submit" disabled={saving || (assigning && (!selectedStore || unchangedStore)) || [401, 403, 404].includes(errorStatus)} className="rounded-lg bg-[#0E5C2F] px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50">{saving ? 'Saving...' : submitLabel}</button>
         </div>

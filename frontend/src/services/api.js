@@ -45,7 +45,7 @@ async function sendRequest(path, options = {}) {
     error.errors = data.errors || {};
     throw error;
   }
-  if (options.method && options.method !== 'GET' && typeof window !== 'undefined') {
+  if (options.method && options.method !== 'GET' && path !== '/shopper/checkout/quote' && typeof window !== 'undefined') {
     window.dispatchEvent(new Event('grocerease-data-changed'));
   }
   return data;
@@ -92,7 +92,7 @@ export async function getCurrentUser() {
   return data;
 }
 
-export async function logout() {
+export async function logout(pushDevice) {
   const xsrfToken = await getXsrfToken();
 
   return sendRequest('/logout', {
@@ -100,6 +100,7 @@ export async function logout() {
     headers: {
       'X-XSRF-TOKEN': xsrfToken,
     },
+    ...(pushDevice ? { body: JSON.stringify({ push_device: pushDevice }) } : {}),
   });
 }
 
@@ -128,6 +129,18 @@ export async function updateShopperProfile(details) {
       address: details.address,
     }),
   });
+}
+
+export function updateShopperPaymentPreference(preferred_payment_method) {
+  return writeAction('/shopper/payment-preference', 'PUT', { preferred_payment_method });
+}
+
+export function getShopperPush(device, { signal } = {}) {
+  return sendRequest('/shopper/push-subscription?device=' + encodeURIComponent(device), { signal, cache: 'no-store' });
+}
+
+export function setShopperPush(device, subscription) {
+  return writeAction('/shopper/push-subscription', subscription ? 'PUT' : 'DELETE', subscription ? { device, subscription } : { device });
 }
 
 export async function changeShopperPassword(details) {
@@ -238,21 +251,32 @@ function productDetails(details) {
   };
 }
 
+function productRequest(details, update = false) {
+  const values = productDetails(details);
+  if (!details.photo && !details.remove_photo) return { method: update ? 'PUT' : 'POST', body: JSON.stringify(values) };
+  const body = new FormData();
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== undefined) body.set(key, value ?? '');
+  }
+  if (update) body.set('_method', 'PUT');
+  if (details.photo) body.set('photo', details.photo);
+  if (details.remove_photo) body.set('remove_photo', '1');
+  return { method: 'POST', body };
+}
+
 export async function createStoreProduct(details) {
   const xsrfToken = await getXsrfToken();
   return sendRequest('/inventory/items', {
-    method: 'POST',
+    ...productRequest(details),
     headers: { 'X-XSRF-TOKEN': xsrfToken },
-    body: JSON.stringify(productDetails(details)),
   });
 }
 
 export async function updateStoreProduct(id, details) {
   const xsrfToken = await getXsrfToken();
   return sendRequest(`/inventory/items/${encodeURIComponent(id)}`, {
-    method: 'PUT',
+    ...productRequest(details, true),
     headers: { 'X-XSRF-TOKEN': xsrfToken },
-    body: JSON.stringify(productDetails(details)),
   });
 }
 
@@ -608,12 +632,37 @@ export function saveSupervisorPickupSettings(hours, pickupHours, holdingHours, p
 export function suspendSupervisorPickupDate(date, reason) {
   return writeAction('/supervisor/pickup-closures', 'POST', { date, reason });
 }
+
+export function saveSupervisorStoreHours(operating_hours) {
+  return writeAction('/supervisor/pickup-settings', 'PUT', { section: 'hours', operating_hours });
+}
+
+export function saveSupervisorPickupPolicy(pickup_service_hours, paid_order_holding_hours, pickup_preparation_minutes, pickup_window_minutes, pickup_window_capacity) {
+  return writeAction('/supervisor/pickup-settings', 'PUT', { section: 'pickup', pickup_service_hours, paid_order_holding_hours, pickup_preparation_minutes, pickup_window_minutes, pickup_window_capacity });
+}
+
+export function changeSupervisorClosure(date, remove = false) {
+  return writeAction('/supervisor/pickup-closures', remove ? 'DELETE' : 'POST', remove ? { date } : { date, whole_store_closed: true });
+}
 export function getPickupHours(id, date, { signal } = {}) {
   return sendRequest(`/shopper/stores/${encodeURIComponent(id)}/pickup-hours` + (date ? `?date=${encodeURIComponent(date)}` : ''), { signal, cache: 'no-store' });
 }
 export function assignOrderWorker(id, workerId, reason, taskType) {
   return writeAction(`/supervisor/orders/${encodeURIComponent(id)}/worker`, 'PUT', { worker_id: workerId, reason, ...(taskType ? { task_type: taskType } : {}) });
 }
+export function getSubstituteOptions(orderId, itemId, { quantity, q, page, signal }) {
+  const query = new URLSearchParams({ quantity, q, page });
+  return sendRequest(`/supervisor/orders/${orderId}/items/${itemId}/substitutes?${query}`, { signal, cache: 'no-store' });
+}
+
+export function reportOrderShortage(orderId, itemId, quantity, replacementId, batches = []) {
+  return writeAction(`/supervisor/orders/${orderId}/items/${itemId}/shortage`, 'PUT', { quantity, replacement_inventory_id: replacementId, ...(batches.length ? { batches } : {}) });
+}
+
+export function decideOrderSubstitution(orderId, itemId, decision) {
+  return writeAction(`/shopper/orders/${orderId}/items/${itemId}/substitution`, 'PUT', { decision });
+}
+
 export function saveOrderPreparation(id, items) {
   return writeAction(`/staff/orders/${encodeURIComponent(id)}/preparation`, 'PUT', { items: items.map(item => ({
     order_item_id: item.order_item_id, prepared_qty: item.prepared_qty,

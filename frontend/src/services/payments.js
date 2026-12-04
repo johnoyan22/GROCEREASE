@@ -1,3 +1,6 @@
+export const paymentChoices = [
+  ['cash_on_pickup', 'Cash on Pickup'], ['wallet', 'GCash'], ['card', 'Debit Card'],
+];
 export const channelLabel = method => ({ gcash: 'GCash', card: 'Debit / Credit Card', paymaya: 'Maya', grab_pay: 'GrabPay', qrph: 'QR Ph', shopee_pay: 'ShopeePay' }[method] ?? method);
 export const providerLabel = provider => ({ xendit: 'Xendit (Test)', paymongo: 'PayMongo (Test)' }[provider] ?? 'Digital payment');
 export function hostedPaymentUrl(value, provider) {

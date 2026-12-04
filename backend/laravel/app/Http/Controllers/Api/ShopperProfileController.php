@@ -11,6 +11,16 @@ use Illuminate\Validation\ValidationException;
 
 class ShopperProfileController extends Controller
 {
+    public function updatePaymentPreference(Request $request): JsonResponse
+    {
+        $input = $request->validate([
+            'preferred_payment_method' => 'required|in:cash_on_pickup,wallet,card',
+            ...array_fill_keys(['wallet_number', 'card_number', 'card_details', 'cvv', 'pin', 'otp', 'phone_number'], 'prohibited'),
+        ]);
+        $request->user()->forceFill($input)->save();
+        return response()->json($input);
+    }
+
     public function update(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -42,7 +52,7 @@ class ShopperProfileController extends Controller
 
         return response()->json([
             'message' => 'Profile updated successfully.',
-            'user' => $user->load(['role', 'profile']),
+            'user' => $user->fresh()->accountData(),
         ]);
     }
 

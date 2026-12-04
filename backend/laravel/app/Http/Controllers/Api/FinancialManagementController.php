@@ -48,7 +48,7 @@ class FinancialManagementController extends Controller
             $in = $this->only($request, ['mode' => ['required', Rule::in(['actual', 'test'])],
                 'section' => ['required', Rule::in(['subscriptions', 'funding', 'settings', 'history'])],
                 'page' => ['sometimes', 'integer', 'min:1', 'max:100000'],
-                'status' => ['sometimes', Rule::in(['all', 'pending', 'paid', 'overdue', 'voided'])], 'q' => ['sometimes', 'nullable', 'string', 'max:80'],
+                'status' => ['sometimes', Rule::in(['all', 'pending', 'partial', 'paid', 'overdue', 'voided'])], 'q' => ['sometimes', 'nullable', 'string', 'max:80'],
                 'from' => ['sometimes', 'date_format:Y-m-d'], 'until' => ['sometimes', 'date_format:Y-m-d']]);
             abort_if(isset($in['from'], $in['until']) && $in['until'] < $in['from'], 422, 'Due until must be on or after Due from.');
             abort_if($in['section'] !== 'subscriptions' && array_intersect(['q', 'status', 'from', 'until'], array_keys($in)), 422, 'Billing filters apply only to subscriptions.');
@@ -67,7 +67,9 @@ class FinancialManagementController extends Controller
                     ->leftJoin('subscription_payment_verifications as v', 'v.payment_id', '=', 'p.id')
                     ->select('b.id', 'b.amount_centavos', 'b.period', 'b.agreement_version', 'b.coverage_from', 'b.coverage_until', 'b.due_on', 'b.created_at',
                         'p.id as payment_id', 'p.version as payment_version', 'p.amount_centavos as payment_amount_centavos', 'p.paid_on', 'p.method', 'v.created_at as verified_at')
-                    ->selectRaw("CASE WHEN b.active_period_key IS NULL THEN 'voided' WHEN v.id IS NOT NULL THEN 'paid' WHEN b.due_on < ? THEN 'overdue' ELSE 'pending' END AS status", [$today]);
+                    ->selectRaw("CASE WHEN b.active_period_key IS NULL THEN 'voided' WHEN v.id IS NOT NULL AND p.amount_centavos >= b.amount_centavos THEN 'paid' WHEN v.id IS NOT NULL THEN 'partial' WHEN b.due_on < ? THEN 'overdue' ELSE 'pending' END AS status", [$today]);
+                $result['open_bills'] = (clone $query)->whereNotNull('b.active_period_key')->whereNull('p.id')
+                    ->orderBy('b.due_on')->orderBy('b.id')->get()->map(fn ($bill) => collect($bill)->only(['id', 'amount_centavos', 'period', 'coverage_from', 'coverage_until', 'due_on']));
                 $query = DB::query()->fromSub($query, 'bills')->when(($in['status'] ?? 'all') !== 'all', fn ($q) => $q->where('status', $in['status']))
                     ->when(isset($in['from']), fn ($q) => $q->where('due_on', '>=', $in['from']))
                     ->when(isset($in['until']), fn ($q) => $q->where('due_on', '<=', $in['until']));
@@ -124,6 +126,7 @@ class FinancialManagementController extends Controller
                 return $p;
             });
             return $this->response(['bill' => $record, 'payments' => $payments,
+                'has_active_payment' => DB::table('subscription_payments')->where('active_bill_key', $bill)->exists(),
                 'void' => DB::table('subscription_bill_voids')->where('bill_id', $bill)->first()]);
         });
     }
@@ -141,12 +144,13 @@ class FinancialManagementController extends Controller
         $version = ['required', 'integer', 'min:0', 'max:4294967294'];
         $id = ['required', 'integer', 'min:1'];
         $fields = match ($action) {
-            'paid_subscription' => ['id' => ['sometimes', 'integer', 'min:1'],
+            'paid_subscription', 'record_subscription' => ['id' => ['sometimes', 'integer', 'min:1'],
                 'coverage_from' => ['required_without:id', ...array_slice($date, 1)], 'due_on' => ['required_without:id', ...array_slice($date, 1)],
                 'expected_version' => ['required_without:id', 'integer', 'min:0', 'max:4294967294'],
-                'amount' => ['required', 'string'], 'allocation' => ['required', 'string'], 'rate' => ['sometimes', 'string'],
+                'amount' => ['required', 'string'],
                 'paid_on' => [...$date, 'before_or_equal:'.now('Asia/Manila')->format('Y-m-d')],
-                'method' => ['required', Rule::in(['cash', 'bank_transfer', 'other'])], 'evidence' => ['required', 'string', 'min:3', 'max:300']],
+                'method' => ['required', Rule::in(['cash', 'bank_transfer', 'other'])], 'evidence' => ['required', 'string', 'min:3', 'max:300']]
+                + ($action === 'record_subscription' ? ['received_and_verified' => ['required', 'accepted']] : ['allocation' => ['required', 'string'], 'rate' => ['sometimes', 'string']]),
             'allocate_receipt' => ['id' => $id, 'allocation' => ['required', 'string'], 'rate' => ['sometimes', 'string']],
             'markup' => ['expected_version' => $version, 'rate_bps' => ['present', 'nullable', 'integer', 'between:0,100000'], 'approval_note' => ['nullable', 'string', 'max:500']],
             'agreement' => ['amount' => ['required', 'string'], 'period' => ['required', Rule::in(['monthly', 'annual'])],
@@ -162,7 +166,10 @@ class FinancialManagementController extends Controller
                 'digital_methods' => ['nullable', 'array', 'max:6'], 'digital_methods.*' => ['required', 'string', 'distinct', Rule::in(PaymentGateways::METHODS)]],
             default => abort(404), // reserve/release deliberately absent
         };
-        $in = $this->only($request, $fields + ['mode' => ['required', Rule::in(['actual', 'test'])], 'idempotency_key' => ['required', 'uuid'], 'reason' => ['required', 'string', 'min:3', 'max:500']]);
+        $routine = ['agreement' => 'Subscription agreement saved', 'record_subscription' => 'Admin attested to verified subscription receipt'];
+        $in = $this->only($request, $fields + ['mode' => ['required', Rule::in(['actual', 'test'])], 'idempotency_key' => ['required', 'uuid'],
+            'reason' => [isset($routine[$action]) ? 'sometimes' : 'required', 'string', 'min:3', 'max:500']]);
+        $in['reason'] ??= $routine[$action] ?? null;
         $mode = $in['mode']; $key = $in['idempotency_key']; unset($in['mode'], $in['idempotency_key']);
         try { $result = app(FinancialLedger::class)->execute($request->user()->id, $store, $mode, $action, $key, $in); }
         catch (\Illuminate\Database\QueryException $e) {

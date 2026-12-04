@@ -5,6 +5,11 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 use App\Services\OrderDeadlines;
 
+Artisan::command('shopper:deliver-push', function () {
+    $this->info(json_encode(app(\App\Services\ShopperPush::class)->deliver()));
+})->purpose('Deliver opted-in shopper notifications');
+Schedule::command('shopper:deliver-push')->everyMinute()->withoutOverlapping();
+
 Artisan::command('catalog:initial {--store= : Target store ID} {--actor= : Active Admin user ID} {--stock=20 : Initial selling units per new product}', function () {
     $store = filter_var($this->option('store'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     $actor = filter_var($this->option('actor'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);

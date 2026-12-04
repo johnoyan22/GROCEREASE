@@ -13,7 +13,10 @@ class ShopperCatalogController extends Controller
     {
         return response()->json([
             'stores' => Store::active()->orderBy('store_name')->orderBy('store_id')
-                ->get(['store_id', 'store_name', 'address', 'is_demo', 'logo_path'])->map(fn ($s) => $s->only(['store_id', 'store_name', 'address', 'is_demo', 'logo_url'])),
+                ->get(['store_id', 'store_name', 'address', 'is_demo', 'logo_path'])->map(fn ($s) => [
+                    ...$s->only(['store_id', 'store_name', 'address', 'is_demo', 'logo_url']),
+                    'temporarily_closed' => app(\App\Services\PickupScheduling::class)->temporarilyClosed($s),
+                ]),
         ]);
     }
 
@@ -47,8 +50,10 @@ class ShopperCatalogController extends Controller
         }
 
         return response()->json([
-            'store' => $selectedStore->only(['store_id', 'store_name', 'logo_url', 'address', 'is_demo']),
+            'store' => [...$selectedStore->only(['store_id', 'store_name', 'logo_url', 'address', 'is_demo']),
+                'temporarily_closed' => app(\App\Services\PickupScheduling::class)->temporarilyClosed($selectedStore)],
             'products' => $products,
+            'fee_policy' => \Illuminate\Support\Arr::only(app(\App\Services\FinancialPolicy::class)->current($store), ['fee_enabled', 'rate_bps', 'cap_centavos']),
         ]);
     }
 }

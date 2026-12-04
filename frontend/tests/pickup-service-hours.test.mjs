@@ -55,23 +55,17 @@ test('pickup service uses bounded dropdowns with readable labels and adjustable 
   assert.equal(start().value, '10:00'); assert.equal(end().value, '19:30');
 });
 
-test('changing store hours updates suggested hours and preserves valid custom choices', async () => {
-  await mount(); await time('Monday store open opening time', '10:00');
-  assert.equal(start().value, '11:00'); assert.equal(end().value, '19:30');
+test('store hours and pickup settings save separately without dropping pickup edits', async () => {
+  await mount();
   await select(start(), '12:00'); await select(end(), '17:00');
-  await time('Monday store open closing time', '19:00');
+  await time('Monday store open opening time', '10:30');
+  await click(byButton('Save store hours'));
+  assert.deepEqual(writes[0], { section: 'hours', operating_hours: { ...week({ opens_at: '09:00', closes_at: '20:30' }), 1: { opens_at: '10:30', closes_at: '20:30' } } });
   assert.equal(start().value, '12:00'); assert.equal(end().value, '17:00');
-  await time('Monday store open closing time', '16:00');
-  assert.equal(start().value, '11:00'); assert.equal(end().value, '15:00');
-  assert.ok(values(end()).filter(Boolean).every((value) => value <= '16:00'));
-});
-
-test('closing and reopening a day clears pickup hours and suggests a valid new range', async () => {
-  await mount(); const storeToggle = () => [...document.querySelectorAll('label')].find((label) => label.textContent.trim() === 'Monday store open').querySelector('input');
-  await click(storeToggle()); assert.equal(start(), null);
-  await click(byButton('Save pickup settings')); assert.equal(writes[0].pickup_service_hours[1], null);
-  await click(storeToggle()); await time('Monday store open opening time', '09:00'); await time('Monday store open closing time', '20:30');
-  assert.equal(start().value, '10:00'); assert.equal(end().value, '19:30');
+  await click(byButton('Save pickup settings'));
+  assert.equal(writes[1].section, 'pickup');
+  assert.equal(writes[1].operating_hours, undefined);
+  assert.deepEqual(writes[1].pickup_service_hours[1], { opens_at: '12:00', closes_at: '17:00' });
 });
 
 test('saved minute values and existing fallback hours survive unrelated policy edits', async () => {

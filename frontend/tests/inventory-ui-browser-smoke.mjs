@@ -177,7 +177,8 @@ try {
     await page.getByRole('button', { name: 'Assign worker', exact: true }).waitFor();
     const accountLinks = page.locator('aside a').filter({ hasText: /^\s*(Notification|Profile|Logout)\s*$/ });
     assert.deepEqual(await accountLinks.allTextContents().then((v) => v.map((t) => t.trim())), ['Logout']);
-    await page.getByRole('combobox',{name:/Store worker/}).selectOption('5');
+    await page.getByRole('button',{name:/Store worker/}).click();
+    await page.getByRole('dialog',{name:'Store worker',exact:true}).getByRole('button',{name:/Available/i}).click();
     await page.getByRole('button', { name: 'Assign worker', exact: true }).click();
     await page.getByRole('button', { name: 'Start preparing', exact: true }).click();
     await page.getByLabel('Prepared units for Water').fill('2');

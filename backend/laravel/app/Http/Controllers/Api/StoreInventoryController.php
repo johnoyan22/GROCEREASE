@@ -8,7 +8,9 @@ use App\Models\Product;
 use App\Models\Category;
 use App\Models\Store;
 use App\Models\StoreInventory;
+use App\Models\StockAdjustment;
 use App\Models\User;
+use App\Services\ProductPhoto;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -18,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class StoreInventoryController extends Controller
 {
@@ -49,8 +52,18 @@ class StoreInventoryController extends Controller
             $total = (clone $query)->count();
             $lastPage = max(1, (int) ceil($total / 5));
             $page = min((int) ($validated['page'] ?? 1), $lastPage);
-            $batches = $query->orderByRaw('expiry_date IS NULL')->orderBy('expiry_date')->orderBy('id')
-                ->offset(($page - 1) * 5)->limit(5)->get()->map->receivingData();
+            $rows = $query->orderByRaw('expiry_date IS NULL')->orderBy('expiry_date')->orderBy('id')
+                ->offset(($page - 1) * 5)->limit(5)->get();
+            $ids = $rows->modelKeys();
+            $pending = StockAdjustment::whereIn('pending_batch_id', $ids)->pluck('id', 'pending_batch_id');
+            $allocated = DB::table('order_batch_allocations')->whereIn('inventory_batch_id', $ids)
+                ->where('status', 'reserved')->groupBy('inventory_batch_id')
+                ->selectRaw('inventory_batch_id, SUM(quantity) AS allocated')->pluck('allocated', 'inventory_batch_id');
+            $batches = $rows->map(fn ($batch) => [...$batch->receivingData(),
+                'allocated_quantity' => (int) ($allocated[$batch->id] ?? 0),
+                'pending_adjustment_id' => $pending[$batch->id] ?? null,
+                'stock_version' => $inventory->stock_version,
+            ]);
 
             return response()->json(['store' => $this->storeData($store),
                 'pricing_suggestion' => $request->user()->role?->slug === 'supervisor' ? app(\App\Services\ProductMarkup::class)->suggestion($inventory) : null,
@@ -61,18 +74,21 @@ class StoreInventoryController extends Controller
         }, true);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, ProductPhoto $photos): JsonResponse
     {
+        $uploaded = null;
         try {
-            return $this->withAssignedStore($request, function (Store $store) use ($request) {
+            return $this->withAssignedStore($request, function (Store $store) use ($request, $photos, &$uploaded) {
                 $validated = $request->validate(array_merge(
                     $this->writeRules(),
                     $this->productRules($store)
                 ));
 
+                if ($request->hasFile('photo')) $uploaded ??= $photos->save($validated['photo']);
                 $product = Product::create(array_merge(
                     ['store_id' => $store->store_id],
-                    $this->metadata($validated)
+                    $this->metadata($validated),
+                    ['image_path' => $uploaded]
                 ));
                 $item = StoreInventory::create([
                     'store_id' => $store->store_id,
@@ -90,10 +106,10 @@ class StoreInventoryController extends Controller
                     'inventory' => $this->itemData($item->refresh()->load('product')),
                 ], 201);
             });
-        } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages([
-                'sku' => 'This SKU is already used by a product in your store.',
-            ]);
+        } catch (Throwable $error) {
+            $photos->discard($uploaded);
+            if ($error instanceof UniqueConstraintViolationException) throw ValidationException::withMessages(['sku' => 'This SKU is already used by a product in your store.']);
+            throw $error;
         }
     }
 
@@ -116,10 +132,11 @@ class StoreInventoryController extends Controller
         }, 3);
     }
 
-    public function update(Request $request, string $item): JsonResponse
+    public function update(Request $request, string $item, ProductPhoto $photos): JsonResponse
     {
+        $uploaded = $previousPhoto = null;
         try {
-            return $this->withAssignedStore($request, function (Store $store) use ($item, $request) {
+            $response = $this->withAssignedStore($request, function (Store $store) use ($item, $request, $photos, &$uploaded, &$previousPhoto) {
                 $inventory = $this->ownedInventory($store)
                     ->whereKey($item)->lockForUpdate()->firstOrFail();
                 $product = Product::forStore($store->store_id)
@@ -131,7 +148,13 @@ class StoreInventoryController extends Controller
                 ));
 
                 $previousStatus = $inventory->status;
-                $product->update($this->metadata($validated, $product));
+                $metadata = $this->metadata($validated, $product);
+                if ($request->hasFile('photo') || $request->boolean('remove_photo')) {
+                    $previousPhoto = $product->image_path;
+                    if ($request->hasFile('photo')) $uploaded ??= $photos->save($validated['photo']);
+                    $metadata['image_path'] = $uploaded;
+                }
+                $product->update($metadata);
                 $inventory->fill([
                     'selling_price' => $validated['selling_price'],
                     'status' => $validated['status'],
@@ -148,11 +171,13 @@ class StoreInventoryController extends Controller
                     'inventory' => $this->itemData($inventory->load('product')),
                 ]);
             });
-        } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages([
-                'sku' => 'This SKU is already used by a product in your store.',
-            ]);
+        } catch (Throwable $error) {
+            $photos->discard($uploaded);
+            if ($error instanceof UniqueConstraintViolationException) throw ValidationException::withMessages(['sku' => 'This SKU is already used by a product in your store.']);
+            throw $error;
         }
+        $photos->discard($previousPhoto);
+        return $response;
     }
 
     private function ownedInventory(Store $store): Builder
@@ -231,6 +256,9 @@ class StoreInventoryController extends Controller
 
         return [
             'product_name' => [...$required, 'string', 'max:255'],
+            'image_path' => ['prohibited'],
+            'photo' => ['sometimes', 'required', 'prohibited_if:remove_photo,1,true', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:min_width=1,min_height=1,max_width=4096,max_height=4096'],
+            'remove_photo' => $product ? ['sometimes', 'boolean'] : ['prohibited'],
             'sku' => ['prohibited'],
             'barcode' => ['sometimes', 'nullable', 'string', 'max:64'],
             'size' => ['sometimes', 'nullable', 'string', 'max:100'],

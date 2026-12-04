@@ -7,13 +7,18 @@ import BatchCostEditor from './BatchCostEditor';
 import { formatCentavos } from '../../../services/money';
 import ProductImage from '../../ProductImage';
 import SellingPriceEditor from './SellingPriceEditor';
+import BatchCountModal from '../stock-management/BatchCountModal';
+import { stockStatus } from '../../../services/stock-status';
+import { formatManilaDate } from '../../../services/dates';
 
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
 const statusLabels = { active: 'Active', on_hold: 'On hold', expired: 'Expired', depleted: 'Empty' };
 
-export default function ProductDetailsModal({ product, supervisor, onClose, onSaved }) {
+export default function ProductDetailsModal({ product, supervisor, batchesOnly, onClose, onSaved }) {
   const [request, setRequest] = useState({ page: 1, includeEmpty: false, revision: 0 });
   const [response, setResponse] = useState({ key: '', data: null, error: '' });
+  const [correction, setCorrection] = useState(null);
+  const [notice, setNotice] = useState('');
   const dialog = useRef(null);
   const closeButton = useRef(null);
   const content = useRef(null);
@@ -38,12 +43,13 @@ export default function ProductDetailsModal({ product, supervisor, onClose, onSa
   }, []);
 
   useEffect(() => {
+    if (correction) return;
     const escape = (event) => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
     };
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
-  }, [onClose]);
+  }, [correction, onClose]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -86,17 +92,22 @@ export default function ProductDetailsModal({ product, supervisor, onClose, onSa
     }
   }
 
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3">
+  return <><div hidden={Boolean(correction)} className={'fixed inset-0 z-50 items-center justify-center bg-black/40 p-3 '+(correction ? '' : 'flex')}>
     <section ref={dialog} role="dialog" aria-modal="true" aria-labelledby="product-details-title" onKeyDown={handleKey} className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
       <header className="flex shrink-0 items-start justify-between gap-3 border-b border-gray-200 px-5 py-4">
         <div className="min-w-0"><h2 id="product-details-title" className="text-lg font-bold">{product.product_name} · {product.size || 'No configured size'}</h2><p className="mt-1 break-all text-xs text-gray-500">{product.sku}</p></div>
         <button ref={closeButton} type="button" onClick={onClose} className="shrink-0 rounded-lg border px-3 py-2 text-sm">Close</button>
       </header>
       <div ref={content} className="min-h-0 overflow-y-auto px-5 py-4">
-        <ProductImage product={product} className="mb-4 h-36 w-full" />
-        <p className="text-sm">{product.category} · {money.format(product.selling_price)} per {product.selling_unit || 'legacy selling unit (unconfigured)'}</p>
-        <p className="mt-2 text-sm">Physical: {product.hard_stock_qty} · Available: {product.available_stock} · Reserved: {product.soft_stock_qty} {sellingUnits(product, product.soft_stock_qty)}</p>
-        <p className="mt-2 text-xs text-gray-600">Maximum per order: {product.max_per_order ?? 'Not configured'} · Manufacturer barcode: {product.barcode || 'Not recorded'}</p>
+        {!batchesOnly && <>
+          <ProductImage product={product} className="mb-4 h-36 w-full" />
+          <p className="text-sm">{product.category} · {money.format(product.selling_price)} per {product.selling_unit || 'legacy selling unit (unconfigured)'}</p>
+          <p className="mt-2 text-sm">Product status <StatusBadge status={product.status} /></p>
+          <p className="mt-2 text-sm">Stock status <StatusBadge status={stockStatus(product)} /></p>
+          <p className="mt-2 text-sm">Physical: {product.hard_stock_qty} · Available: {product.available_stock} · Reserved: {product.soft_stock_qty} {sellingUnits(product, product.soft_stock_qty)}</p>
+          <p className="mt-2 text-xs text-gray-600">Re-order Level: {product.low_stock_threshold ?? 'Not set'} · Maximum per order: {product.max_per_order ?? 'Not configured'} · Manufacturer barcode: {product.barcode || 'Not recorded'}</p>
+        </>}
+        {notice && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-900">{notice}</p>}
         <div className="mb-3 mt-5 flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-semibold">Stock Batches</h3>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={request.includeEmpty} onChange={(event) => {
@@ -109,18 +120,20 @@ export default function ProductDetailsModal({ product, supervisor, onClose, onSa
         {error && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800"><p>{error}</p><button type="button" onClick={() => navigate(request.page)} className="mt-2 rounded-lg border border-red-300 px-3 py-2">Retry batches</button></div>}
         {data && <>
           <div className="overflow-x-auto"><table className="w-full min-w-[590px] text-left text-xs">
-            <thead className="bg-gray-50"><tr>{['Batch No.', 'Remaining Stock', 'Date Received', 'Expiry Date', 'Status'].map((label) => <th key={label} scope="col" className="p-2 font-medium">{label}</th>)}</tr></thead>
+            <thead className="bg-gray-50"><tr>{['Batch No.', 'Remaining Stock', 'Date Received', 'Expiry Date', 'Status', ...(batchesOnly ? ['Actions'] : [])].map((label) => <th key={label} scope="col" className={'p-2 font-medium '+(label==='Remaining Stock'?'text-right':'')}>{label}</th>)}</tr></thead>
             <tbody>{data.batches.map((batch) => <tr key={batch.id} className="border-t align-top">
-              <td className="p-2"><span className="font-medium">{batch.batch_no || batch.reference}</span><details className="mt-2"><summary className="cursor-pointer">Batch details</summary>
+              <td className="p-2"><span className="font-medium">{batch.batch_no || batch.reference}</span>{!batchesOnly && <details className="mt-2"><summary className="cursor-pointer">Batch details</summary>
                 <p className="mt-1">Received stock: {batch.quantity_received} {sellingUnits(product, batch.quantity_received)}</p>
                 <p className="mt-1 whitespace-pre-wrap break-words">{batch.description || 'No description recorded'}</p>
                 <p className="mt-2">Unit purchase cost: {batch.unit_purchase_cost_centavos == null ? 'Unknown' : formatCentavos(batch.unit_purchase_cost_centavos)} per {product.selling_unit || 'selling unit'}</p>
                 {supervisor && <BatchCostEditor batch={batch} onSaved={message => { setRequest(current => ({ ...current, revision: current.revision+1 })); onSaved?.(message); }} />}
                 {batch.reference && batch.reference !== batch.batch_no && <p className="mt-1 break-all text-gray-500">Saved reference: {batch.reference}</p>}
-              </details></td>
-              <td className="p-2">{batch.remaining_quantity} {sellingUnits(product, batch.remaining_quantity)}</td>
-              <td className="p-2">{batch.received_date || 'Unknown'}</td><td className="p-2">{batch.expiry_date || 'Unknown / not applicable'}</td>
+              </details>}</td>
+              <td className="p-2 text-right tabular-nums">{batch.remaining_quantity} {sellingUnits(product, batch.remaining_quantity)}</td>
+              <td className="p-2">{batch.received_date ? formatManilaDate(batch.received_date) : 'Unknown'}</td><td className="p-2">{batch.expiry_date ? formatManilaDate(batch.expiry_date) : 'Unknown / not applicable'}</td>
               <td className="p-2"><StatusBadge status={batch.status} label={statusLabels[batch.status]} /></td>
+              {batchesOnly && <td className="p-2">{batch.pending_adjustment_id ? <StatusBadge status="pending_approval" /> :
+                <button type="button" className="rounded-lg border border-green-700 px-3 py-2 font-semibold text-green-800" onClick={()=>setCorrection({...product,...batch})}>Request correction</button>}</td>}
             </tr>)}</tbody>
           </table></div>
           {pagination.total === 0 && <p className="py-6 text-sm text-gray-600">{request.includeEmpty ? 'No stock batches recorded.' : 'No batches with remaining stock. Include empty batches to see earlier receipts.'}</p>}
@@ -138,5 +151,7 @@ export default function ProductDetailsModal({ product, supervisor, onClose, onSa
         </nav>
       </footer>
     </section>
-  </div>;
+  </div>{correction && <BatchCountModal batch={correction} onClose={()=>setCorrection(null)} onSaved={message=>{
+    setCorrection(null); setNotice(message); navigate(request.page);
+  }} />}</>;
 }
