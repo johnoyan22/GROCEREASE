@@ -10,13 +10,13 @@ export default function ShopperPushSetting() {
   const supported = window.isSecureContext && 'PushManager' in window && 'Notification' in window && 'serviceWorker' in navigator;
   useEffect(() => {
     if (!supported) return;
-    const device = pushDevice(true);
-    if (!device) {
-      setError('Browser storage is unavailable. Device notifications could not be set up.');
-      return;
-    }
     const controller = new AbortController();
-    getShopperPush(device, { signal: controller.signal }).then(data => {
+    async function loadSetting() {
+      const device = pushDevice(true);
+      if (!device) throw new Error('Browser storage is unavailable. Device notifications could not be set up.');
+      return getShopperPush(device, { signal: controller.signal });
+    }
+    loadSetting().then(data => {
       if (!controller.signal.aborted) setResult(data);
     }).catch(failure => {
       if (!controller.signal.aborted) setError(failure.message);

@@ -121,6 +121,7 @@ class AdminStoreTest extends TestCase
         ]))->assertCreated()->assertJsonPath('store.store_name', 'New Branch')
             ->assertJsonPath('store.address', 'Cebu City')
             ->assertJsonPath('store.status', 'active')
+            ->assertJsonPath('store.is_demo', true)
             ->assertJsonPath('store.assigned_staff_count', 0);
         $id = $response->json('store.store_id');
 
@@ -141,13 +142,13 @@ class AdminStoreTest extends TestCase
 
     public function test_detail_edit_preserves_id_status_and_other_stores(): void
     {
-        $store = $this->store(['status' => 'inactive']);
+        $store = $this->store(['status' => 'inactive', 'is_demo' => false]);
         $other = $this->store(['store_name' => 'Other store']);
         $this->signIn($this->admin);
         $this->putJson('/api/admin/stores/'.$store->store_id, $this->payload([
             'store_name' => 'Edited name', 'address' => 'Edited address',
         ]))->assertOk()->assertJsonPath('store.store_id', $store->store_id)
-            ->assertJsonPath('store.status', 'inactive');
+            ->assertJsonPath('store.status', 'inactive')->assertJsonPath('store.is_demo', false);
 
         $this->assertDatabaseHas('stores', [
             'store_id' => $store->store_id, 'store_name' => 'Edited name', 'address' => 'Edited address', 'status' => 'inactive',
@@ -166,6 +167,7 @@ class AdminStoreTest extends TestCase
             'non-string name' => [['store_name' => ['invalid']], 'store_name'],
             'non-string address' => [['address' => ['invalid']], 'address'],
             'status requires separate action' => [['status' => 'inactive'], 'status'],
+            'protected designation' => [['is_demo' => false], 'is_demo'],
         ];
     }
 

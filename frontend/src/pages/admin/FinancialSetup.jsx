@@ -121,9 +121,7 @@ export default function FinancialSetup() {
   return <div className="max-w-7xl space-y-5">
     <h1 className="text-2xl font-bold">Financial Setup</h1>
     <StoreSearch selected={store} label={options?.stores.find(s => String(s.store_id) === store)?.store_name} choose={value => { if (!busy && !uncertain) { const next = new URLSearchParams(params); value ? next.set('store',value) : next.delete('store'); setParams(next); scopeChange(setStore,value); } }} />
-    {options?.accounting_context === 'demo'
-      ? <p className="text-sm text-gray-600">Deployment accounting mode: {mode === 'test' ? 'Test / Sandbox' : 'Actual'}</p>
-      : options && <label className="block max-w-xs text-sm">Accounting mode<select aria-label="Accounting mode" value={mode} onChange={event => scopeChange(setSelectedMode, event.target.value)} className={field}><option value="actual">Actual</option><option value="test">Test / Sandbox</option></select></label>}
+    {options && options.accounting_context !== 'demo' && <label className="block max-w-xs text-sm">Accounting mode<select aria-label="Accounting mode" value={mode} onChange={event => scopeChange(setSelectedMode, event.target.value)} className={field}><option value="actual">Actual</option><option value="test">Test / Sandbox</option></select></label>}
     <button type="button" disabled={busy || !store} onClick={() => scopeChange(setHistory,!history)} className={secondary}>{history ? 'Back to workspace' : 'View history'}</button>
     <nav aria-label="Financial sections" className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">{[['subscriptions','Subscriptions'],['funding','Incentive Funding'],['settings','Settings']].map(([key, name]) => <button key={key} type="button" aria-current={!history && tab === key ? 'page' : undefined} disabled={busy} onClick={() => { if (history || tab !== key) { setHistory(false); scopeChange(setTab, key); } }} className={!history && tab === key ? primary : secondary}>{name}</button>)}</nav>
 

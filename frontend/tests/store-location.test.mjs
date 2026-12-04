@@ -51,5 +51,5 @@ test('Admin coordinate writes preserve zero and explicit confirmation without ac
   let body;
   t.mock.method(globalThis, 'fetch', async (url, options) => { if (url.endsWith('/csrf-cookie')) return new Response(null, { status: 204 }); body = JSON.parse(options.body); return json({}); });
   await createAdminStore({ store_name: 'DEMO Origin', address: 'Test', latitude: 0, longitude: 0, location_confirmed: true, is_demo: true, location_confirmed_at: 'spoof', store_id: 999 });
-  assert.deepEqual(body, { store_name: 'DEMO Origin', address: 'Test', latitude: 0, longitude: 0, location_confirmed: true, is_demo: true });
+  assert.deepEqual(body, { store_name: 'DEMO Origin', address: 'Test', latitude: 0, longitude: 0, location_confirmed: true });
 });

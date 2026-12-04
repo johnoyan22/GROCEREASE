@@ -62,6 +62,8 @@ class EmailVerificationFoundationTest extends TestCase
             'password' => 'ExamplePass123!',
             'password_confirmation' => 'ExamplePass123!',
             'agree_to_terms' => true,
+            'terms_version' => config('registration_policies.terms_version'),
+            'privacy_version' => config('registration_policies.privacy_version'),
             'email_verified_at' => now()->toDateTimeString(),
         ])
             ->assertStatus(422)

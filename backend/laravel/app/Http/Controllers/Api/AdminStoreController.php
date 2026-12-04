@@ -74,6 +74,7 @@ class AdminStoreController extends Controller
             'store_name' => $validated['store_name'],
             'address' => $validated['address'],
             'status' => Store::STATUS_ACTIVE,
+            'is_demo' => true,
         ]);
         $this->saveLogo($request, null, function ($logo) use ($store, $validated) {
             $store->forceFill($this->locationChanges($validated) + $logo)->save();
@@ -135,7 +136,7 @@ class AdminStoreController extends Controller
             'status' => ['prohibited'],
             ...StoreCoordinates::rules(),
             'location_confirmed' => ['required_with:latitude,longitude', 'boolean'],
-            'is_demo' => ['sometimes', 'boolean'],
+            'is_demo' => ['prohibited'],
             'logo' => ['nullable', Rule::prohibitedIf($request->boolean('remove_logo')), 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'mimetypes:image/jpeg,image/png,image/webp', 'max:2048', 'dimensions:max_width=3000,max_height=3000'],
             'remove_logo' => ['sometimes', 'boolean'],
         ];
@@ -199,9 +200,6 @@ class AdminStoreController extends Controller
                 throw ValidationException::withMessages(['location_confirmed' => 'Confirm the store location before saving coordinates.']);
             }
             $changes = ['latitude' => $lat, 'longitude' => $lng, 'location_confirmed_at' => $lat !== null && $lng !== null ? now() : null];
-        }
-        if (array_key_exists('is_demo', $input)) {
-            $changes['is_demo'] = $input['is_demo'];
         }
 
         return $changes;

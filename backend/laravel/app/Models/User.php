@@ -38,6 +38,9 @@ class User extends Authenticatable implements MustVerifyEmail
         'remember_token',
         'staff_approved_at',
         'staff_approved_by_user_id',
+        'terms_version',
+        'privacy_version',
+        'terms_accepted_at',
     ];
 
     /**
@@ -50,6 +53,7 @@ class User extends Authenticatable implements MustVerifyEmail
         return [
             'email_verified_at' => 'datetime',
             'staff_approved_at' => 'datetime',
+            'terms_accepted_at' => 'datetime',
             'password' => 'hashed',
         ];
     }

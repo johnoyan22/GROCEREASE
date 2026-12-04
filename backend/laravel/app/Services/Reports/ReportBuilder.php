@@ -505,7 +505,7 @@ class ReportBuilder
         $this->metric('Active stores', $active);
         $this->metric('Inactive stores', $inactive);
         $this->metric('Assigned staff accounts', $assigned);
-        $this->section('registered_stores', 'Registered stores', 'Current store and staff-assignment snapshot. Subscription state uses the deployment accounting mode ('.strtoupper($mode).') and the latest active bill.',
+        $this->section('registered_stores', 'Registered stores', 'Current store and staff assignments. Subscription status reflects the latest active bill.',
             $this->columns(['store' => 'Store', 'store_id' => 'Store ID', 'address' => 'Address', 'registered' => 'Registered (PH)', 'status' => 'Store status', 'assigned_staff' => 'Assigned staff', 'subscription' => 'Subscription status']), $rows);
     }
 

@@ -75,6 +75,10 @@ export async function login(credentials) {
   return data.user;
 }
 
+export function getRegistrationPolicies({ signal } = {}) {
+  return sendRequest('/public/registration-policies', { signal, cache: 'no-store' });
+}
+
 export async function register(details) {
   const xsrfToken = await getXsrfToken();
 
@@ -327,7 +331,7 @@ export function getAdminStores({ q = '', status = 'all', page = 1, signal } = {}
 }
 
 function storeDetails(details) {
-  return { store_name: details.store_name, address: details.address, ...Object.fromEntries(['latitude','longitude','location_confirmed','is_demo'].filter(key => Object.hasOwn(details,key)).map(key => [key,details[key]])) };
+  return { store_name: details.store_name, address: details.address, ...Object.fromEntries(['latitude','longitude','location_confirmed'].filter(key => Object.hasOwn(details,key)).map(key => [key,details[key]])) };
 }
 
 function storeBody(details, edit = false) {

@@ -152,10 +152,6 @@ export default function AdminLayout({ children }) {
           {children}
         </main>
 
-        <footer className="px-4 md:px-8 py-4 border-t border-slate-200 bg-white flex flex-wrap gap-2 justify-between items-center text-xs text-slate-400">
-          <p>© 2025 GrocerEase Grocery System. All rights reserved.</p>
-          <p>Version 1.0.0</p>
-        </footer>
       </div>
     </div>
   );

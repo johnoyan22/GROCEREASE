@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\CopPolicy;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 class AuthController extends Controller
 {
     public function login(Request $request)
@@ -41,6 +43,16 @@ class AuthController extends Controller
         ]);
     }
 
+    public function registrationPolicies(CopPolicy $policy)
+    {
+        return response()->json([
+            'terms_version' => config('registration_policies.terms_version'),
+            'privacy_version' => config('registration_policies.privacy_version'),
+            'privacy_contact' => config('registration_policies.privacy_contact'),
+            'cop' => $policy->current(),
+        ])->header('Cache-Control', 'no-store');
+    }
+
     public function register(Request $request)
     {
         $validated = $request->validate([
@@ -61,9 +73,15 @@ class AuthController extends Controller
             'address' => ['nullable', 'string', 'max:255'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'agree_to_terms' => ['required', 'accepted'],
+            'terms_version' => ['required', 'string', Rule::in([config('registration_policies.terms_version')])],
+            'privacy_version' => ['required', 'string', Rule::in([config('registration_policies.privacy_version')])],
+            'terms_accepted_at' => ['prohibited'],
             'role' => ['prohibited'],
             'role_id' => ['prohibited'],
             'email_verified_at' => ['prohibited'],
+        ], [
+            'terms_version.in' => 'The Terms of Service changed. Review the current terms and agree again.',
+            'privacy_version.in' => 'The Privacy Policy changed. Review the current policy and agree again.',
         ]);
 
         if (str_starts_with($validated['phone_number'], '09')) {
@@ -95,6 +113,11 @@ class AuthController extends Controller
             ]);
 
             $user->role()->associate($shopperRole);
+            $user->forceFill([
+                'terms_version' => $validated['terms_version'],
+                'privacy_version' => $validated['privacy_version'],
+                'terms_accepted_at' => now(),
+            ]);
             $user->save();
 
             $user->profile()->create([

@@ -69,6 +69,25 @@ class ReportSummariesTest extends TransactionTestCase
         $this->signIn($this->supervisor)->report('cop')->assertForbidden();
     }
 
+    public function test_admin_report_choices_expose_all_six_types_with_the_existing_store_scopes(): void
+    {
+        $this->signIn($this->admin);
+        $types = $this->getJson('/api/reports/options')->assertOk()->json('types');
+        $this->assertSame([
+            'financial' => 'optional', 'subscriptions' => 'optional', 'registered_stores' => 'platform',
+            'user_accounts' => 'platform', 'worker_incentives' => 'required', 'cop' => 'optional',
+        ], array_column($types, 'store_scope', 'id'));
+        foreach (['financial', 'subscriptions', 'worker_incentives', 'cop'] as $type) {
+            $storeId = $this->otherStore->store_id;
+            $report = $this->report($type, ['store_id' => $storeId])->assertCreated()->assertJsonPath('report.filters.store_id', $storeId)->json('report');
+            $this->get('/api/reports/'.$report['id'].'/csv')->assertOk();
+        }
+        $this->report('registered_stores', ['store_id' => $this->otherStore->store_id])->assertUnprocessable();
+        $this->travel(61)->seconds();
+        $this->report('worker_incentives')->assertUnprocessable();
+        $this->signIn($this->supervisor)->getJson('/api/reports/options')->assertOk()->assertJsonMissingPath('types.0.store_scope');
+    }
+
     public function test_worker_incentive_report_worker_filter_is_store_scoped(): void
     {
         $worker = Worker::create(['store_id' => $this->store->store_id, 'full_name' => 'Store A Worker', 'work_type' => 'picker_packer', 'created_by_user_id' => $this->admin->id]);

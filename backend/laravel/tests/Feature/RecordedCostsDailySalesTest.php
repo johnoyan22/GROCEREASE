@@ -186,10 +186,12 @@ class RecordedCostsDailySalesTest extends TransactionTestCase
         $this->get('/api/reports/'.$report['id'].'/pdf')->assertForbidden();
         $this->report('2026-10-20')->assertCreated()->assertJsonPath('report.metrics.0.value', 0);
         $this->signIn($this->admin);
-        $this->report('2026-10-20')->assertCreated()->assertJsonPath('report.sections.0.rows.0.store_id', $this->store->store_id);
+        $this->report('2026-10-20')->assertForbidden();
+        $this->getJson('/api/reports/'.$report['id'])->assertForbidden();
+        DB::table('staff_store_assignments')->where('user_id', $this->supervisor->id)->update(['store_id' => $this->store->store_id]);
+        $this->signIn($this->supervisor);
         DB::table('order_items')->where('order_id', $id)->update(['line_total_centavos' => 1]);
         $this->report('2026-10-20')->assertUnprocessable();
-        $this->getJson('/api/reports/'.$report['id'])->assertForbidden();
     }
 
     public function test_partial_allocations_legacy_snapshots_and_invalid_evidence_have_explicit_completeness(): void
@@ -219,6 +221,7 @@ class RecordedCostsDailySalesTest extends TransactionTestCase
         $this->signIn($this->supervisor)->postJson($this->path('pickup-verification'), $this->identity($credential))->assertOk();
         $this->putJson($this->path('handover'), ['physically_handed_over' => true])->assertOk();
         $firstStore = $this->store;
+        $firstSupervisor = $this->supervisor;
         $this->store = $this->otherStore; $this->supervisor = $this->foreign;
         $this->store->forceFill(['operating_hours' => array_fill(1, 7, ['opens_at' => '00:00', 'closes_at' => '23:59'])])->save();
         $this->inventoryWorker = $this->account('inventory_worker', $this->store, $this->admin);
@@ -227,12 +230,16 @@ class RecordedCostsDailySalesTest extends TransactionTestCase
         $this->signIn($this->supervisor)->postJson($this->path('pickup-verification'), $this->identity($credential))->assertOk();
         $this->putJson($this->path('handover'), ['physically_handed_over' => true])->assertOk();
         $this->signIn($this->admin);
-        $this->report('2026-10-20')->assertCreated()->assertJsonPath('report.metrics.1.value', 3000)->assertJsonPath('report.sections.0.rows.0.date', '2026-10-20');
-        $this->report('2026-10-21')->assertCreated()->assertJsonPath('report.metrics.1.value', 5000)->assertJsonPath('report.sections.0.rows.0.date', '2026-10-21');
-        $all = $this->report('2026-10-20', '2026-10-21')->assertCreated()->json('report');
-        $this->assertSame(8000, $this->metric($all, 'Merchandise sales')); $this->assertCount(2, $all['sections'][0]['rows']);
-        $this->report('2026-10-20', '2026-10-21', ['store_id' => $firstStore->store_id])->assertCreated()->assertJsonPath('report.metrics.1.value', 3000);
-        $this->signIn($this->supervisor)->report('2026-10-20', '2026-10-21')->assertCreated()->assertJsonPath('report.metrics.1.value', 5000);
+        $this->report('2026-10-20', '2026-10-21')->assertForbidden();
+        $all = app(\App\Services\Reports\DailySales::class)->build(['from' => '2026-10-20', 'until' => '2026-10-21', 'mode' => 'all', 'store_id' => null]);
+        $this->assertSame(8000, $this->metric($all, 'Total sales'));
+        $rows = $all['sections'][0]['rows'];
+        $this->assertSame(['2026-10-20', '2026-10-21'], array_column($rows, 'date'));
+        $this->assertSame([$firstStore->store_id, $this->otherStore->store_id], array_column($rows, 'store_id'));
+        $this->signIn($firstSupervisor)->report('2026-10-20', '2026-10-21')->assertCreated()
+            ->assertJsonPath('report.metrics.1.value', 3000)->assertJsonPath('report.sections.0.rows.0.date', '2026-10-20');
+        $this->signIn($this->supervisor)->report('2026-10-20', '2026-10-21')->assertCreated()
+            ->assertJsonPath('report.metrics.1.value', 5000)->assertJsonPath('report.sections.0.rows.0.date', '2026-10-21');
         $this->supervisor->forceFill(['account_status' => 'inactive'])->save();
         $this->report('2026-10-20')->assertForbidden();
     }

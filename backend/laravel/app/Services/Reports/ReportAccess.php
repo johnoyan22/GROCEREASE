@@ -11,6 +11,8 @@ use Illuminate\Validation\Rule;
 
 class ReportAccess
 {
+    private const STORE_FILTER_TYPES = ['financial', 'subscriptions', 'worker_incentives', 'cop'];
+
     public const TYPES = [
         'current_stock' => ['Current Stock Summary', false, ['inventory_worker', 'supervisor']],
         'batches' => ['Batches and Expiry', false, ['inventory_worker', 'supervisor']],
@@ -50,7 +52,12 @@ class ReportAccess
         $today = CarbonImmutable::now('Asia/Manila');
         $types = [];
         foreach (self::TYPES as $id => [$label, $period, $roles]) {
-            if (in_array($context['role'], $roles, true)) $types[] = ['id' => $id, 'label' => $label, 'period' => $period];
+            if (!in_array($context['role'], $roles, true)) continue;
+            $type = ['id' => $id, 'label' => $label, 'period' => $period];
+            if ($context['role'] === 'admin') {
+                $type['store_scope'] = $id === 'worker_incentives' ? 'required' : (in_array($id, self::STORE_FILTER_TYPES, true) ? 'optional' : 'platform');
+            }
+            $types[] = $type;
         }
         return ['types' => $types, 'from' => $today->startOfMonth()->format('Y-m-d'), 'until' => $today->format('Y-m-d'),
             'accounting_mode' => app(\App\Services\AccountingContext::class)->mode(),
@@ -79,7 +86,7 @@ class ReportAccess
         [$label, $period, $roles] = self::TYPES[$input['type']];
         abort_unless(in_array($context['role'], $roles, true), 403, 'This report is not available to your role.');
         if (!$period) abort_if(isset($input['from']) || isset($input['until']), 422, 'Current snapshots do not accept historical dates.');
-        $storeScoped = in_array($input['type'], ['financial', 'subscriptions', 'worker_incentives', 'cop'], true);
+        $storeScoped = in_array($input['type'], self::STORE_FILTER_TYPES, true);
         abort_if(isset($input['store_id']) && !$storeScoped, 422, 'Store selection is not applicable to this report.');
         $today = CarbonImmutable::now('Asia/Manila');
         $filters = ['type' => $input['type'], 'store_id' => $context['role'] === 'admin' ? ($input['store_id'] ?? null) : $context['store_id']];

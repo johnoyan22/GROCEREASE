@@ -55,6 +55,7 @@ use App\Http\Controllers\Api\CopMonitoringController;
 use App\Http\Controllers\Api\TransactionRecordsController;
 
 Route::post('/login', [AuthController::class, 'login']);
+Route::get('/public/registration-policies', [AuthController::class, 'registrationPolicies'])->middleware('throttle:60,1,registration-policies:');
 Route::post('/register', [AuthController::class, 'register'])
     ->middleware('throttle:6,1,registration:');
 Route::post('/logout', [AuthController::class, 'logout'])

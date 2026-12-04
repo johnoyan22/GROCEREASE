@@ -14,7 +14,7 @@ export default function StoreManagement() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
-  const { stores, summary, pagination, accountingMode, loading, error, errorStatus, reload } = useAdminStores({ q: search, status, page });
+  const { stores, summary, pagination, loading, error, errorStatus, reload } = useAdminStores({ q: search, status, page });
   const [action, setAction] = useState(null);
   const [success, setSuccess] = useState('');
   const [pickupStore, setPickupStore] = useState(null);
@@ -50,7 +50,6 @@ export default function StoreManagement() {
       {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"><p>{error}</p>{errorStatus === 401 ? <Link to="/login" className="mt-2 inline-block underline">Sign in again</Link> : <button type="button" onClick={reload} className="mt-2 font-semibold underline">Retry</button>}</div>}
       {!loading && !error && <>
         <div className="grid gap-4 sm:grid-cols-3">{[['Registered stores', summary.registered], ['Active stores', summary.active], ['Inactive stores', summary.inactive]].map(([label, count]) => <div key={label} className="rounded-xl border border-slate-200 bg-white p-4"><p className="text-xs font-medium text-slate-500">{label}</p><p className="mt-1 text-2xl font-bold text-slate-800">{count}</p></div>)}</div>
-        <p className="text-xs text-slate-500">Subscription status reflects the current {accountingMode === 'test' ? 'Test / Sandbox' : 'Actual'} accounting mode.</p>
         <section aria-label="Registered stores" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="grid gap-3 border-b border-slate-100 p-5 sm:grid-cols-[minmax(180px,1fr)_180px_auto]">
             <input aria-label="Search stores" type="search" maxLength="80" placeholder="Search store name, address, or ID" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} className="rounded-lg border border-slate-200 px-3 py-2.5 text-sm" />
@@ -60,7 +59,7 @@ export default function StoreManagement() {
           <RecordTable columns={['Store', 'Branch / location', 'Status', 'Actions']} caption="Store records" minWidth={600}>
                 {stores.map((store) => <tr key={store.store_id} className="hover:bg-slate-50/70">
                   <td className="py-4 pr-4"><div className="flex items-center gap-3"><StoreLogo store={store} className="h-10 w-10" /><div className="min-w-0"><p className="max-w-64 break-words font-semibold">{store.store_name}</p><p className="mt-1 text-xs text-slate-400">Store #{store.store_id}</p></div></div></td>
-                  <td className="max-w-72 break-words py-4 pr-4 text-slate-600">{store.address}<p className="mt-1 text-xs">{store.location_ready ? 'Map location confirmed' : 'Location needed for nearby discovery'}{store.is_demo ? ' · Demo store' : ''}</p></td>
+                  <td className="max-w-72 break-words py-4 pr-4 text-slate-600">{store.address}<p className="mt-1 text-xs">{store.location_ready ? 'Map location confirmed' : 'Location needed for nearby discovery'}</p></td>
                   <td className="py-4 pr-4"><StatusBadge status={store.status} /></td>
                   <td><div className="flex flex-wrap gap-2"><button type="button" onClick={() => setPickupStore(store)} className="rounded-lg border border-green-700 px-3 py-2 text-xs text-green-800">View details</button><button type="button" onClick={() => openAction('edit', store)} aria-label={`Edit ${store.store_name} (store ${store.store_id})`} className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold">Edit</button><button type="button" onClick={() => openAction('status', store)} aria-label={`${store.status === 'active' ? 'Deactivate' : 'Reactivate'} ${store.store_name} (store ${store.store_id})`} className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold">{store.status === 'active' ? 'Deactivate' : 'Reactivate'}</button></div></td>
                 </tr>)}

@@ -12,7 +12,7 @@ export default function StoreActionDialog({ action, onClose, onSave }) {
   const store = action.store;
   const changingStatus = action.mode === 'status';
   const deactivating = changingStatus && store.status === 'active';
-  const [form, setForm] = useState({ store_name: store?.store_name ?? '', address: store?.address ?? '', latitude: store?.latitude ?? '', longitude: store?.longitude ?? '', location_confirmed: store?.location_ready === true, is_demo: store?.is_demo ?? true });
+  const [form, setForm] = useState({ store_name: store?.store_name ?? '', address: store?.address ?? '', latitude: store?.latitude ?? '', longitude: store?.longitude ?? '', location_confirmed: store?.location_ready === true });
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState('');
   const [errors, setErrors] = useState({});
@@ -39,7 +39,7 @@ export default function StoreActionDialog({ action, onClose, onSave }) {
     try {
       await onSave(changingStatus
         ? { status: deactivating ? 'inactive' : 'active' }
-        : { store_name: form.store_name.trim(), address: form.address.trim(), latitude: form.latitude === '' ? null : form.latitude, longitude: form.longitude === '' ? null : form.longitude, location_confirmed: form.location_confirmed, is_demo: form.is_demo, ...(logo ? { logo } : {}), ...(removeLogo ? { remove_logo:true } : {}) });
+        : { store_name: form.store_name.trim(), address: form.address.trim(), latitude: form.latitude === '' ? null : form.latitude, longitude: form.longitude === '' ? null : form.longitude, location_confirmed: form.location_confirmed, ...(logo ? { logo } : {}), ...(removeLogo ? { remove_logo:true } : {}) });
     } catch (error) {
       setErrorStatus(error.status);
       setErrors(error.errors || {});
@@ -103,7 +103,6 @@ export default function StoreActionDialog({ action, onClose, onSave }) {
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={saving} checked={form.location_confirmed} onChange={e => setForm(current => ({ ...current, location_confirmed: e.target.checked }))} />I confirm this store location</label>
             {['latitude','longitude','location_confirmed'].map(key => errors[key] && <p key={key} className="text-xs text-red-700">{errors[key][0]}</p>)}
           </section>
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={saving} checked={form.is_demo} onChange={e => setForm(current => ({ ...current, is_demo: e.target.checked }))} />Demonstration store</label>
           <p className="text-xs text-slate-500">Unlocated stores remain available for manual selection. Nearby discovery includes only confirmed store locations.</p>
         </>}
         <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">

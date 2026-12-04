@@ -6,6 +6,7 @@ use App\Models\Profile;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -68,7 +69,31 @@ class AuthenticationRegressionTest extends TestCase
             'password' => 'ExamplePass123!',
             'password_confirmation' => 'ExamplePass123!',
             'agree_to_terms' => true,
+            'terms_version' => config('registration_policies.terms_version'),
+            'privacy_version' => config('registration_policies.privacy_version'),
         ], $overrides);
+    }
+
+    public function test_policies_are_public_and_registration_records_current_explicit_acceptance(): void
+    {
+        $existing = $this->createAccount();
+        DB::table('cop_policy_versions')->where('id', DB::table('cop_policy')->value('version_id'))
+            ->update(['maximum_centavos' => 123456, 'temporary_threshold' => 3, 'temporary_days' => 14, 'permanent_threshold' => 5]);
+        $this->getJson('/api/public/registration-policies')->assertOk()->assertJsonPath('cop.maximum_centavos', 123456)
+            ->assertJsonPath('cop.temporary_threshold', 3)->assertJsonPath('cop.temporary_days', 14)->assertJsonPath('cop.permanent_threshold', 5)
+            ->assertJsonPath('terms_version', config('registration_policies.terms_version'));
+        $this->postJson('/api/register', $this->registrationData(['agree_to_terms' => false]))->assertUnprocessable()->assertJsonValidationErrors('agree_to_terms');
+        $this->postJson('/api/register', $this->registrationData(['terms_version' => 'old']))->assertUnprocessable()->assertJsonValidationErrors('terms_version');
+        $this->postJson('/api/register', $this->registrationData(['privacy_version' => 'old', 'terms_accepted_at' => '2025-01-01']))->assertUnprocessable()
+            ->assertJsonValidationErrors(['privacy_version', 'terms_accepted_at']);
+        $this->assertDatabaseCount('users', 1);
+        $this->postJson('/api/register', $this->registrationData(['phone_number' => '+639900000002']))->assertCreated();
+        $created = User::where('email', $this->registrationData()['email'])->firstOrFail();
+        $this->assertSame(config('registration_policies.terms_version'), $created->terms_version);
+        $this->assertSame(config('registration_policies.privacy_version'), $created->privacy_version);
+        $this->assertNotNull($created->terms_accepted_at);
+        $this->assertNull($existing->fresh()->terms_accepted_at);
+        $this->assertNull($existing->fresh()->terms_version);
     }
 
     private function createAccount(string $roleSlug = 'shopper'): User

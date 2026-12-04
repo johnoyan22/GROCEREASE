@@ -58,7 +58,7 @@ try {
           if (path.endsWith('/public/stores/nearby')) { assert.deepEqual(Object.keys(body).sort(), ['latitude', 'longitude']); return json({ radius_m: radius, stores: candidates, has_more: false }); }
           if (path.endsWith('/login')) return json({ user: user() });
           if (path.endsWith('/shopper/selected-store')) { const store=stores.find(s => s.store_id === body.store_id && s.status === 'active');return store ? json({store}) : json({message:'Store unavailable'},404); }
-          if (path === '/api/admin/stores') { const store = { ...body, logo_url:body.logo?'/api/public/stores/99/logo?v=aaa':null, store_id: 99, status: 'active', assigned_staff_count: 0, location_ready: true }; stores.push(store); return json({ store, message: 'Store created.' }, 201); }
+          if (path === '/api/admin/stores') { const store = { ...body, logo_url:body.logo?'/api/public/stores/99/logo?v=aaa':null, store_id: 99, status: 'active', assigned_staff_count: 0, location_ready: true, is_demo: true }; stores.push(store); return json({ store, message: 'Store created.' }, 201); }
           if(path==='/api/admin/stores/99'){
             if(rejectLogo){rejectLogo=false;return json({message:'Logo rejected; original retained.',errors:{logo:['Choose an image under 2 MB.']}},422);}
             assert.equal(body._method,'PUT');const store=stores.find(s=>s.store_id===99);store.logo_url=body.remove_logo==='1'?null:'/api/public/stores/99/logo?v=bbb';return json({store,message:'Store details saved.'});
@@ -78,7 +78,14 @@ try {
         }
         if (/\/public\/stores\/\d+$/.test(path)) { const store=stores.find(s => s.store_id === Number(path.split('/').at(-1)) && s.status === 'active');return store ? json({store}) : json({message:'Store unavailable'},404); }
         if (path === '/api/shopper/stores') return json({ stores: stores.filter(s=>s.status==='active') });
-        if (path === '/api/admin/stores') return json({ stores });
+        if (path === '/api/admin/stores') {
+          const query = (url.searchParams.get('q') || '').toLowerCase();
+          const page = Number(url.searchParams.get('page') || 1);
+          const rows = stores.filter(store => (store.store_name + store.address).toLowerCase().includes(query))
+            .sort((left, right) => left.store_name.localeCompare(right.store_name));
+          return json({ stores: rows.slice((page - 1) * 10, page * 10), summary: { registered: stores.length, active: stores.filter(store => store.status === 'active').length },
+            pagination: { total: rows.length, current_page: page, per_page: 10, last_page: Math.max(1, Math.ceil(rows.length / 10)) }, accounting_mode: 'test' });
+        }
         if (path.endsWith('/products')) {
           const id = Number(path.split('/')[4]);
           return json({ store: stores.find(s => s.store_id === id), products: [{ store_id: id, product_id: id * 10, store_inventory_id: id * 10, product_name: 'Fixture product', category: 'Staples', size: '1 piece', selling_price: '10.00', max_per_order: 10, available_stock: 20, stock_version: 1 }] });
@@ -258,6 +265,7 @@ try {
         await page.evaluate(() => sessionStorage.removeItem('fixture-no-webgl'));
         role = 'admin'; await page.goto(origin + '/admin/stores');
         await page.getByRole('button', { name: 'Create Store', exact: true }).click();
+        assert.equal(await page.getByRole('checkbox', { name: 'Demonstration Store', exact: true }).count(), 0);
         await page.getByLabel('Store name', { exact: true }).fill('DEMO Origin'); await page.getByLabel('Store address', { exact: true }).fill('Zero-coordinate test fixture');
         await page.getByLabel('Store logo (optional)',{exact:true}).setInputFiles({name:'store.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=','base64')});
         assert.ok((await page.getByRole('region',{name:'Store logo',exact:true}).locator('img').getAttribute('src')).startsWith('blob:'));
@@ -273,7 +281,8 @@ try {
         await page.getByRole('button', { name: 'Create store', exact: true }).click();
         await page.getByText('Store created.', { exact: true }).waitFor();
         const saved = writes.find(w => w.path === '/api/admin/stores').body;
-        assert.equal(Number(saved.latitude), 0); assert.equal(Number(saved.longitude), 0); assert.equal(saved.location_confirmed,'1'); assert.equal(saved.is_demo,'1'); assert.equal(saved.location_confirmed_at, undefined);
+        assert.equal(Number(saved.latitude), 0); assert.equal(Number(saved.longitude), 0); assert.equal(saved.location_confirmed,'1'); assert.equal(saved.is_demo, undefined); assert.equal(saved.location_confirmed_at, undefined);
+        await page.getByRole('searchbox', { name: 'Search stores' }).fill('DEMO Origin');
         await page.getByRole('button',{name:'Edit DEMO Origin (store 99)',exact:true}).click();
         const upload=page.getByLabel('Store logo (optional)',{exact:true});
         await upload.setInputFiles({name:'replacement.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=','base64')});

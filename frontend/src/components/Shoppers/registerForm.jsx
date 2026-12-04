@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { User, Mail, Lock, Phone, MapPin } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { register } from '../../services/api';
+import { getRegistrationPolicies, register } from '../../services/api';
+import RegistrationPolicyDialog from './RegistrationPolicyDialog';
 
 function RegisterForm() {
   const [formData, setFormData] = useState({
@@ -17,7 +18,31 @@ function RegisterForm() {
 
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [policies, setPolicies] = useState(null);
+  const [policyError, setPolicyError] = useState('');
+  const [policyRevision, setPolicyRevision] = useState(0);
+  const [openPolicy, setOpenPolicy] = useState(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getRegistrationPolicies({ signal: controller.signal }).then(result => {
+      if (controller.signal.aborted) return;
+      if (!result.terms_version || !result.privacy_version ||
+        !['maximum_centavos', 'temporary_threshold', 'temporary_days', 'permanent_threshold'].every(field => Number.isSafeInteger(result.cop?.[field]))) {
+        throw new Error('The current registration policies are unavailable.');
+      }
+      setPolicies(result);
+    }).catch(error => { if (!controller.signal.aborted) setPolicyError(error.message); });
+    return () => controller.abort();
+  }, [policyRevision]);
+
+  function reloadPolicies() {
+    setPolicies(null);
+    setPolicyError('');
+    setPolicyRevision(revision => revision + 1);
+    setFormData(current => ({ ...current, agreeToTerms: false }));
+  }
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -30,7 +55,7 @@ function RegisterForm() {
   const handleRegister = async (e) => {
     e.preventDefault();
 
-    if (isSubmitting) {
+    if (isSubmitting || !policies || !formData.agreeToTerms) {
       return;
     }
 
@@ -53,6 +78,8 @@ function RegisterForm() {
         password: formData.password,
         password_confirmation: formData.confirmPassword,
         agree_to_terms: formData.agreeToTerms,
+        terms_version: policies.terms_version,
+        privacy_version: policies.privacy_version,
       });
 
       navigate('/verify-email', {
@@ -65,6 +92,7 @@ function RegisterForm() {
         },
       });
     } catch (error) {
+      if (error.errors?.terms_version || error.errors?.privacy_version) reloadPolicies();
       setErrorMessage(
         error.message || 'Registration failed. Please try again.'
       );
@@ -239,18 +267,23 @@ function RegisterForm() {
               name="agreeToTerms"
               id="terms"
               checked={formData.agreeToTerms}
+              disabled={!policies}
               onChange={handleChange}
               className="mt-1 h-4 w-4 shrink-0 accent-[#006e00] rounded border-gray-300"
               required
             />
-            <label htmlFor="terms" className="text-[11px] text-gray-600">
-              I agree to the <a href="#" className="text-[#006e00] font-bold hover:underline">Terms of Service</a> and <a href="#" className="text-[#006e00] font-bold hover:underline">Privacy Policy</a>
-            </label>
+            <label htmlFor="terms" className="text-sm text-gray-700">I agree to the Terms of Service and acknowledge the Privacy Policy.</label>
           </div>
+          <div className="flex flex-wrap gap-x-4 text-sm font-semibold text-green-800">
+            <button type="button" aria-haspopup="dialog" onClick={() => setOpenPolicy('terms')} className="min-h-9 underline focus-visible:outline-2">Terms of Service</button>
+            <button type="button" aria-haspopup="dialog" onClick={() => setOpenPolicy('privacy')} className="min-h-9 underline focus-visible:outline-2">Privacy Policy</button>
+          </div>
+          {!policies && (policyError ? <p role="alert" className="text-sm text-red-700">{policyError} <button type="button" onClick={reloadPolicies} className="underline">Retry policies</button></p>
+            : <p role="status" className="text-sm text-gray-600">Loading current registration policies…</p>)}
 
           {/* Submit Button */}
           <button
-            disabled={isSubmitting}
+            disabled={isSubmitting || !policies}
             type="submit"
             className="w-full bg-[#006e00] hover:bg-[#005400] text-white font-bold py-3 px-4 rounded-lg transition duration-150 text-xs shadow-sm mt-2 disabled:opacity-60"
           >
@@ -264,6 +297,7 @@ function RegisterForm() {
           Already have an account? <Link to="/login" className="text-[#006e00] font-bold hover:underline">Login</Link>
         </p>
       </div>
+      {openPolicy && <RegistrationPolicyDialog kind={openPolicy} policies={policies} loading={!policyError} error={policyError} onRetry={reloadPolicies} onClose={() => setOpenPolicy(null)} />}
     </div>
   );
 }

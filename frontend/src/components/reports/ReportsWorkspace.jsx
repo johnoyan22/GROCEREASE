@@ -9,9 +9,9 @@ const button = 'rounded-lg bg-green-700 px-4 py-2.5 text-sm font-semibold text-w
 const time = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' });
 const display = (value, format) => value === null && format === 'money' ? 'Unavailable' : format === 'money' ? formatCentavos(value) : String(value ?? '');
 
-export default function ReportsWorkspace(props) { return <ReportWorkspace key={props.role+':'+(props.initialType ?? '')} {...props} />; }
+export default function ReportsWorkspace(props) { return <ReportWorkspace key={props.role+':'+(props.initialType ?? '')+':'+(props.adminScope?.storeId ?? '')} {...props} />; }
 
-function ReportWorkspace({ role, initialType }) {
+function ReportWorkspace({ role, initialType, adminScope }) {
   const [options, setOptions] = useState(null), [filters, setFilters] = useState(null);
   const [report, setReport] = useState(null), [reportKey, setReportKey] = useState('');
   const [pages, setPages] = useState({}), [pending, setPending] = useState(false), [exporting, setExporting] = useState(false);
@@ -22,12 +22,15 @@ function ReportWorkspace({ role, initialType }) {
     const controller = new AbortController();
     getReportOptions({ signal: controller.signal }).then(result => {
       if (!active.current) return;
-      if (!Array.isArray(result.types) || result.types.length === 0) throw new Error('Report options are unavailable.');
-      const first = result.types.some(type => type.id === initialType) ? initialType : result.types[0].id;
-      setOptions(result); setFilters({ type: first, from: result.from, until: result.until, store_id: '', worker_id: '', search: '', status: 'all', account_role: 'all', worker_status: 'all', settlement: 'all', include_profit: false, mode: result.accounting_mode ?? 'actual' });
+      const types = result.types?.filter(type => !adminScope || (adminScope.storeId
+        ? type.store_scope === 'required' || type.store_scope === 'optional'
+        : type.store_scope !== 'required'));
+      if (!types?.length) throw new Error('Report options are unavailable.');
+      const first = types.some(type => type.id === initialType) ? initialType : types[0].id;
+      setOptions({ ...result, types }); setFilters({ type: first, from: result.from, until: result.until, store_id: adminScope?.storeId ?? '', worker_id: '', search: '', status: 'all', account_role: 'all', worker_status: 'all', settlement: 'all', include_profit: false, mode: result.accounting_mode ?? 'actual' });
     }).catch(failure => { if (active.current && failure.name !== 'AbortError') setError(failure.message); });
     return () => { active.current = false; controller.abort(); operation.current?.abort(); };
-  }, [initialType, role, version]);
+  }, [adminScope, initialType, role, version]);
   useEffect(function () {
     if (!report) return;
     const timer = setTimeout(() => setExpired(true), Math.max(0, Date.parse(report.expires_at) - Date.now()));
@@ -118,7 +121,7 @@ function ReportWorkspace({ role, initialType }) {
     setFilters(current => ({ ...current, from: day, until: day }));
   }
   return <div className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
-    <div><h1 className="text-2xl font-bold">Reports</h1>{options?.store && <p className="mt-2 text-sm font-semibold">{options.store.store_name}</p>}</div>
+    {!adminScope && <div><h1 className="text-2xl font-bold">Reports</h1>{options?.store && <p className="mt-2 text-sm font-semibold">{options.store.store_name}</p>}</div>}
     {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     {!options && !error && <p role="status">Loading report options...</p>}
     {!options && error && <button type="button" onClick={() => { setError(''); setVersion(value => value + 1); }} className={button}>Retry report options</button>}
@@ -127,7 +130,7 @@ function ReportWorkspace({ role, initialType }) {
         <label className="text-sm">Report type<select aria-label="Report type" value={filters.type} onChange={event => change('type', event.target.value)} className={field}>{options.types.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
         {type?.period && <label className="text-sm">From<input aria-label="Report from date" required type="date" value={filters.from} onChange={event => change('from', event.target.value)} className={field} /></label>}
         {type?.period && <label className="text-sm">Until<input aria-label="Report until date" required type="date" min={filters.from} value={filters.until} onChange={event => change('until', event.target.value)} className={field} /></label>}
-        {role === 'admin' && storeScoped && <ReportStorePicker value={filters.store_id} onChange={value => change('store_id', value)} />}
+        {role === 'admin' && storeScoped && !adminScope && <ReportStorePicker value={filters.store_id} onChange={value => change('store_id', value)} />}
         {filters.type === 'worker_incentives' && <ReportWorkerPicker role={role} store={role === 'admin' ? filters.store_id : options.store?.store_id} mode={filters.mode} demo={options.accounting_context === 'demo'} value={filters.worker_id} onChange={value => change('worker_id', value)} />}
         {searchable && <label className="text-sm">{searchLabel}<input aria-label="Report search" type="search" maxLength="100" value={filters.search} onChange={event => change('search', event.target.value)} className={field} /></label>}
         {statusOptions.length > 0 && <label className="text-sm">Status<select aria-label="Report status" value={filters.status} onChange={event => change('status', event.target.value)} className={field}>{statusOptions.map(status => <option key={status} value={status}>{status === 'expiring_30' ? 'Expiring within 30 days' : status.replaceAll('_', ' ')}</option>)}</select></label>}
@@ -137,7 +140,7 @@ function ReportWorkspace({ role, initialType }) {
           <label className="text-sm">Settlement<select aria-label="Incentive settlement filter" value={filters.settlement} onChange={event => change('settlement', event.target.value)} className={field}>{['all', 'unpaid', 'paid'].map(value => <option key={value} value={value}>{value}</option>)}</select></label>
         </>}
         {modeScoped && options.accounting_context !== 'demo' && <label className="text-sm">Accounting mode<select aria-label="Accounting mode" value={filters.mode} onChange={event => change('mode', event.target.value)} className={field}><option value="actual">Actual</option><option value="test">Test / Sandbox</option></select></label>}
-        {modeScoped && options.accounting_context === 'demo' && <p className="self-end text-sm text-gray-600">Deployment accounting mode: {options.accounting_mode === 'test' ? 'Test / Sandbox' : 'Actual'}</p>}
+        {role !== 'admin' && modeScoped && options.accounting_context === 'demo' && <p className="self-end text-sm text-gray-600">Deployment accounting mode: {options.accounting_mode === 'test' ? 'Test / Sandbox' : 'Actual'}</p>}
       </fieldset>
       {filters.type !== 'daily_sales' && <p className="mt-4 text-xs text-gray-600">{type?.period ? 'Philippine dates. Maximum 93 days.' : 'Current snapshot.'}</p>}
       {filters.type === 'daily_sales' && <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={filters.include_profit} disabled={exporting} onChange={event => change('include_profit', event.target.checked)} />Include costs and estimated gross profit</label>}
