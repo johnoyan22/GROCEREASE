@@ -26,22 +26,18 @@ try {
     await page.goto(origin + '/');
     await page.getByText('Tap the map or drag the blue pin to set your location.', { exact: true }).waitFor({ timeout: 30000 });
     await page.getByRole('region', { name: 'Shop by category', exact: true }).scrollIntoViewIfNeeded();
-    await page.waitForFunction(() => {
-      const images = [...document.querySelectorAll('#categories img')];
-      return images.length > 0 && images.every(img => img.complete && img.naturalWidth > 0);
-    });
-    // Visit every lazy image before a full-page capture so offscreen cards are painted.
-    for (const image of await page.locator('#categories img').all()) {
-      await image.scrollIntoViewIfNeeded(); await image.evaluate(img => img.decode());
-    }
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.getByText('Loading categories…', { exact: true }).waitFor({ state: 'hidden' });
+    assert.equal(await page.getByText('Categories could not be loaded.', { exact: true }).count(), 0);
+    const images = await page.locator('#categories li:not([aria-hidden]) img, #about img').all();
+    for (const image of images) await image.evaluate(img => { img.loading = 'eager'; return img.decode(); });
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     assert.ok(tiles > 0, 'The immediate landing map must load real map tiles.');
     assert.equal(await page.getByRole('button', { name: 'Choose on map', exact: true }).count(), 0);
     assert.equal(await page.getByLabel('Latitude', { exact: true }).count(), 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), true);
     await page.screenshot({ path: output + width + '.png', fullPage: true });
     assert.deepEqual(mutations, []); assert.deepEqual(errors, []);
-    console.log('PASS: immediate live landing map, ' + tiles + ' real tile loads, live catalog photos and mobile fit at ' + width + 'px.');
+    console.log('PASS: live landing map, ' + tiles + ' real tile loads, ' + (images.length - 1) + ' available catalog photos and layout at ' + width + 'px.');
     await page.close(); page = null;
   }
 } catch (error) {
