@@ -22,12 +22,11 @@ Route::prefix('public/stores')->middleware('throttle:60,1,store-discovery:')->co
 });
 
 
-foreach (['admin','supervisor'] as $cashierRole) Route::prefix($cashierRole.'/cashiers')->middleware(['auth:sanctum','role:'.$cashierRole])->controller(\App\Http\Controllers\Api\CashierController::class)->group(function () {
+Route::prefix('supervisor/cashiers')->middleware(['auth:sanctum', 'role:supervisor'])->controller(\App\Http\Controllers\Api\CashierController::class)->group(function () {
     Route::get('', 'index');
+    Route::post('', 'store')->middleware('throttle:30,1,cashier-write:');
     Route::put('{cashier}', 'update')->whereNumber('cashier')->middleware('throttle:30,1,cashier-write:');
 });
-Route::post('/supervisor/cashiers', [\App\Http\Controllers\Api\CashierController::class, 'store'])
-    ->middleware(['auth:sanctum','role:supervisor','throttle:30,1,cashier-write:']);
 
 Route::get('/dashboard/summary', [DashboardController::class, 'summary'])
     ->middleware(['auth:sanctum', 'role:shopper,inventory_worker,supervisor,admin']);
@@ -121,8 +120,6 @@ Route::put('/admin/password', [ShopperProfileController::class, 'updatePassword'
 
 Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
     Route::get('/admin/roles', [\App\Http\Controllers\Api\RoleManagementController::class,'index']);
-    Route::get('/admin/preparation-personnel', [WorkerController::class, 'adminIndex']);
-    Route::put('/admin/stores/{store}/preparation-personnel/{worker}', [WorkerController::class, 'adminUpdate'])->whereNumber(['store', 'worker']);
     Route::put('/admin/roles/accounts/{user}', [\App\Http\Controllers\Api\RoleManagementController::class,'update'])->whereNumber('user')->middleware('throttle:20,1,role-assignment:');
     Route::prefix('admin/worker-incentives')->controller(\App\Http\Controllers\Api\WorkerIncentiveController::class)->middleware('throttle:90,1,worker-incentive-read:')->group(function () {
         Route::get('options', 'options');

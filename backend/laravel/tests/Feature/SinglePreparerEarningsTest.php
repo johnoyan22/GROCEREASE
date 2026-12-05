@@ -103,29 +103,6 @@ class SinglePreparerEarningsTest extends TransactionTestCase
         $this->assertSame([33, 33, 34, 33, 33, 34], $shares);
     }
 
-    public function test_admin_personnel_searches_beyond_the_first_page_and_writes_only_to_its_target_store(): void
-    {
-        $store = $this->store->store_id;
-        $base = '/api/admin/stores/'.$store.'/preparation-personnel';
-        $count = DB::table('users')->count();
-        foreach (range(1, 16) as $number) {
-            Worker::create(['store_id' => $store, 'full_name' => sprintf('Worker %02d', $number), 'work_type' => 'picker_packer', 'created_by_user_id' => $this->supervisor->id]);
-        }
-        $payload = ['full_name' => 'Zeta Long-Name Picker/Packer', 'work_type' => 'picker_packer'];
-        $this->signIn($this->admin)->postJson($base, $payload)->assertNotFound();
-        $this->postJson('/api/supervisor/workers', $payload)->assertForbidden();
-        $new = $this->signIn($this->supervisor)->postJson('/api/supervisor/workers', $payload)->assertCreated()->json('worker.worker_id');
-        $this->assertSame($count, DB::table('users')->count());
-        $list = '/api/admin/preparation-personnel';
-        $this->signIn($this->admin)->getJson($list.'?page=2')->assertOk()->assertJsonPath('records.total', 17)->assertJsonCount(2, 'records.data');
-        $this->getJson($list.'?q=Zeta&store_id='.$store)->assertOk()->assertJsonPath('records.total', 1)->assertJsonPath('records.data.0.worker_id', $new);
-        $update = ['full_name' => 'Zeta Long-Name Picker/Packer', 'work_type' => 'picker_packer', 'status' => 'inactive'];
-        $this->putJson('/api/admin/stores/'.$this->otherStore->store_id.'/preparation-personnel/'.$new, $update)->assertNotFound();
-        $this->putJson($base.'/'.$new, $update)->assertOk();
-        $this->getJson($list.'?q=Zeta&status=active')->assertOk()->assertJsonPath('records.total', 0);
-        $this->signIn($this->foreign)->getJson($list)->assertForbidden();
-    }
-
     public function test_subscription_search_covers_all_pages_with_store_and_status_filters(): void
     {
         config(['demo.enabled' => true]);

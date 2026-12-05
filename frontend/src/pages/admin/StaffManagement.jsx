@@ -2,9 +2,7 @@ import StatusBadge from '../../components/StatusBadge';
 import RecordTable from '../../components/admin/RecordTable';
 import RecordPager from '../../components/inventory/shared/RecordPager';
 import { useState } from 'react';
-import CashierRoster from '../../components/personnel/CashierRoster';
-import AdminPreparationRoster from '../../components/personnel/AdminPreparationRoster';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Plus, RefreshCw } from 'lucide-react';
 import StaffActionDialog from '../../components/admin/StaffActionDialog';
 import useAdminStaff from '../../hooks/useAdminStaff';
@@ -14,9 +12,6 @@ const roleLabels = { inventory_worker: 'Inventory Worker', supervisor: 'Supervis
 const field = 'rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100';
 
 export default function StaffManagement() {
-  const [params, setParams] = useSearchParams();
-  const cashiersOpen = params.get('cashiers') === '1';
-  const preparationOpen = params.get('personnel') === 'preparation';
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('all');
   const [approval, setApproval] = useState('all');
@@ -24,16 +19,6 @@ export default function StaffManagement() {
   const { staff, stores, summary, pagination, loading, error, errorStatus, reload } = useAdminStaff({ q: search, role, approval, page });
   const [action, setAction] = useState(null);
   const [success, setSuccess] = useState('');
-
-  function selectTab(tab) {
-    const next = new URLSearchParams(params);
-    if (tab === 'cashiers') next.set('cashiers', '1');
-    else next.delete('cashiers');
-    if (tab === 'preparation') next.set('personnel', 'preparation');
-    else next.delete('personnel');
-    setParams(next);
-    setSuccess('');
-  }
 
   function openAction(mode, person) {
     setSuccess('');
@@ -55,18 +40,12 @@ export default function StaffManagement() {
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Staff Management</h1>
-        <p className="mt-1 max-w-3xl text-sm text-slate-600">Manage staff accounts and store personnel. Picker/Packers and Cashiers do not need login accounts.</p>
+        <p className="mt-1 max-w-3xl text-sm text-slate-600">Create, approve, and assign Supervisor and Inventory Worker accounts.</p>
       </div>
       <div className="flex flex-wrap gap-3 text-sm"><Link to="/admin/accounts" className="text-green-800 underline">User Accounts</Link><Link to="/admin/roles" className="text-green-800 underline">Role Management</Link></div>
     </header>
 
-    <div role="tablist" aria-label="Staff management sections" className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-      {[['accounts', 'Staff Accounts', !cashiersOpen && !preparationOpen], ['preparation', 'Picker/Packers', preparationOpen], ['cashiers', 'Cashiers', cashiersOpen]].map(([tab, label, selected]) =>
-        <button key={tab} id={tab+'-tab'} type="button" role="tab" aria-selected={selected} aria-controls={tab+'-panel'} onClick={() => selectTab(tab)} className={`rounded-lg px-4 py-2.5 text-sm font-semibold ${selected ? 'bg-green-700 text-white' : 'border border-slate-300 bg-white'}`}>{label}</button>)}
-    </div>
-
-    {preparationOpen ? <section id="preparation-panel" role="tabpanel" aria-labelledby="preparation-tab"><AdminPreparationRoster /></section>
-      : cashiersOpen ? <section id="cashiers-panel" role="tabpanel" aria-labelledby="cashiers-tab"><CashierRoster key="admin-cashiers" role="admin" /></section> : <section id="accounts-panel" role="tabpanel" aria-labelledby="accounts-tab" className="space-y-5">
+    <section aria-label="Staff accounts" className="space-y-5">
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" disabled={loading || Boolean(action)} onClick={() => { setSuccess(''); reload(); }} className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium disabled:opacity-50"><RefreshCw size={16} /> Refresh</button>
         <button type="button" disabled={loading || Boolean(error) || Boolean(action)} onClick={() => openAction('create')} className="flex items-center gap-2 rounded-lg bg-green-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><Plus size={16} /> Create Staff Account</button>
@@ -105,6 +84,6 @@ export default function StaffManagement() {
         </section>
       </>}
       {action && <StaffActionDialog action={action} stores={stores} onClose={() => setAction(null)} onSave={saveStaff} />}
-    </section>}
+    </section>
   </div>;
 }

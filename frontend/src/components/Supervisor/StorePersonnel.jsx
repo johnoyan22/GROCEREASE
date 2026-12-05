@@ -78,7 +78,7 @@ export default function StorePersonnel({ expectedStoreId, incentivePath }) {
     <section className="space-y-5">
       <div><h2 className="text-lg font-semibold">Pickers &amp; Packers</h2><p className="mt-1 text-sm text-gray-600">Store personnel without login accounts. Worker compensation remains the supermarket’s responsibility.</p></div>
       {notice && <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
-      <div className="flex flex-wrap gap-3"><button type="button" onClick={()=>setSelected(null)} disabled={state.loading||Boolean(state.error)} className="rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">+ Add Worker</button><input aria-label="Search picking and packing workers" type="search" value={search} onChange={function (event) { setSearch(event.target.value);setPage(1); }} placeholder="Search workers..." className="flex-1 rounded-lg border border-gray-300 bg-white p-2 text-sm" /><button type="button" onClick={reload} className="rounded-lg border border-green-700 px-4 py-2 text-sm text-green-800">Refresh</button></div>
+      <div className="flex flex-wrap gap-3"><button type="button" onClick={()=>setSelected(null)} disabled={state.loading||Boolean(state.error)} className="rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">+ Add Picker/Packer</button><input aria-label="Search picking and packing workers" type="search" value={search} onChange={function (event) { setSearch(event.target.value);setPage(1); }} placeholder="Search workers..." className="flex-1 rounded-lg border border-gray-300 bg-white p-2 text-sm" /><button type="button" onClick={reload} className="rounded-lg border border-green-700 px-4 py-2 text-sm text-green-800">Refresh</button></div>
       {state.loading && <p role="status">Loading store workers...</p>}
       {state.error && <p role="alert" className="text-sm text-red-700">{state.error}</p>}
       {!state.loading && !state.error && <>
@@ -86,7 +86,7 @@ export default function StorePersonnel({ expectedStoreId, incentivePath }) {
         <RecordPager meta={meta} noun="workers" onChange={setPage} />
         <p className="text-sm text-gray-500">{incentivePath && <Link to={incentivePath} className="font-semibold text-green-800">View Worker Tip Incentives. </Link>}Personnel registration does not create earnings or send payments.</p>
       </>}
-      {selected!==undefined&&<SupervisorDialog title={selected?'Edit Worker':'Add Worker'} busy={busy} onClose={()=>setSelected(undefined)}><PersonnelForm key={selected?.worker_id??'new'} worker={selected} onSaved={saved} onPending={setBusy} /></SupervisorDialog>}
+      {selected!==undefined&&<SupervisorDialog title={selected?'Edit Worker':'Add Picker/Packer'} busy={busy} onClose={()=>setSelected(undefined)}><PersonnelForm key={selected?.worker_id??'new'} worker={selected} onSaved={saved} onPending={setBusy} /></SupervisorDialog>}
     </section>
   );
 }

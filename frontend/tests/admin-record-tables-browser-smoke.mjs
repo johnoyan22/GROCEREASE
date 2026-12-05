@@ -15,7 +15,10 @@ const stores = Array.from({ length: 26 }, (_, index) => ({
   status: index === 25 ? 'inactive' : 'active', location_ready: true, latitude: 10.31, longitude: 123.89,
   subscription_status: 'paid', assigned_staff_count: 2,
 }));
-const workers = stores.map(store => ({ worker_id: store.store_id, full_name: `Picker/Packer ${store.store_id}`, work_type: 'picker_packer', ...store }));
+const staff = [
+  { id: 1, first_name: 'QA', last_name: 'Supervisor', email: 'supervisor@example.test', role: 'supervisor', approved: true, assignment: { store: stores[0] } },
+  { id: 2, first_name: 'QA', last_name: 'Worker', email: 'worker@example.test', role: 'inventory_worker', approved: false, assignment: null },
+];
 const paginate = (rows, page, size) => ({
   data: rows.slice((page - 1) * size, page * size), current_page: page, per_page: size,
   total: rows.length, last_page: Math.max(1, Math.ceil(rows.length / size)),
@@ -44,14 +47,7 @@ try {
       }
       if (url.pathname.endsWith('/pickup-settings')) return respond({ store: stores.at(-1), closures: [], affected_orders: [], schedule_history: [] });
       if (url.pathname === '/api/reports/stores') return respond({ stores: paginate(stores.filter(store => store.store_name.toLowerCase().includes(q)), current, 15) });
-      if (url.pathname === '/api/admin/preparation-personnel') {
-        const store = url.searchParams.get('store_id');
-        return respond({ records: paginate(workers.filter(row => (!store || Number(store) === row.store_id) && `${row.full_name} ${row.store_name}`.toLowerCase().includes(q)), current, 15) });
-      }
-      if (url.pathname === '/api/admin/cashiers') return respond({ records: paginate([{
-        id: 1, code: 'GE-C-QA', full_name: 'QA Cashier', store_id: 1, store_name: 'Branch 1', status: 'active', version: 1,
-      }], current, 15) });
-      if (url.pathname === '/api/admin/staff-store-assignments') return respond({ staff: [], stores, summary: { total: 0, supervisors: 0, inventory_workers: 0, pending: 0 }, pagination: paginate([], 1, 10) });
+      if (url.pathname === '/api/admin/staff-store-assignments') return respond({ staff, stores, summary: { total: 2, supervisors: 1, inventory_workers: 1, pending: 1 }, pagination: paginate(staff, 1, 10) });
       errors.push('Unexpected route ' + url.pathname);
       return respond({ message: 'Unexpected fixture request' }, 500);
     });
@@ -91,28 +87,20 @@ try {
     await row.waitFor();
     await page.screenshot({ path: output + `stores-${width}.png`, fullPage: true });
 
-    await page.goto(origin + '/admin/staff?personnel=preparation');
-    const people = page.getByRole('table', { name: 'Picker/Packer personnel' });
-    await people.waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Add Picker/Packer' }).count(), 0);
-    await page.getByRole('navigation', { name: 'personnel pages' }).getByRole('button', { name: 'Next' }).click();
-    await people.getByText('Picker/Packer 26', { exact: true }).waitFor();
-    await page.getByRole('searchbox', { name: 'Search name or store' }).fill('Zeta');
-    await people.getByText(longName, { exact: true }).waitFor();
-    assert.ok(calls.some(url => url.startsWith('/api/admin/preparation-personnel') && url.includes('q=Zeta') && url.includes('page=1')));
-    await people.getByRole('button', { name: 'Edit', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Edit Picker/Packer' }).getByLabel('Full name').waitFor();
+    await page.goto(origin + '/admin/staff?personnel=preparation&cashiers=1');
+    const accounts = page.getByRole('table', { name: 'Staff accounts' });
+    await accounts.getByRole('button', { name: 'Transfer store for supervisor@example.test' }).waitFor();
+    await accounts.getByRole('button', { name: 'Approve account for worker@example.test' }).waitFor();
+    assert.equal(await page.getByRole('tab', { name: /Picker\/Packers|Cashiers/ }).count(), 0);
+    assert.equal(await page.getByRole('table', { name: /personnel/ }).count(), 0);
+    await page.getByRole('button', { name: 'Create Staff Account', exact: true }).click();
+    const create = page.getByRole('dialog', { name: 'Create Staff Account' });
+    assert.deepEqual(await create.getByLabel('Staff role').locator('option').allTextContents(), ['Inventory Worker', 'Supervisor']);
     await page.keyboard.press('Escape');
-    await page.getByRole('tab', { name: 'Cashiers', exact: true }).click();
-    const cashierTable = page.getByRole('table', { name: 'Cashier personnel' });
-    await cashierTable.getByText('QA Cashier').waitFor();
-    assert.equal(await page.getByRole('button', { name: /Add Cashier/i }).count(), 0);
-    await cashierTable.getByRole('button', { name: 'Edit', exact: true }).click();
-    await page.getByLabel('Reason', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.deepEqual(errors, []);
     await page.close();
-    console.log(`PASS ${width}px: Admin tables, paging, search, filters, and personnel editing without Add actions.`);
+    console.log(`PASS ${width}px: Admin store tables and staff account controls with no personnel rosters.`);
   }
 } finally {
   await browser?.close();

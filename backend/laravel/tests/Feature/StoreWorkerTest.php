@@ -68,12 +68,25 @@ class StoreWorkerTest extends TestCase
         $this->assertDatabaseCount('roles', 4);
         $this->getJson('/api/supervisor/workers')->assertOk()->assertJsonCount(1, 'workers')
             ->assertJsonPath('workers.0.full_name', 'Store A Picker')->assertJsonMissingPath('workers.0.password');
+        $this->getJson('/api/supervisor/worker-options?task_type=picking_packing')->assertOk()
+            ->assertJsonPath('records.data.0.worker_id', $id)->assertJsonPath('records.data.0.availability', 'Available');
+    }
+
+    public function test_admin_cannot_edit_or_deactivate_preparation_personnel(): void
+    {
+        $id = $this->createWorker();
+        $edit = ['full_name' => 'Changed by Admin', 'work_type' => 'picker_packer', 'status' => 'inactive'];
+        $this->signIn($this->admin)
+            ->putJson('/api/admin/stores/'.$this->first->store_id.'/preparation-personnel/'.$id, $edit)->assertNotFound();
+        $this->putJson('/api/supervisor/workers/'.$id, $edit)->assertForbidden();
+        $this->assertDatabaseHas('workers', ['worker_id' => $id, 'full_name' => 'Store A Picker', 'status' => 'active']);
     }
 
     public function test_foreign_supervisor_cannot_view_or_update_another_stores_worker(): void
     {
         $id = $this->createWorker();
         $this->signIn($this->otherSupervisor)->getJson('/api/supervisor/workers')->assertOk()->assertJsonCount(0, 'workers');
+        $this->getJson('/api/supervisor/worker-options')->assertOk()->assertJsonCount(0, 'records.data');
         $this->putJson('/api/supervisor/workers/'.$id, ['full_name' => 'Wrong', 'work_type' => 'packer', 'status' => 'inactive'])->assertNotFound();
         $this->assertSame('Store A Picker', Worker::findOrFail($id)->full_name);
     }
@@ -85,6 +98,10 @@ class StoreWorkerTest extends TestCase
         $this->getJson('/api/supervisor/workers')->assertOk()->assertJsonPath('workers.0.worker_id', $id)
             ->assertJsonPath('workers.0.status', 'inactive')->assertJsonPath('workers.0.full_name', 'Updated Picker');
         $this->assertDatabaseHas('workers', ['worker_id' => $id, 'updated_by_user_id' => $this->supervisor->id]);
+        $this->getJson('/api/supervisor/worker-options')->assertOk()->assertJsonCount(0, 'records.data');
+        $this->putJson('/api/supervisor/workers/'.$id, ['full_name' => 'Updated Picker', 'work_type' => 'picker', 'status' => 'active'])
+            ->assertOk()->assertJsonPath('worker.worker_id', $id);
+        $this->getJson('/api/supervisor/worker-options?task_type=picking')->assertOk()->assertJsonPath('records.data.0.worker_id', $id);
         $this->assertDatabaseCount('workers', 1);
     }
 

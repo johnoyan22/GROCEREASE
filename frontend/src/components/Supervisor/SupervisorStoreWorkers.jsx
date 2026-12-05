@@ -59,7 +59,7 @@ export function SupervisorStoreWorkers() {
         <button type="button" aria-pressed={activeCategory === 'picking'} onClick={() => selectCategory('picking')} className={`rounded-lg border px-4 py-2.5 text-sm font-medium ${activeCategory === 'picking' ? 'border-green-700 bg-green-700 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>Pickers &amp; Packers</button>
         <button type="button" aria-pressed={activeCategory === 'cashiers'} onClick={() => selectCategory('cashiers')} className={`rounded-lg border px-4 py-2.5 text-sm font-medium ${activeCategory === 'cashiers' ? 'border-green-700 bg-green-700 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>Cashiers</button>
       </div>
-      {!loading && !error && store && activeCategory === "cashiers" && <CashierRoster key={store.store_id} embedded showAddButton expectedStoreId={store.store_id} />}
+      {!loading && !error && store && activeCategory === "cashiers" && <CashierRoster key={store.store_id} embedded expectedStoreId={store.store_id} />}
       {activeCategory === 'inventory' && success && <p role="status" className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">{success}</p>}
       {loading && <p role="status" className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Loading your store and staff assignments...</p>}
       {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"><p>{error}</p>{errorStatus === 401 ? <Link to="/login" className="mt-2 inline-block underline">Sign in again</Link> : <button type="button" onClick={refresh} className="mt-2 font-semibold underline">Retry</button>}</div>}

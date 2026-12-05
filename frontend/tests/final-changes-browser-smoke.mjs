@@ -14,7 +14,7 @@ try{
  browser=await chromium.launch({channel:process.env.QA_BROWSER_CHANNEL||'msedge',headless:true});
  for(const width of [1440,390])for(const scene of ['cashiers','picker','roles','workers','breakdown','reports'].filter(scene=>!process.env.QA_SCENES||process.env.QA_SCENES.split(',').includes(scene))){
   const context=await browser.newContext({viewport:{width,height:950},acceptDownloads:true});await context.addCookies([{name:'XSRF-TOKEN',value:'qa',url:origin}]);
-  const errors=[],writes=[],reads=[];let rosterStore=1;let roster=[{id:17,full_name:'Alex Cashier',code:'GE-C-FIRST',store_name:'Super Metro',store_id:1,status:'active',version:1},{id:18,full_name:'Alex Cashier',code:'GE-C-SECOND',store_name:'Super Metro',store_id:1,status:'active',version:1}];
+  const errors=[],writes=[],reads=[],preparers=[];let rosterStore=1;let roster=[{id:17,full_name:'Alex Cashier',code:'GE-C-FIRST',store_name:'Super Metro',store_id:1,status:'active',version:1},{id:18,full_name:'Alex Cashier',code:'GE-C-SECOND',store_name:'Super Metro',store_id:1,status:'active',version:1}];
   const roles=['shopper','inventory_worker','supervisor','admin'].map(slug=>({slug,name:slug.replaceAll('_',' '),count:1,active_count:1,capabilities:['Authenticated role-specific access']}));
   let account={id:5,email:'fixture@example.test',name:'Fixture account',role:'shopper',role_version:0,status:'active',staff_approved:false};
   let product={id:7,name:'Coke',sku:'GE-TEST',size:'350 mL',selling_price:'112.00',tax_ready:true,classification:'vatable',tax_version:3,profile_id:7};let report;
@@ -25,6 +25,7 @@ try{
    if(request.method()!=='GET'){
     const body=request.postDataJSON();writes.push({path,body});assert.equal(body.mode,undefined);
     if(path==='/api/supervisor/cashiers'){roster.push({id:19,code:'GE-C-THIRD',store_name:'Super Metro',store_id:1,status:'active',version:1,...body});return json({cashier:roster.at(-1)});}
+    if(path==='/api/supervisor/workers'){preparers.push({worker_id:20,status:'active',active_task_count:0,...body});return json({worker:preparers.at(-1),message:'Store worker registered.'},201);}
     if(path.startsWith('/api/admin/roles/accounts/')){account={...account,role:body.role};return json({message:'Role saved'});}
     if(path==='/api/supervisor/tax/items/7'){assert.equal(body.profile_id,7);assert.equal(body.expected_version,3);product={...product,selling_price:'112.00',tax_version:4};return json({message:'Tax classification and final retail price saved.'});}
     if(path==='/api/reports'){report={id:'a'.repeat(64),type:body.type,title:'Tax Sales Summary',generated_at:new Date().toISOString(),expires_at:new Date(Date.now()+1800000).toISOString(),generated_by:'Fixture Supervisor',role:'supervisor',store_label:'Super Metro',filters:body,metrics:[],sections:[{key:'ranked',title:'Completed purchases',columns:[{key:'name',label:'Product',format:'text',weight:1}],rows:[{name:'Coke'}],row_count:1,page:1,last_page:1}],notes:[]};return json({report},201);}
@@ -33,6 +34,7 @@ try{
    reads.push(url.search);
    if(path==='/api/user')return json({id:3,email:'fixture@example.test',role:{slug:'supervisor',name:'Supervisor'},profile:{first_name:'Fixture',last_name:'Supervisor'}});
    if(path==='/api/supervisor/staff')return json({store:{store_id:1,store_name:'Super Metro'},staff:[],available_staff:[]});
+   if(path==='/api/supervisor/workers')return json({store:{store_id:1},workers:preparers});
    if(path==='/api/supervisor/cashiers'){const q=url.searchParams.get('q')?.toLowerCase()||'';return json({store_id:rosterStore,records:paged(roster.filter(c=>c.full_name.toLowerCase().includes(q)||c.code.toLowerCase().includes(q)))});}
    if(path==='/api/admin/roles')return json({roles,actor_id:1,records:paged(account.role===(url.searchParams.get('role')||'shopper')?[account]:[])});
    if(path==='/api/reports/stores')return json({stores:paged([{store_id:1,store_name:'Super Metro'}])});
@@ -48,7 +50,30 @@ try{
   }else if(scene==='roles'){
    await page.getByRole('button',{name:'Assign role',exact:true}).click();await page.getByLabel('Role',{exact:true}).selectOption('supervisor');await page.getByLabel('Choose an active store',{exact:true}).selectOption('1');await page.getByRole('checkbox').check();await page.getByLabel('Reason',{exact:true}).fill('Explicit demo staff appointment');await page.getByRole('button',{name:'Save assignment',exact:true}).click();await page.getByText('Role updated. The changed account must sign in again.',{exact:true}).waitFor();assert.equal(writes[0].body.approve_staff,true);assert.equal(writes[0].body.store_id,1);assert.equal(writes[0].body.expected_version,0);
   }else if(scene==='workers'){
-   await page.getByRole('heading',{name:'Store Workers',exact:true}).waitFor();await page.getByRole('button',{name:'Cashiers',exact:true}).click();await page.getByText('GE-C-SECOND',{exact:true}).waitFor();assert.equal(await page.getByLabel('Full name',{exact:true}).count(),0);await page.getByRole('button',{name:'+ Add Cashier',exact:true}).click();assert.equal(await page.getByRole('button',{name:'+ Add Cashier',exact:true}).count(),1);await page.getByLabel('Full name',{exact:true}).fill('Embedded Cashier');assert.equal(await page.getByLabel('Reason',{exact:true}).count(),0);await page.getByRole('button',{name:'Save cashier',exact:true}).click();await page.getByText('GE-C-THIRD',{exact:true}).waitFor();assert.deepEqual(writes[0].body,{full_name:'Embedded Cashier'});await page.getByRole('button',{name:'Inventory Workers',exact:true}).click();await page.getByText('GE-C-THIRD',{exact:true}).waitFor({state:'detached'});await page.getByRole('button',{name:'Cashiers',exact:true}).click();await page.getByText('GE-C-THIRD',{exact:true}).waitFor();
+   await page.getByRole('heading',{name:'Store Workers',exact:true}).waitFor();
+   await page.getByRole('button',{name:'Pickers & Packers',exact:true}).click();
+   await page.getByRole('button',{name:'+ Add Picker/Packer',exact:true}).click();
+   const addPreparer=page.getByRole('dialog',{name:'Add Picker/Packer'});
+   await addPreparer.getByLabel('Full name',{exact:true}).fill('New Store Preparer');
+   assert.equal(await addPreparer.locator('input[type="password"],input[type="email"]').count(),0);
+   await addPreparer.getByRole('button',{name:'Save worker record',exact:true}).click();
+   await page.getByRole('link',{name:'New Store Preparer',exact:true}).waitFor();
+   assert.deepEqual(writes[0],{path:'/api/supervisor/workers',body:{full_name:'New Store Preparer',work_type:'picker_packer'}});
+   await page.getByRole('button',{name:'Cashiers',exact:true}).click();
+   await page.getByText('GE-C-SECOND',{exact:true}).waitFor();
+   assert.equal(await page.getByLabel('Full name',{exact:true}).count(),0);
+   await page.getByRole('button',{name:'+ Add Cashier',exact:true}).click();
+   assert.equal(await page.getByRole('button',{name:'+ Add Cashier',exact:true}).count(),1);
+   await page.getByLabel('Full name',{exact:true}).fill('Embedded Cashier');
+   assert.equal(await page.getByLabel('Reason',{exact:true}).count(),0);
+   await page.getByRole('button',{name:'Save cashier',exact:true}).click();
+   await page.getByText('GE-C-THIRD',{exact:true}).waitFor();
+   assert.deepEqual(writes[1],{path:'/api/supervisor/cashiers',body:{full_name:'Embedded Cashier'}});
+   await page.getByRole('button',{name:'Inventory Workers',exact:true}).click();
+   await page.getByText('GE-C-THIRD',{exact:true}).waitFor({state:'detached'});
+   assert.equal(await page.getByRole('button',{name:'Create Staff Account'}).count(),0);
+   await page.getByRole('button',{name:'Cashiers',exact:true}).click();
+   await page.getByText('GE-C-THIRD',{exact:true}).waitFor();
   }else if(scene==='breakdown'){await page.getByText(/VAT included:.*12/).waitFor();await page.getByText(/VAT-exempt sales:.*50/).waitFor();}
   else{assert.equal(await page.getByLabel('Report type').locator('option[value="top_products"]').count(),0);await page.getByRole('button',{name:'Generate Report',exact:true}).click();await page.getByRole('button',{name:'Export CSV',exact:true}).waitFor();const download=page.waitForEvent('download');await page.getByRole('button',{name:'Export CSV',exact:true}).click();assert.equal((await download).suggestedFilename(),'GrocerEase-tax_sales-2026-11-24.csv');assert.equal(await page.getByLabel('Report payment mode').count(),0);}
   assert.ok(reads.every(q=>!q.includes('mode=')));assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),true);

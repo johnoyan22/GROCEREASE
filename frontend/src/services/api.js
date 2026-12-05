@@ -1,8 +1,7 @@
 const API_URL = import.meta.env?.VITE_API_URL || 'http://localhost:8000/api';
 const BACKEND_URL = API_URL.replace('/api', '');
 const withoutMode = input => Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'mode'));
-export const saveCashier = (role, id, body) => writeAction('/'+role+'/cashiers'+(id ? '/'+id : ''), id ? 'PUT' : 'POST', body);
-export const updatePreparationPersonnel = (store, id, body) => writeAction(`/admin/stores/${encodeURIComponent(store)}/preparation-personnel/${encodeURIComponent(id)}`, 'PUT', body);
+export const saveCashier = (id, body) => writeAction('/supervisor/cashiers'+(id ? '/'+id : ''), id ? 'PUT' : 'POST', body);
 export const saveRoleAssignment = (id, body) => writeAction('/admin/roles/accounts/'+id, 'PUT', body);
 
 export async function getXsrfToken() {
