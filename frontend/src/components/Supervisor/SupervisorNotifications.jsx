@@ -1,2 +1,7 @@
 import StaffUpdates from '../StaffUpdates';
-export function SupervisorNotifications() { return <StaffUpdates role="supervisor" title="Notifications" />; }
+import { useSupervisor } from './SupervisorContext';
+
+export function SupervisorNotifications() {
+  const { basePath } = useSupervisor();
+  return <StaffUpdates role="supervisor" title="Notifications" basePath={basePath} />;
+}

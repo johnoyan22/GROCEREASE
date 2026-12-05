@@ -2,13 +2,15 @@ import { Bell, Menu, UserRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useSupervisor } from './SupervisorContext';
 import StoreSelector from '../inventory/layout/StoreSelector';
+import StaffUnreadBadge from '../StaffUnreadBadge';
 
-export function SupervisorHeader({ onToggleSidebar }) {
+export function SupervisorHeader({ onToggleSidebar, unread = {} }) {
   const {profile,supervisorPath}=useSupervisor();
   const fullName=[profile.firstName,profile.lastName].filter(Boolean).join(' ') || 'Supervisor';
+  const count = (unread.products || 0) + (unread.orders || 0) + (unread.low_stock || 0);
   return <header className="sticky top-0 z-20 flex min-w-0 items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-3 sm:px-6">
     <div className="flex min-w-0 flex-1 items-center gap-3"><button type="button" aria-label="Open navigation" onClick={onToggleSidebar} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-gray-200 lg:hidden"><Menu size={20} aria-hidden="true" /></button><StoreSelector compact /></div>
-    <div className="flex shrink-0 items-center gap-2 sm:gap-4"><Link to={supervisorPath('notifications')} aria-label="Notifications" className="flex min-h-10 min-w-10 items-center justify-center gap-2 rounded-lg px-2 text-green-800 hover:bg-green-50"><Bell size={20} aria-hidden="true" /><span className="hidden text-sm font-semibold sm:inline">Notifications</span></Link>
+    <div className="flex shrink-0 items-center gap-2 sm:gap-4"><Link to={supervisorPath('notifications')} aria-label="Notifications" aria-description={count ? `${count} unread updates` : undefined} className="flex min-h-10 min-w-10 items-center justify-center gap-2 rounded-lg px-2 text-green-800 hover:bg-green-50"><Bell size={20} aria-hidden="true" /><span className="hidden text-sm font-semibold sm:inline">Notifications</span><StaffUnreadBadge count={count} /></Link>
       <Link to={supervisorPath('profile')} aria-label={'Open profile, '+fullName+', Supervisor'} title={fullName} className="flex items-center gap-3 border-l border-gray-200 pl-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-50 text-green-800"><UserRound size={20} aria-hidden="true" /></span><span className="hidden text-left md:block"><span className="block max-w-44 truncate text-sm font-semibold">{fullName}</span><span className="block text-xs text-gray-500">Supervisor</span></span></Link>
     </div>
   </header>;

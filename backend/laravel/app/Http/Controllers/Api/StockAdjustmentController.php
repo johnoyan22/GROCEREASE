@@ -256,6 +256,7 @@ class StockAdjustmentController extends Controller
                 $inventory->low_stock_threshold = $threshold;
                 $inventory->save();
                 app(\App\Services\LowStockMonitor::class)->evaluate($inventory, $context['store'], 'policy_change');
+                app(\App\Services\StaffActivity::class)->product($inventory, $context['user']->id, 'Product stock settings updated');
             }
 
             return response()->json(['message' => 'Product quantity limit and Re-order Level saved.']);

@@ -2,10 +2,15 @@ import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import Topbar from "./Topbar";
 import Sidebar from "./Sidebar";
+import useStaffActivity, { useReadStaffActivity } from '../../../hooks/useStaffActivity';
+
+const activityRoutes = { products: 'products', orders: 'orders', 'low-stock': 'low_stock' };
 
 function InventoryLayout({ children, activePage = "Dashboard" }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const { user } = useOutletContext();
+  const { data } = useStaffActivity();
+  useReadStaffActivity(activityRoutes);
   useEffect(()=>{
     if(!isSidebarOpen)return;
     const previous=document.activeElement, overflow=document.body.style.overflow;
@@ -29,6 +34,7 @@ function InventoryLayout({ children, activePage = "Dashboard" }) {
       <a href="#inventory-content" className="sr-only z-50 rounded-lg bg-white p-3 text-green-800 focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Skip to content</a>
       <Sidebar
         activePage={activePage}
+        unread={data?.unread}
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
       />
@@ -43,7 +49,7 @@ function InventoryLayout({ children, activePage = "Dashboard" }) {
       )}
 
       <div inert={isSidebarOpen || undefined} className="flex min-w-0 flex-1 flex-col">
-        <Topbar user={user} onMenuClick={() => setIsSidebarOpen(true)}/>
+        <Topbar user={user} unread={data?.unread} onMenuClick={() => setIsSidebarOpen(true)}/>
 
         <main id="inventory-content" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 p-4 outline-none sm:p-5 lg:p-6">
           {children}

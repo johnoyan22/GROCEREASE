@@ -454,6 +454,18 @@ export async function readLowStockNotification(id) {
   });
 }
 
+export function getStaffActivity({ signal, recent = false } = {}) {
+  return sendRequest('/staff/activity' + (recent ? '?recent=1' : ''), { signal, cache: 'no-store' });
+}
+
+export async function readStaffActivity(area, body, signal) {
+  const xsrfToken = await getXsrfToken();
+  signal?.throwIfAborted();
+  return sendRequest(`/staff/activity/${encodeURIComponent(area)}/read`, {
+    method: 'PUT', signal, headers: { 'X-XSRF-TOKEN': xsrfToken }, body: JSON.stringify(body),
+  });
+}
+
 export async function decideStockAdjustment(id, decision, note) {
   const xsrfToken = await getXsrfToken();
   return sendRequest(`/supervisor/stock-adjustments/${encodeURIComponent(id)}/decision`, {

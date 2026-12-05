@@ -2,16 +2,18 @@ import logo from "../../../assets/images/Logo.png";
 import { NavLink } from "react-router-dom";
 import { Bell } from 'lucide-react';
 import LogoutButton from '../../LogoutButton';
+import StaffUnreadBadge from '../../StaffUnreadBadge';
 
 const navigationItems = [
   { label: "Dashboard", href: "/inventory/dashboard", icon: "dashboard" },
-  { label: "Product Management", href: "/inventory/products", icon: "products" },
+  { label: "Product Management", href: "/inventory/products", icon: "products", area: 'products' },
+  { label: "Store Orders", href: "/inventory/orders", icon: "clipboard", area: 'orders' },
   { label: "Stock Management", href: "/inventory/stock", icon: "stock" },
   { label: "Stock Requests", href: "/inventory/verifications", icon: "clipboard" },
-  { label: "Low Stock Monitoring", href: "/inventory/low-stock", icon: "warning" },
+  { label: "Low Stock Monitoring", href: "/inventory/low-stock", icon: "warning", area: 'low_stock' },
   { label: "Submit Stock Update", href: "/inventory/stock-update", icon: "upload" },
   { label: "Reports", href: "/inventory/reports", icon: "activity" },
-  { label: "Notifications", href: "/inventory/notifications", icon: "bell" },
+  { label: "Notifications", href: "/inventory/notifications", icon: "bell", area: 'all' },
   { label: "Profile", href: "/inventory/profile", icon: "user" },
 ];
 
@@ -102,7 +104,7 @@ function NavIcon({ name }) {
   );
 }
 
-function Sidebar({ isOpen, onClose }) {
+function Sidebar({ isOpen, onClose, unread = {} }) {
   return (
     <aside
       className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-60 shrink-0 transform flex-col justify-between border-r border-gray-200 bg-white transition-transform duration-200 motion-reduce:transition-none lg:sticky lg:top-0 lg:translate-x-0 ${
@@ -132,12 +134,14 @@ function Sidebar({ isOpen, onClose }) {
 
         <nav aria-label="Inventory navigation" className="space-y-1 p-3 text-sm font-medium">
           {navigationItems.map((item) => {
+            const count = item.area === 'all' ? (unread.products || 0) + (unread.orders || 0) + (unread.low_stock || 0) : unread[item.area];
             return (
               <NavLink
                 key={item.label}
                 to={item.href}
                 end
                 onClick={onClose}
+                aria-description={count ? `${count} unread updates` : undefined}
                 className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors ${
                   isActive
                     ? "bg-green-700 font-semibold text-white"
@@ -145,7 +149,8 @@ function Sidebar({ isOpen, onClose }) {
                 }`}
               >
                 <NavIcon name={item.icon} />
-                <span>{item.label}</span>
+                <span className="min-w-0 flex-1">{item.label}</span>
+                <StaffUnreadBadge count={count} />
               </NavLink>
             );
           })}

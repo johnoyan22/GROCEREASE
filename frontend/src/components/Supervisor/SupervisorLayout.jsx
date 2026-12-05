@@ -6,6 +6,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { SupervisorSidebar } from './SupervisorSidebar'
 import { SupervisorHeader } from './SupervisorHeader'
+import useStaffActivity, { useReadStaffActivity } from '../../hooks/useStaffActivity'
+
+const activityRoutes = { inventory: 'products', orders: 'orders', 'low-stock': 'low_stock' }
 
 function DrawerFocus({ sidebarRef, returnFocus, close }) {
   useEffect(()=>{
@@ -20,6 +23,8 @@ function DrawerFocus({ sidebarRef, returnFocus, close }) {
 }
 
 export function SupervisorLayout() {
+  const { data } = useStaffActivity()
+  useReadStaffActivity(activityRoutes)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const sidebarRef = useRef(null)
   const returnFocus = useRef(null)
@@ -35,11 +40,11 @@ export function SupervisorLayout() {
       <a href="#supervisor-content" className="sr-only z-50 rounded-lg bg-white p-3 text-green-800 focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Skip to content</a>
       {sidebarOpen && <><button type="button" aria-label="Close navigation" className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={closeSidebar} /><DrawerFocus sidebarRef={sidebarRef} returnFocus={returnFocus} close={closeSidebar} /></>}
       <div ref={sidebarRef} role={sidebarOpen ? 'dialog' : undefined} aria-modal={sidebarOpen ? true : undefined} aria-label="Supervisor navigation" className={`${sidebarOpen ? 'block' : 'hidden'} fixed inset-y-0 left-0 z-40 lg:sticky lg:top-0 lg:block lg:h-dvh`}>
-        <SupervisorSidebar onNavigateMobile={closeSidebar} />
+        <SupervisorSidebar unread={data?.unread} onNavigateMobile={closeSidebar} />
       </div>
 
       <div inert={sidebarOpen || undefined} className="flex min-w-0 flex-1 flex-col">
-        <SupervisorHeader onToggleSidebar={toggleSidebar} />
+        <SupervisorHeader unread={data?.unread} onToggleSidebar={toggleSidebar} />
         <main id="supervisor-content" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 p-4 outline-none sm:p-5 lg:p-6">
           <Outlet />
         </main>

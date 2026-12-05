@@ -11,6 +11,7 @@ use App\Models\StoreInventory;
 use App\Models\StockAdjustment;
 use App\Models\User;
 use App\Services\ProductPhoto;
+use App\Services\StaffActivity;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -99,6 +100,7 @@ class StoreInventoryController extends Controller
                     'soft_stock_qty' => 0,
                 ]);
                 $this->recordAvailability($item, $request->user(), null);
+                app(StaffActivity::class)->product($item->setRelation('product', $product), $request->user()->id, 'Product added');
 
                 return response()->json([
                     'message' => 'Product added to your store.',
@@ -127,6 +129,7 @@ class StoreInventoryController extends Controller
             if ($cents !== $previous) {
                 DB::table('selling_price_changes')->insert(['store_inventory_id' => $item, 'actor_id' => $context['user']->id, 'previous_centavos' => $previous, 'new_centavos' => $cents, 'created_at' => now()]);
                 $inventory->selling_price = $in['selling_price']; $inventory->save();
+                app(StaffActivity::class)->product($inventory, $context['user']->id, 'Selling price updated');
             }
             return response()->json(['message' => 'Selling price saved.', 'selling_price' => $inventory->selling_price]);
         }, 3);
@@ -154,15 +157,22 @@ class StoreInventoryController extends Controller
                     if ($request->hasFile('photo')) $uploaded ??= $photos->save($validated['photo']);
                     $metadata['image_path'] = $uploaded;
                 }
-                $product->update($metadata);
+                $productChanged = $product->fill($metadata)->isDirty();
+                $product->save();
                 $inventory->fill([
                     'selling_price' => $validated['selling_price'],
                     'status' => $validated['status'],
                 ]);
+                $inventoryChanged = $inventory->isDirty();
                 $inventory->touch();
                 if ($previousStatus !== $inventory->status) app(\App\Services\LowStockMonitor::class)->evaluate($inventory, $store, 'offering_status');
                 if ($previousStatus !== $inventory->status) {
                     $this->recordAvailability($inventory, $request->user(), $previousStatus);
+                }
+                if ($productChanged || $inventoryChanged) {
+                    $title = $previousStatus === $inventory->status ? 'Product updated'
+                        : ($inventory->status === 'active' ? 'Product activated' : 'Product deactivated');
+                    app(StaffActivity::class)->product($inventory->setRelation('product', $product), $request->user()->id, $title);
                 }
 
                 return response()->json([

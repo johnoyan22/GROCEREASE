@@ -361,6 +361,10 @@ Route::middleware(['auth:sanctum', 'role:supervisor'])->group(function () {
 
 Route::get('/inventory/low-stock', [\App\Http\Controllers\Api\LowStockController::class, 'index'])->middleware(['auth:sanctum', 'role:inventory_worker,supervisor']);
 Route::get('/staff/low-stock-notifications', [\App\Http\Controllers\Api\LowStockController::class, 'notifications'])->middleware(['auth:sanctum', 'role:inventory_worker,supervisor']);
+Route::get('/staff/activity', [\App\Http\Controllers\Api\StaffActivityController::class, 'index'])
+    ->middleware(['auth:sanctum', 'role:inventory_worker,supervisor']);
+Route::put('/staff/activity/{area}/read', [\App\Http\Controllers\Api\StaffActivityController::class, 'read'])
+    ->whereIn('area', ['products', 'orders', 'low_stock'])->middleware(['auth:sanctum', 'role:inventory_worker,supervisor', 'throttle:60,1,staff-activity-read:']);
 Route::put('/staff/low-stock-notifications/{notification}/read', [\App\Http\Controllers\Api\LowStockController::class, 'read'])
     ->whereNumber('notification')->middleware(['auth:sanctum', 'role:inventory_worker,supervisor', 'throttle:60,1,staff-low-stock-read:']);
 
