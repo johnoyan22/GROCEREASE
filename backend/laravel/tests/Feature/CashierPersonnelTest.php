@@ -10,7 +10,24 @@ use Tests\Support\TransactionTestCase;
 class CashierPersonnelTest extends TransactionTestCase
 {
     private function createCashier(string $name='Alex Cashier'): array {
-        return $this->signIn($this->supervisor)->postJson('/api/supervisor/cashiers',['full_name'=>$name,'status'=>'active','reason'=>'Demo roster setup'])->assertOk()->json('cashier');
+        return $this->signIn($this->supervisor)->postJson('/api/supervisor/cashiers',['full_name'=>$name])->assertOk()->json('cashier');
+    }
+    public function test_only_supervisors_can_add_an_active_cashier_without_a_reason(): void
+    {
+        $payload = ['full_name' => 'New Cashier'];
+        $this->signIn($this->admin)->postJson('/api/admin/cashiers', $payload + ['store_id' => $this->store->store_id])->assertStatus(405);
+        $this->postJson('/api/supervisor/cashiers', $payload)->assertForbidden();
+        $this->signIn($this->inventoryWorker)->postJson('/api/supervisor/cashiers', $payload)->assertForbidden();
+        $this->signIn($this->supervisor)->postJson('/api/supervisor/cashiers', $payload + ['store_id' => $this->otherStore->store_id])->assertUnprocessable();
+        $cashier = $this->createCashier($payload['full_name']);
+        $this->assertSame('active', $cashier['status']);
+        $this->assertSame($this->store->store_id, $cashier['store_id']);
+        $this->assertDatabaseCount('store_cashiers', 1);
+        $this->assertDatabaseHas('cashier_changes', [
+            'membership_id' => $cashier['id'], 'actor_id' => $this->supervisor->id,
+            'action' => 'created', 'reason' => 'Cashier added by Supervisor.',
+        ]);
+        $this->signIn($this->admin)->getJson('/api/admin/cashiers')->assertOk()->assertJsonPath('records.total', 1);
     }
     public function test_scoped_roster_distinguishes_names_and_does_not_create_accounts():void {
         $accounts=DB::table('users')->count();$a=$this->createCashier();$b=$this->createCashier();
@@ -38,6 +55,7 @@ class CashierPersonnelTest extends TransactionTestCase
     }
     public function test_deactivation_and_stale_edits_are_revalidated():void {
         $a=$this->createCashier();$edit=['full_name'=>$a['full_name'],'status'=>'inactive','expected_version'=>1,'reason'=>'No longer collecting'];
+        $this->putJson('/api/supervisor/cashiers/'.$a['id'], array_diff_key($edit, ['reason' => true]))->assertUnprocessable()->assertJsonValidationErrors('reason');
         $this->putJson('/api/supervisor/cashiers/'.$a['id'],$edit)->assertOk();$this->putJson('/api/supervisor/cashiers/'.$a['id'],$edit)->assertConflict();
         $this->getJson('/api/supervisor/cashiers?status=active')->assertOk()->assertJsonPath('records.total',0);
         $this->ready();$this->travelTo(Order::findOrFail($this->orderId)->pickup_window_start_at->copy()->addMinutes(5));

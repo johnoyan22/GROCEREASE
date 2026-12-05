@@ -37,8 +37,16 @@ class CashierController extends Controller
     private function write(Request $r,?int $id) {
         return DB::transaction(function()use($r,$id){
             $c=$this->context($r);
+            abort_if($id === null && $c['admin'], 403, 'Only a Supervisor can add a cashier.');
             abort_if(array_diff(array_keys($r->all()),['store_id','full_name','status','expected_version','reason']),422,'Unsupported cashier fields.');
-            $in=$r->validate(['store_id'=>$c['admin']?['required','integer','exists:stores,store_id']:['prohibited'],'full_name'=>['required','string','max:150','regex:/\S/u'],'status'=>['required',Rule::in(['active','inactive'])],'reason'=>['required','string','min:3','max:500'],'expected_version'=>$id?['required','integer','min:1']:['prohibited']]);
+            $in = $r->validate([
+                'store_id' => $c['admin'] ? ['required', 'integer', 'exists:stores,store_id'] : ['prohibited'],
+                'full_name' => ['required', 'string', 'max:150', 'regex:/\S/u'],
+                'status' => [$id ? 'required' : 'sometimes', Rule::in(['active', 'inactive'])],
+                'reason' => [$id ? 'required' : 'nullable', 'string', 'min:3', 'max:500'],
+                'expected_version' => $id ? ['required', 'integer', 'min:1'] : ['prohibited'],
+            ]);
+            $status = $in['status'] ?? 'active';
             $store=$c['admin']?(int)$in['store_id']:$c['store'];
             // Lock old and new stores in ID order; membership store identity is never rewritten.
             $old=$id?DB::table('store_cashiers')->where('id',$id)->first():null;
@@ -63,11 +71,11 @@ class CashierController extends Controller
                 $personId=DB::table('cashier_people')->insertGetId(['code'=>'GE-C-'.strtoupper(str_replace('-','',(string)Str::uuid())),'full_name'=>trim($in['full_name']),'created_at'=>now(),'updated_at'=>now()]);
                 $person=(object)['id'=>$personId];
             }
-            $values=['status'=>$in['status'],'active_person_key'=>$in['status']==='active'?$person->id:null,'updated_by_user_id'=>$c['actor'],'updated_at'=>now()];
+            $values=['status'=>$status,'active_person_key'=>$status==='active'?$person->id:null,'updated_by_user_id'=>$c['actor'],'updated_at'=>now()];
             if($id)DB::table('store_cashiers')->where('id',$id)->update($values+['version'=>$old->version+1]);
             else $id=DB::table('store_cashiers')->insertGetId($values+['person_id'=>$person->id,'store_id'=>$store,'created_by_user_id'=>$c['actor'],'created_at'=>now()]);
             $result=(array)$this->query()->where('c.id',$id)->first();
-            $this->audit($id,$c['actor'],$before?'updated':'created',$before,$result,$in['reason']);
+            $this->audit($id,$c['actor'],$before?'updated':'created',$before,$result,$in['reason'] ?? 'Cashier added by Supervisor.');
             return $this->json(['cashier'=>$result]);
         },3);
     }

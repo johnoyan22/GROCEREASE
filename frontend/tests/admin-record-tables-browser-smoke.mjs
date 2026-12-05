@@ -48,6 +48,9 @@ try {
         const store = url.searchParams.get('store_id');
         return respond({ records: paginate(workers.filter(row => (!store || Number(store) === row.store_id) && `${row.full_name} ${row.store_name}`.toLowerCase().includes(q)), current, 15) });
       }
+      if (url.pathname === '/api/admin/cashiers') return respond({ records: paginate([{
+        id: 1, code: 'GE-C-QA', full_name: 'QA Cashier', store_id: 1, store_name: 'Branch 1', status: 'active', version: 1,
+      }], current, 15) });
       if (url.pathname === '/api/admin/staff-store-assignments') return respond({ staff: [], stores, summary: { total: 0, supervisors: 0, inventory_workers: 0, pending: 0 }, pagination: paginate([], 1, 10) });
       errors.push('Unexpected route ' + url.pathname);
       return respond({ message: 'Unexpected fixture request' }, 500);
@@ -91,15 +94,25 @@ try {
     await page.goto(origin + '/admin/staff?personnel=preparation');
     const people = page.getByRole('table', { name: 'Picker/Packer personnel' });
     await people.waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Add Picker/Packer' }).count(), 0);
     await page.getByRole('navigation', { name: 'personnel pages' }).getByRole('button', { name: 'Next' }).click();
     await people.getByText('Picker/Packer 26', { exact: true }).waitFor();
     await page.getByRole('searchbox', { name: 'Search name or store' }).fill('Zeta');
     await people.getByText(longName, { exact: true }).waitFor();
     assert.ok(calls.some(url => url.startsWith('/api/admin/preparation-personnel') && url.includes('q=Zeta') && url.includes('page=1')));
+    await people.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Edit Picker/Packer' }).getByLabel('Full name').waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('tab', { name: 'Cashiers', exact: true }).click();
+    const cashierTable = page.getByRole('table', { name: 'Cashier personnel' });
+    await cashierTable.getByText('QA Cashier').waitFor();
+    assert.equal(await page.getByRole('button', { name: /Add Cashier/i }).count(), 0);
+    await cashierTable.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByLabel('Reason', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.deepEqual(errors, []);
     await page.close();
-    console.log(`PASS ${width}px: Admin shell, long store names, keyboard details, table-contained scrolling, server paging, search resets, filters, empty and error states.`);
+    console.log(`PASS ${width}px: Admin tables, paging, search, filters, and personnel editing without Add actions.`);
   }
 } finally {
   await browser?.close();

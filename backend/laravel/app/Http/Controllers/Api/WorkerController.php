@@ -71,11 +71,10 @@ class WorkerController extends Controller
         return ['user' => $request->user(), 'store' => Store::whereKey($store)->lockForUpdate()->firstOrFail()];
     }
 
-    public function store(Request $request, StoreStaffAccess $access, ?int $store = null): JsonResponse
+    public function store(Request $request, StoreStaffAccess $access): JsonResponse
     {
-        return DB::transaction(function () use ($request, $access, $store) {
-            $context = $this->context($request, $access, $store);
-            abort_unless($context['store']->status === 'active', 409, 'Select an active store.');
+        return DB::transaction(function () use ($request, $access) {
+            $context = $access->resolve($request->user(), ['supervisor']);
             $this->requireSchema();
             $validated = $request->validate(array_merge($this->rules(), ['work_type' => ['required', Rule::in(['picker_packer'])], 'status' => ['prohibited']]));
             $worker = Worker::create([

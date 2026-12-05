@@ -111,10 +111,13 @@ class SinglePreparerEarningsTest extends TransactionTestCase
         foreach (range(1, 16) as $number) {
             Worker::create(['store_id' => $store, 'full_name' => sprintf('Worker %02d', $number), 'work_type' => 'picker_packer', 'created_by_user_id' => $this->supervisor->id]);
         }
-        $new = $this->signIn($this->admin)->postJson($base, ['full_name' => 'Zeta Long-Name Picker/Packer', 'work_type' => 'picker_packer'])->assertCreated()->json('worker.worker_id');
+        $payload = ['full_name' => 'Zeta Long-Name Picker/Packer', 'work_type' => 'picker_packer'];
+        $this->signIn($this->admin)->postJson($base, $payload)->assertNotFound();
+        $this->postJson('/api/supervisor/workers', $payload)->assertForbidden();
+        $new = $this->signIn($this->supervisor)->postJson('/api/supervisor/workers', $payload)->assertCreated()->json('worker.worker_id');
         $this->assertSame($count, DB::table('users')->count());
         $list = '/api/admin/preparation-personnel';
-        $this->getJson($list.'?page=2')->assertOk()->assertJsonPath('records.total', 17)->assertJsonCount(2, 'records.data');
+        $this->signIn($this->admin)->getJson($list.'?page=2')->assertOk()->assertJsonPath('records.total', 17)->assertJsonCount(2, 'records.data');
         $this->getJson($list.'?q=Zeta&store_id='.$store)->assertOk()->assertJsonPath('records.total', 1)->assertJsonPath('records.data.0.worker_id', $new);
         $update = ['full_name' => 'Zeta Long-Name Picker/Packer', 'work_type' => 'picker_packer', 'status' => 'inactive'];
         $this->putJson('/api/admin/stores/'.$this->otherStore->store_id.'/preparation-personnel/'.$new, $update)->assertNotFound();

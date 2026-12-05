@@ -37,7 +37,7 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), true);
     await page.screenshot({ path: output + width + '.png', fullPage: true });
     assert.deepEqual(mutations, []); assert.deepEqual(errors, []);
-    console.log('PASS: live landing map, ' + tiles + ' real tile loads, ' + (images.length - 1) + ' available catalog photos and layout at ' + width + 'px.');
+    console.log('PASS: live landing map, ' + tiles + ' real tile loads, ' + (images.length - 1) + ' category photos and layout at ' + width + 'px.');
     await page.close(); page = null;
   }
 } catch (error) {

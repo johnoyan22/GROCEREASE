@@ -34,7 +34,7 @@ function visibleCategories(track) {
     return [...rail.children].filter(slide => {
       const rect = slide.getBoundingClientRect();
       return rect.left >= viewport.left - 2 && rect.right <= viewport.right + 2;
-    }).map(slide => slide.querySelector('a').getAttribute('aria-label').slice(5));
+    }).map(slide => slide.lastElementChild.textContent.trim());
   });
 }
 
@@ -47,7 +47,7 @@ async function waitForCategory(page, name) {
     const end = rail.children[originals.length * 2].offsetLeft - first;
     if (rail.scrollLeft < start - 1 || rail.scrollLeft >= end - 1) return false;
     const leading = [...rail.children].find(slide => Math.abs(slide.getBoundingClientRect().left - rail.getBoundingClientRect().left) <= 2);
-    return leading?.querySelector('a').getAttribute('aria-label') === 'Shop ' + expected;
+    return leading?.lastElementChild.textContent.trim() === expected;
   }, name);
 }
 
@@ -77,6 +77,7 @@ try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.setDefaultTimeout(15000);
+    page.setDefaultNavigationTimeout(30000);
     let policyFailed = false;
     let categoryFailure = false;
     let gate;
@@ -147,19 +148,22 @@ try {
     assert.equal(nearbyLookups, 2);
 
     const track = page.getByRole('list', { name: 'Grocery categories' });
-    const previous = page.getByRole('button', { name: 'Previous category', exact: true });
-    const next = page.getByRole('button', { name: 'Next category', exact: true });
-    await previous.waitFor();
+    const cards = track.locator('li:not([aria-hidden])');
+    const card = name => cards.filter({ has: page.getByText(name, { exact: true }) });
+    const waitForLoop = () => track.locator('li[aria-hidden]').first().waitFor({ state: 'attached' });
+    await waitForLoop();
+    assert.equal(await page.getByRole('region', { name: 'Shop by category' }).getByRole('button').count(), 0);
+    assert.equal(await track.locator('a, button, [tabindex]').count(), 0);
     for (const [name, asset] of artwork) {
-      const image = track.getByRole('link', { name: 'Shop ' + name, exact: true }).locator('img');
+      const image = card(name).locator('img');
       assert.equal(await image.count(), 1);
       assert.ok((await image.getAttribute('src')).endsWith('/' + asset));
       await image.evaluate(element => { element.loading = 'eager'; return element.decode(); });
     }
-    const sauce = track.getByRole('link', { name: 'Shop Sauces', exact: true });
+    const sauce = card('Sauces');
     assert.ok((await sauce.locator('img').getAttribute('src')).endsWith(fallbackPhoto));
     assert.equal(await sauce.innerText(), 'Sauces');
-    assert.equal(await track.getByRole('link', { name: 'Shop Household' }).locator('img').count(), 0);
+    assert.equal(await card('Household').locator('img').count(), 0);
     const about = page.locator('#about');
     const illustration = about.locator('img');
     const imageBox = await illustration.boundingBox();
@@ -172,7 +176,7 @@ try {
     // Start the screenshot at the first category and the top of the page.
     await page.goto(origin);
     await page.getByText('Tap the map or drag the blue pin to set your location.', { exact: true }).waitFor();
-    await previous.waitFor();
+    await waitForLoop();
     await page.evaluate(async () => {
       await Promise.all([...document.querySelectorAll('#categories img, #about img')].map(image => {
         image.loading = 'eager';
@@ -184,11 +188,15 @@ try {
     assert.equal((await visibleCategories(track)).length, mobile ? 2 : 5);
     await page.screenshot({ path: output + (mobile ? 'mobile.png' : 'desktop.png'), fullPage: true, animations: 'disabled' });
 
-    await previous.click();
+    const landingUrl = page.url();
+    if (mobile) await card('Beverages').tap();
+    else await card('Beverages').click();
+    assert.equal(page.url(), landingUrl);
+    await track.press('ArrowLeft');
     await waitForCategory(page, 'Household');
-    await next.click();
+    await track.press('ArrowRight');
     await waitForCategory(page, 'Beverages');
-    assert.equal(await track.getByRole('link').count(), categories.length);
+    assert.equal(await cards.count(), categories.length);
     if (mobile) {
       await track.scrollIntoViewIfNeeded();
       await swipeLeft(context, page, track);
@@ -197,26 +205,17 @@ try {
         return Math.abs(rail.querySelector('li:not([aria-hidden])').getBoundingClientRect().left - rail.getBoundingClientRect().left) > 10;
       });
     } else {
-      await page.getByRole('button', { name: 'Pause category carousel' }).click();
-      await next.click();
-      await waitForCategory(page, 'Canned Goods');
-      await page.evaluate(() => document.activeElement.blur());
-      await page.mouse.move(4, 4);
-      await page.waitForTimeout(3700);
-      await waitForCategory(page, 'Canned Goods');
-      await page.getByRole('button', { name: 'Play category carousel' }).click();
-      await page.evaluate(() => document.activeElement.blur());
       await track.hover();
+      await page.evaluate(() => document.activeElement.blur());
+      await page.waitForTimeout(3700);
+      await waitForCategory(page, 'Beverages');
+      await page.mouse.move(4, 4);
+      await waitForCategory(page, 'Canned Goods');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.waitForTimeout(3700);
       await waitForCategory(page, 'Canned Goods');
-      await page.mouse.move(4, 4);
+      await track.press('ArrowRight');
       await waitForCategory(page, 'Snacks');
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      await page.getByRole('button', { name: 'Pause category carousel' }).waitFor({ state: 'hidden' });
-      await page.waitForTimeout(3700);
-      await waitForCategory(page, 'Snacks');
-      await next.press('Enter');
-      await waitForCategory(page, 'Hair Care');
     }
 
     const footer = page.getByRole('contentinfo');
@@ -243,7 +242,7 @@ try {
     if (mobile) await nav.getByRole('button', { name: 'Open navigation' }).click();
     await nav.getByRole('link', { name: 'Register', exact: true }).click();
     await page.waitForURL('**/register');
-    console.log('PASS ' + width + 'px layout, navigation, all six assets, carousel, map selection, policy and auth links.');
+    console.log('PASS ' + width + 'px layout, navigation, all six assets, carousel, display-only category cards, map selection, policy and auth links.');
 
     if (mobile) {
       let release;
@@ -256,16 +255,19 @@ try {
       await page.getByText('Categories could not be loaded.', { exact: false }).waitFor();
       categoryFailure = false;
       await page.getByRole('button', { name: 'Try again', exact: true }).click();
-      await next.waitFor();
+      await waitForLoop();
       catalog = [];
       await page.goto(origin);
-      await page.getByText('Sign in to explore the available store catalogs.').waitFor();
+      await page.getByText('Category previews. Check your supermarket for current availability.').waitFor();
+      assert.deepEqual(await cards.evaluateAll(items => items.map(item => item.lastElementChild.textContent.trim())),
+        ['Beverages', 'Canned Goods', 'Snacks', 'Personal Care', 'Staples', 'Meat & Poultry']);
+      await waitForLoop();
       catalog = categories.slice(0, 2);
       await page.goto(origin);
       await track.waitFor();
-      assert.equal(await track.getByRole('link').count(), 2);
-      assert.equal(await next.count(), 0);
-      console.log('PASS loading, unavailable, retry, empty and non-scrolling category responses.');
+      assert.equal(await cards.count(), 2);
+      assert.equal(await track.getAttribute('tabindex'), null);
+      console.log('PASS loading, unavailable, retry, empty-catalog previews and non-scrolling category responses.');
     }
     assert.deepEqual(errors, []);
     await context.close();

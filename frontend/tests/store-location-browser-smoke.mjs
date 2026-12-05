@@ -111,12 +111,13 @@ try {
         await page.getByRole('button',{name:'Clear location',exact:true}).click();
       } else await page.getByText('Map unavailable. Use my location or continue to sign in.',{exact:true}).waitFor();
       const categoryCards=page.getByRole('region',{name:'Shop by category',exact:true});
-      await categoryCards.getByRole('link',{name:'Shop Sauces',exact:true}).waitFor();
+      const sauces = categoryCards.locator('li:not([aria-hidden])').getByText('Sauces', {exact:true});
+      await sauces.waitFor();
       const categoryImages = await categoryCards.locator('li:not([aria-hidden]) img').all();
       assert.equal(categoryImages.length,9);
       await categoryCards.scrollIntoViewIfNeeded();
       for (const image of categoryImages) await image.evaluate(img=>{ img.loading = 'eager'; return img.decode(); });
-      assert.equal((await categoryCards.getByRole('link',{name:'Shop Sauces',exact:true}).innerText()).trim(),'Sauces');
+      assert.equal(await categoryCards.getByRole('link').count(),0);
       await page.screenshot({path:output+'landing-'+mapAvailable+'-'+width+'.png',fullPage:true});
       for (const [code, text] of [[1, 'Location permission was denied.'], [2, 'Your location is unavailable.'], [3, 'Location request timed out.']]) {
         await page.evaluate(n => { window.__geoCode = n; }, code);

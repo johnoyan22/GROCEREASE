@@ -8,9 +8,9 @@ class RoleManagementTest extends TransactionTestCase {
   $shopperRole=Role::where('slug','shopper')->firstOrFail()->role_id;
   for($i=0;$i<18;$i++) User::factory()->create(['role_id'=>$shopperRole,'email'=>sprintf('paged-demo-%02d@example.test',$i)]);
   $count=User::count();
-  $this->signIn($this->admin)->postJson('/api/admin/cashiers',['store_id'=>$this->store->store_id,'full_name'=>'Personnel Only Example','status'=>'active','reason'=>'Verify personnel counts'])->assertOk();
+  $this->signIn($this->supervisor)->postJson('/api/supervisor/cashiers',['full_name'=>'Personnel Only Example'])->assertOk();
   $this->assertSame($count,User::count());
-  $r=$this->getJson('/api/admin/roles?role=shopper&q=paged-demo&page=1')->assertOk()->assertJsonPath('records.total',18)->assertJsonCount(15,'records.data')->json();
+  $r=$this->signIn($this->admin)->getJson('/api/admin/roles?role=shopper&q=paged-demo&page=1')->assertOk()->assertJsonPath('records.total',18)->assertJsonCount(15,'records.data')->json();
   $this->assertSame($count,array_sum(array_column($r['roles'],'count')));
   $this->getJson('/api/admin/roles?role=shopper&q=paged-demo&page=2')->assertOk()->assertJsonCount(3,'records.data');
   $this->getJson('/api/admin/roles?role=shopper&q=paged-demo-17')->assertOk()->assertJsonCount(1,'records.data');

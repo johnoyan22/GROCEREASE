@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import ProductImage from '../ProductImage';
 import { getPublicCategories } from '../../services/api';
 import beverages from '../../assets/images/categories/beverages.webp';
@@ -11,19 +9,18 @@ import staples from '../../assets/images/categories/staples.webp';
 import meatPoultry from '../../assets/images/categories/meat-poultry.webp';
 
 const featured = [
-  [['beverages'], beverages],
-  [['canned goods'], cannedGoods],
-  [['snacks'], snacks],
-  [['personal care', 'hair care'], personalCare],
-  [['staples'], staples],
-  [['meat & poultry', 'meat and poultry'], meatPoultry],
+  ['Beverages', beverages],
+  ['Canned Goods', cannedGoods],
+  ['Snacks', snacks],
+  ['Personal Care', personalCare, 'hair care'],
+  ['Staples', staples],
+  ['Meat & Poultry', meatPoultry, 'meat and poultry'],
 ];
-const button = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-green-200 bg-white px-3 text-sm font-semibold text-green-900 hover:bg-green-50';
-
 function categoryCards(categories) {
+  if (!categories.length) return featured.map(([name, image]) => ({ category: { name }, image }));
   const names = new Map(categories.map(category => [category.name.trim().toLowerCase(), category]));
-  const cards = featured.flatMap(([aliases, image]) => {
-    const category = aliases.map(name => names.get(name)).find(Boolean);
+  const cards = featured.flatMap(([name, image, alias]) => {
+    const category = names.get(name.toLowerCase()) ?? names.get(alias);
     return category ? [{ category, image }] : [];
   });
   const matched = new Set(cards.map(card => card.category));
@@ -36,7 +33,6 @@ function CategoryCarousel({ cards }) {
   const scrolling = useRef(false);
   const [loop, setLoop] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [paused, setPaused] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [held, setHeld] = useState(false);
@@ -95,40 +91,34 @@ function CategoryCarousel({ cards }) {
   }, [reducedMotion]);
 
   useEffect(() => {
-    if (!loop || !visible || paused || reducedMotion || hovered || focused || held) return;
+    if (!loop || !visible || reducedMotion || hovered || focused || held) return;
     const timer = setInterval(() => {
       if (!scrolling.current && !document.hidden) move(1);
     }, 3500);
     return () => clearInterval(timer);
-  }, [loop, visible, paused, reducedMotion, hovered, focused, held, move]);
+  }, [loop, visible, reducedMotion, hovered, focused, held, move]);
 
   return <div onPointerEnter={event => { if (event.pointerType === 'mouse') setHovered(true); }} onPointerLeave={() => setHovered(false)}
     onFocusCapture={() => setFocused(true)} onBlurCapture={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
     }}>
-    {loop && <div role="group" aria-label="Category carousel controls" className="mb-2 flex flex-wrap items-center gap-2 sm:absolute sm:right-0 sm:top-0 sm:mb-0">
-      {!reducedMotion && <button type="button" className={button} onClick={() => {
-        if (paused) setFocused(false);
-        setPaused(!paused);
-      }} aria-label={paused ? 'Play category carousel' : 'Pause category carousel'}>
-        {paused ? <Play size={15} aria-hidden="true" /> : <Pause size={15} aria-hidden="true" />}{paused ? 'Play' : 'Pause'}
-      </button>}
-      <button type="button" className={button} aria-label="Previous category" onClick={() => move(-1)}><ChevronLeft size={18} aria-hidden="true" /></button>
-      <button type="button" className={button} aria-label="Next category" onClick={() => move(1)}><ChevronRight size={18} aria-hidden="true" /></button>
-    </div>}
-    <ul ref={track} aria-label="Grocery categories" className="landing-category-track relative mt-4 snap-x snap-mandatory overflow-x-auto overscroll-x-contain pb-2"
+    <ul ref={track} aria-label="Grocery categories" tabIndex={loop ? 0 : undefined}
+      className="landing-category-track relative mt-4 snap-x snap-mandatory overflow-x-auto overscroll-x-contain pb-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800"
+      onKeyDown={event => {
+        if (!loop || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+        event.preventDefault();
+        move(event.key === 'ArrowLeft' ? -1 : 1);
+      }}
       onScroll={settleScroll} onPointerDown={() => setHeld(true)} onPointerUp={() => setHeld(false)}
       onPointerCancel={() => setHeld(false)} onPointerLeave={() => setHeld(false)}>
       {(loop ? ['before', 'original', 'after'] : ['original']).flatMap(band => cards.map(({ category, image }) => {
         const cloned = band !== 'original';
-        return <li key={band + category.name} aria-hidden={cloned || undefined} className="min-w-0 snap-start">
-          <Link to="/login" aria-label={'Shop ' + category.name} tabIndex={cloned ? -1 : undefined}
-            className="group flex h-full flex-col rounded-2xl border border-gray-200 bg-white p-2 shadow-sm motion-safe:transition hover:border-green-600 hover:shadow-md focus-visible:outline-offset-[-3px] sm:p-2.5">
-            <div aria-hidden="true" className="aspect-square overflow-hidden rounded-xl bg-white">
-              {image ? <img src={image} alt="" loading="lazy" decoding="async" className="block h-full w-full object-contain" /> : <ProductImage product={category} className="h-full w-full" />}
-            </div>
-            <span className="px-1 pt-2 pb-1 text-sm font-semibold leading-tight text-green-900 group-hover:underline sm:text-base">{category.name}</span>
-          </Link>
+        return <li key={band + category.name} aria-hidden={cloned || undefined}
+          className="flex min-w-0 snap-start flex-col rounded-2xl border border-gray-200 bg-white p-2 shadow-sm sm:p-2.5">
+          <div aria-hidden="true" className="aspect-square overflow-hidden rounded-xl bg-white">
+            {image ? <img src={image} alt="" loading="lazy" decoding="async" className="block h-full w-full object-contain" /> : <ProductImage product={category} className="h-full w-full" />}
+          </div>
+          <span className="px-1 pt-2 pb-1 text-sm font-semibold leading-tight text-green-900 sm:text-base">{category.name}</span>
         </li>;
       }))}
     </ul>
@@ -152,7 +142,7 @@ export default function CategorySection() {
   }, [version]);
 
   return <section id="categories" tabIndex={-1} aria-label="Shop by category" className="landing-section relative min-w-0">
-    <header className="mb-3 sm:pr-48">
+    <header className="mb-3">
       <h2 className="text-2xl font-bold tracking-tight text-green-900 sm:text-3xl">Explore Your Everyday Essentials</h2>
       <p className="mt-2 text-sm leading-relaxed text-gray-600 sm:text-base">Find everything you need for your daily grocery shopping.</p>
     </header>
@@ -162,7 +152,9 @@ export default function CategorySection() {
         <div key={index} className={'aspect-[1/1.15] rounded-2xl bg-green-50 motion-safe:animate-pulse ' + visibility} />)}
     </div>}
     {catalog.error && <p role="status" className="mt-5 text-sm text-gray-600">{catalog.error} <button type="button" className="min-h-11 px-2 font-semibold text-green-800 underline" onClick={() => { setCatalog({ categories: [], loading: true, error: '' }); setVersion(n => n + 1); }}>Try again</button></p>}
-    {!catalog.loading && !catalog.error && !catalog.categories.length && <p className="mt-5 text-sm text-gray-600">Sign in to explore the available store catalogs.</p>}
-    {catalog.categories.length > 0 && <CategoryCarousel cards={categoryCards(catalog.categories)} />}
+    {!catalog.loading && !catalog.error && <>
+      {!catalog.categories.length && <p className="mt-2 text-sm text-gray-600">Category previews. Check your supermarket for current availability.</p>}
+      <CategoryCarousel cards={categoryCards(catalog.categories)} />
+    </>}
   </section>;
 }

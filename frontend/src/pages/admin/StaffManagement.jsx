@@ -66,7 +66,7 @@ export default function StaffManagement() {
     </div>
 
     {preparationOpen ? <section id="preparation-panel" role="tabpanel" aria-labelledby="preparation-tab"><AdminPreparationRoster /></section>
-      : cashiersOpen ? <section id="cashiers-panel" role="tabpanel" aria-labelledby="cashiers-tab"><CashierRoster key="admin-cashiers" role="admin" showAddButton /></section> : <section id="accounts-panel" role="tabpanel" aria-labelledby="accounts-tab" className="space-y-5">
+      : cashiersOpen ? <section id="cashiers-panel" role="tabpanel" aria-labelledby="cashiers-tab"><CashierRoster key="admin-cashiers" role="admin" /></section> : <section id="accounts-panel" role="tabpanel" aria-labelledby="accounts-tab" className="space-y-5">
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" disabled={loading || Boolean(action)} onClick={() => { setSuccess(''); reload(); }} className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium disabled:opacity-50"><RefreshCw size={16} /> Refresh</button>
         <button type="button" disabled={loading || Boolean(error) || Boolean(action)} onClick={() => openAction('create')} className="flex items-center gap-2 rounded-lg bg-green-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><Plus size={16} /> Create Staff Account</button>
