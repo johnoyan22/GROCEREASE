@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
-export default function SearchableRecordPicker({ label, selected, onSelect, load, emptyLabel = 'Choose', allowClear = false, disabled = false }) {
+export default function SearchableRecordPicker({ label, selected, onSelect, load, emptyLabel = 'Choose', noResultsLabel = 'No matching options.', allowClear = false, disabled = false }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -68,7 +68,7 @@ export default function SearchableRecordPicker({ label, selected, onSelect, load
         {allowClear && <li><button type="button" onClick={() => choose(null)} className="min-h-11 w-full rounded-lg px-3 text-left hover:bg-gray-100 focus-visible:outline-2">{emptyLabel}</button></li>}
         {records?.data.map(record => <li key={record.id}><button type="button" disabled={record.disabled} aria-pressed={String(selected?.id) === String(record.id)} className="min-h-11 w-full break-words rounded-lg px-3 py-2 text-left hover:bg-green-50 focus-visible:outline-2 focus-visible:outline-green-700 active:bg-green-100 aria-pressed:bg-green-100 disabled:opacity-50" onClick={() => choose(record)}>{record.label}</button></li>)}
       </ul>
-      {records?.data.length === 0 && <p role="status" className="mt-2 text-gray-600">No matching options.</p>}
+      {records?.data.length === 0 && <p role="status" className="mt-2 text-gray-600">{noResultsLabel}</p>}
       {records?.last_page > 1 && <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs"><button type="button" disabled={page === 1} onClick={() => setPage(page - 1)} className="min-h-11 rounded px-2 underline disabled:opacity-50">Previous</button><span>Page {page} of {records.last_page}</span><button type="button" disabled={page >= records.last_page} onClick={() => setPage(page + 1)} className="min-h-11 rounded px-2 underline disabled:opacity-50">Next</button></div>}
     </dialog>}
   </div>;

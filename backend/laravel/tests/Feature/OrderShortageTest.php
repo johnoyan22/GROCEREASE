@@ -12,9 +12,9 @@ use Tests\Support\TransactionTestCase;
 
 class OrderShortageTest extends TransactionTestCase
 {
-    private function product(Store $store, string $name, string $price = '67.00', int $stock = 4): StoreInventory
+    private function product(Store $store, string $name, string $price = '67.00', int $stock = 4, string $category = 'Staples'): StoreInventory
     {
-        $product = CategoryFixture::product(['store_id' => $store->store_id, 'product_name' => $name, 'sku' => (string) Str::ulid(), 'size' => '500 g', 'category' => 'Staples']);
+        $product = CategoryFixture::product(['store_id' => $store->store_id, 'product_name' => $name, 'sku' => (string) Str::ulid(), 'size' => '500 g', 'category' => $category]);
         return StoreInventory::create([
             'store_id' => $store->store_id, 'product_id' => $product->product_id, 'selling_price' => $price,
             'hard_stock_qty' => $stock, 'status' => 'active',
@@ -51,10 +51,13 @@ class OrderShortageTest extends TransactionTestCase
         $replacement = $this->product($this->store, 'Same-price rice');
         $foreign = $this->product($this->otherStore, 'Foreign rice');
         $costly = $this->product($this->store, 'Costly rice', '68.00');
+        $differentCategory = $this->product($this->store, 'Same-price chips', category: 'Snacks');
+        $soldOut = $this->product($this->store, 'Sold out rice', stock: 0);
         $base = 'items/'.$item.'/';
         $this->getJson($this->path($base.'substitutes').'?quantity=1')->assertOk()->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.name', 'Same-price rice');
-        foreach ([$foreign, $costly] as $ineligible) {
+            ->assertJsonPath('data.0.name', 'Same-price rice')->assertJsonPath('data.0.unit_price_centavos', 6700);
+        $this->getJson($this->path($base.'substitutes').'?quantity=1&q=chips')->assertOk()->assertJsonCount(0, 'data');
+        foreach ([$foreign, $costly, $differentCategory, $soldOut] as $ineligible) {
             $this->putJson($this->path($base.'shortage'), ['quantity' => 1, 'replacement_inventory_id' => $ineligible->getKey()])->assertUnprocessable();
         }
         $offer = ['quantity' => 1, 'replacement_inventory_id' => $replacement->getKey()];

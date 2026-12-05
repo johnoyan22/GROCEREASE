@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Store;
 use App\Models\StoreInventory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -41,6 +42,7 @@ class OrderShortages
 
     public function options(Order $order, OrderItem $item, int $quantity, string $search, int $page): array
     {
+        $this->requireSchema();
         // There is no discount or tax repricing in the current checkout. Historical priced snapshots
         // with tax or adjusted line amounts must go through review until their treatment can be verified.
         if (!$this->hasComparablePrice($order, $item)) {
@@ -53,6 +55,7 @@ class OrderShortages
         return [
             'data' => $rows->forPage($page, 5)->map(fn ($row) => [
                 'id' => $row->store_inventory_id, 'name' => $row->product->product_name, 'size' => $row->product->size,
+                'unit_price_centavos' => $item->unit_price_centavos,
             ])->values(),
             'current_page' => $page, 'last_page' => max(1, (int) ceil($rows->count() / 5)),
         ];
@@ -60,6 +63,7 @@ class OrderShortages
 
     public function report(Order $order, OrderItem $item, int $quantity, ?int $replacementId, int $actor, Store $store, array $batches): string
     {
+        $this->requireSchema();
         $existing = $this->lines($order)->get($item->order_item_id);
         if ($existing && (int) $existing->quantity === $quantity && ($existing->replacement_inventory_id === null ? null : (int) $existing->replacement_inventory_id) === $replacementId) {
             return 'Item shortage already recorded.';
@@ -95,6 +99,7 @@ class OrderShortages
 
     public function decide(Order $order, OrderItem $item, string $decision): string
     {
+        $this->requireSchema();
         $offer = $this->lines($order)->get($item->order_item_id);
         abort_unless($offer, 404);
         if ($offer->status === 'unavailable' && $decision === 'accepted') return 'The substitute is no longer available. The store needs to resolve this item.';
@@ -131,12 +136,22 @@ class OrderShortages
         return array_filter($quantities);
     }
 
-    private function eligible(Order $order, OrderItem $item, int $quantity)
+    private function requireSchema(): void
     {
+        abort_unless(Schema::hasTable('order_item_shortages'), 503, 'Item shortage reporting is awaiting database setup.');
+    }
+
+    private function eligible(Order $order, OrderItem $item, int $quantity): Builder
+    {
+        $categoryId = StoreInventory::forStore($order->store_id)
+            ->with(['product' => fn ($query) => $query->forStore($order->store_id)])
+            ->find($item->store_inventory_id)?->product?->category_id;
+
         return StoreInventory::forStore($order->store_id)->where('status', 'active')
             ->where('store_inventory_id', '<>', $item->store_inventory_id)->where('selling_price', number_format($item->unit_price_centavos / 100, 2, '.', ''))
             ->where(fn ($query) => $query->whereNull('max_per_order')->orWhere('max_per_order', '>=', $quantity))
-            ->whereHas('product', fn ($query) => $query->forStore($order->store_id));
+            ->whereHas('product', fn ($query) => $query->forStore($order->store_id)
+                ->whereNotNull('category_id')->where('category_id', $categoryId));
     }
 
     private function withinOrderLimit(StoreInventory $inventory, Order $order, int $quantity): bool
