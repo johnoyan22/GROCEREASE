@@ -63,15 +63,13 @@ export function updateAccountStatus(id, status, reason) { return writeAction(`/a
 export async function login(credentials) {
   const xsrfToken = await getXsrfToken();
 
-  const data = await sendRequest('/login', {
+  return sendRequest('/login', {
     method: 'POST',
     headers: {
       'X-XSRF-TOKEN': xsrfToken,
     },
     body: JSON.stringify(credentials),
   });
-
-  return data.user;
 }
 
 export function getRegistrationPolicies({ signal } = {}) {

@@ -9,6 +9,7 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
@@ -94,6 +95,16 @@ class AuthenticationRegressionTest extends TestCase
         $this->assertNotNull($created->terms_accepted_at);
         $this->assertNull($existing->fresh()->terms_accepted_at);
         $this->assertNull($existing->fresh()->terms_version);
+    }
+
+    public function test_registration_reports_unavailable_schema_without_creating_an_account(): void
+    {
+        Schema::table('users', fn ($table) => $table->dropColumn('terms_version'));
+
+        $this->postJson('/api/register', $this->registrationData())->assertServiceUnavailable()
+            ->assertJsonPath('message', 'Shopper registration is awaiting database setup.');
+        $this->assertDatabaseCount('users', 0);
+        Notification::assertNothingSent();
     }
 
     private function createAccount(string $roleSlug = 'shopper'): User

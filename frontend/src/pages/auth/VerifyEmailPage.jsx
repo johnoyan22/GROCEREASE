@@ -99,9 +99,11 @@ function VerifyEmailPage() {
         return;
       }
 
-      setNotice(
-        'A new verification email was generated. Open the newest link.'
-      );
+      if (result.verification_email_sent) {
+        setNotice('Verification email sent. Check your inbox and spam folder.');
+      } else {
+        setActionError(result.message || 'Could not resend the verification email.');
+      }
       setResendSeconds(60);
     } catch (error) {
       if (error.status === 401) {
@@ -109,7 +111,10 @@ function VerifyEmailPage() {
         return;
       }
 
-      if (error.status === 429) {
+      if (error.status === 403) {
+        setRefreshVersion((version) => version + 1);
+        setActionError('Sign in with your Shopper account to resend the email.');
+      } else if (error.status === 429) {
         setResendSeconds(60);
         setActionError(
           'Please wait before requesting another verification email.'
@@ -203,14 +208,19 @@ function VerifyEmailPage() {
                 role="alert"
                 className="rounded-lg bg-amber-50 p-3 text-amber-800"
               >
-                Your account was created, but the email could not be generated.
+                Your account was created, but the email could not be sent.
                 Sign in, then request another link.
               </p>
             )}
 
+            {registration?.verificationEmailSent === true && (
+              <p role="status" className="text-[#006e00]">
+                Verification email sent. Check your inbox and spam folder.
+              </p>
+            )}
+
             <p className="text-gray-600">
-              Sign in with the account you want to verify. Then open its
-              verification link again in this same browser.
+              Open your verification email and sign in with the account it belongs to.
             </p>
 
             <Link
@@ -220,17 +230,17 @@ function VerifyEmailPage() {
               Sign in to continue
             </Link>
           </div>
-        ) : differentAccount ? (
+        ) : differentAccount || linkStatus === 'wrong-account' ? (
           <div className="mt-6 space-y-4">
             <h1 className="text-2xl font-bold">
               You are signed in to another account
             </h1>
             <p className="text-gray-600">
-              Sign out below, then sign in with {registration.email} to verify
-              the account you just registered.
+              Log out below, reopen your verification link, and sign in with{' '}
+              {registration?.email || 'the Shopper account it belongs to'}.
             </p>
           </div>
-                ) : isNonShopper ? (
+        ) : isNonShopper ? (
           <div className="mt-6 space-y-4">
             <h1 className="text-2xl font-bold">Account access</h1>
 
@@ -253,7 +263,7 @@ function VerifyEmailPage() {
             </h1>
 
             <p className="text-gray-600">
-              Laravel confirms that {user.email} is verified.
+              {user.email} is verified.
             </p>
 
             {dashboardPath ? (

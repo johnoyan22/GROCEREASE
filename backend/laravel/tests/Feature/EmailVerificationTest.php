@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Auth\Events\Verified;
@@ -110,6 +111,88 @@ class EmailVerificationTest extends TestCase
                 return in_array('mail', $channels, true);
             }
         );
+    }
+
+    public function test_staff_session_does_not_block_registration_or_shopper_verification(): void
+    {
+        $staff = User::factory()->create([
+            'role_id' => Role::where('slug', 'supervisor')->firstOrFail()->getKey(),
+        ]);
+        $shopper = User::factory()->unverified()->create();
+        $link = $this->verificationUrl($shopper);
+        $this->actingAs($staff, 'web')
+            ->get($link)
+            ->assertRedirect($this->frontendUrl('/verify-email?status=wrong-account'))
+            ->assertHeader('Referrer-Policy', 'no-referrer');
+        $this->getJson($link)->assertForbidden();
+        $this->postJson('/api/email/verification-notification')->assertForbidden();
+        $this->assertFalse($shopper->fresh()->hasVerifiedEmail());
+
+        $this->withHeader('Origin', config('app.url'))
+            ->postJson('/api/register', $this->registrationData())
+            ->assertCreated()
+            ->assertJsonPath('user.role.slug', 'shopper')
+            ->assertJsonPath('user.email_verified_at', null);
+
+        $this->assertGuest('web');
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/api/user')->assertUnauthorized();
+    }
+
+    public function test_branded_signed_https_link_resumes_after_shopper_sign_in(): void
+    {
+        $origin = 'https://grocer-qa.ngrok-free.dev';
+        config([
+            'app.url' => $origin,
+            'app.frontend_url' => $origin,
+            'sanctum.stateful' => ['grocer-qa.ngrok-free.dev'],
+        ]);
+        $registration = $this->registrationData();
+        $this->postJson('http://localhost/api/register', $registration)->assertCreated();
+        $user = User::firstOrFail();
+        $mail = (new VerifyEmail)->toMail($user);
+        $url = $mail->actionUrl;
+
+        $this->assertStringStartsWith($origin.'/email/verify/'.$user->id.'/', $url);
+        $this->assertSame('Verify your GrocerEase email', $mail->subject);
+        $html = view($mail->view['html'], $mail->viewData)->render();
+        $this->assertStringContainsString('#006e00', $html);
+        $this->assertStringContainsString(e($url), $html);
+        $this->assertStringContainsString($url, view($mail->view['text'], $mail->viewData)->render());
+
+        $this->get($url)
+            ->assertRedirect($origin.'/login?verification=required')
+            ->assertSessionHas('url.intended', $url);
+        $this->assertFalse($user->fresh()->hasVerifiedEmail());
+
+        $this->withHeader('Origin', $origin)->postJson($origin.'/api/login', [
+            'email' => $registration['email'],
+            'password' => $registration['password'],
+        ])->assertOk()
+            ->assertJsonPath('verification_url', $url)
+            ->assertJsonPath('user.email_verified_at', null)
+            ->assertSessionMissing('url.intended');
+
+        $this->get($url)->assertRedirect($origin.'/verify-email?status=verified');
+        $this->assertTrue($user->fresh()->hasVerifiedEmail());
+    }
+
+    public function test_login_never_resumes_another_shoppers_link_or_a_tampered_link(): void
+    {
+        $shopper = User::factory()->unverified()->create();
+        $otherShopper = User::factory()->unverified()->create();
+        $credentials = ['email' => $shopper->email, 'password' => 'password'];
+
+        foreach ([$this->verificationUrl($otherShopper), $this->verificationUrl($shopper).'&unexpected=tampered'] as $url) {
+            $this->withHeader('Origin', config('app.url'))
+                ->withSession(['url.intended' => $url])
+                ->postJson('/api/login', $credentials)
+                ->assertOk()
+                ->assertJsonPath('verification_url', null);
+        }
+
+        $this->assertFalse($shopper->fresh()->hasVerifiedEmail());
+        $this->assertFalse($otherShopper->fresh()->hasVerifiedEmail());
     }
 
     public function test_notification_failure_does_not_undo_registration(): void
@@ -232,6 +315,7 @@ class EmailVerificationTest extends TestCase
         $this->actingAs($user, 'web')
             ->postJson('/api/email/verification-notification')
             ->assertOk()
+            ->assertJsonPath('message', 'Verification email sent.')
             ->assertJsonPath('verification_email_sent', true);
 
         $this->postJson('/api/email/verification-notification')
@@ -278,6 +362,7 @@ class EmailVerificationTest extends TestCase
         $this->actingAs($user, 'web')
             ->postJson('/api/email/verification-notification')
             ->assertStatus(503)
+            ->assertJsonPath('message', 'The verification email could not be sent. Please try again later.')
             ->assertJsonPath('verification_email_sent', false);
 
         $this->assertFalse($user->fresh()->hasVerifiedEmail());

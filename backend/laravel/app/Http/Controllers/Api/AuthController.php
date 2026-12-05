@@ -11,6 +11,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 class AuthController extends Controller
@@ -40,7 +42,27 @@ class AuthController extends Controller
 
         return response()->json([
             'user' => $user->accountData(),
+            'verification_url' => $this->intendedVerificationUrl($request, $user),
         ]);
+    }
+
+    private function intendedVerificationUrl(Request $request, User $user): ?string
+    {
+        $url = $request->session()->pull('url.intended');
+        if ($user->role?->slug !== 'shopper' || !is_string($url) || !filter_var($url, FILTER_VALIDATE_URL)
+            || !preg_match('~^https?://~i', $url) || parse_url($url, PHP_URL_USER) !== null) {
+            return null;
+        }
+
+        $candidate = Request::create($url);
+        $origins = [rtrim(config('app.url'), '/'), rtrim(config('app.frontend_url'), '/')];
+        $path = '/email/verify/'.$user->getKey().'/'.sha1($user->getEmailForVerification());
+        if (!in_array($candidate->getSchemeAndHttpHost(), $origins, true)
+            || $candidate->getPathInfo() !== $path || !URL::hasValidSignature($candidate)) {
+            return null;
+        }
+
+        return $url;
     }
 
     public function registrationPolicies(CopPolicy $policy)
@@ -83,6 +105,9 @@ class AuthController extends Controller
             'terms_version.in' => 'The Terms of Service changed. Review the current terms and agree again.',
             'privacy_version.in' => 'The Privacy Policy changed. Review the current policy and agree again.',
         ]);
+
+        abort_unless(Schema::hasColumns('users', ['terms_version', 'privacy_version', 'terms_accepted_at']),
+            503, 'Shopper registration is awaiting database setup.');
 
         if (str_starts_with($validated['phone_number'], '09')) {
             $validated['phone_number'] = '+63' . substr($validated['phone_number'],1);
@@ -130,7 +155,13 @@ class AuthController extends Controller
             return $user;
         });
 
-             $verificationEmailSent = true;
+        if ($request->hasSession() && Auth::guard('web')->check()) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
+
+        $verificationEmailSent = true;
 
         try {
             event(new Registered($user));

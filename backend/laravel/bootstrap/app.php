@@ -34,6 +34,10 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions): void {
         // Pickup secrets and order documents must not be cached, including failures.
         $exceptions->respond(function ($response) {
+            if (request()->routeIs('verification.verify')) {
+                $response->headers->set('Cache-Control', 'no-store, private');
+                $response->headers->set('Referrer-Policy', 'no-referrer');
+            }
             if (request()->is('api/admin/financial/*', 'api/payments/xendit/*', 'api/shopper/orders/*/payment-session', 'api/admin/cop/*', 'api/admin/cop-strikes*', 'api/admin/cop-strikes/*', 'api/shopper/cop-status', 'api/reports', 'api/reports/*', 'api/supervisor/pickup/*', 'api/supervisor/orders/*/claim', 'api/*/orders/*/summary', 'api/*/orders/*/receipt', 'api/supervisor/order-reference')) {
                 $response->headers->set('Cache-Control', 'no-store, private');
                 $response->headers->set('Pragma', 'no-cache');
@@ -58,9 +62,11 @@ return Application::configure(basePath: dirname(__DIR__))
                     ], 403);
                 }
 
+                $wrongAccount = $request->hasValidSignature() && $request->user()
+                    && (string) $request->user()->getKey() !== (string) $request->route('id');
                 return redirect()->away(
                     rtrim(config('app.frontend_url'), '/')
-                    .'/verify-email?status=invalid'
+                    .'/verify-email?status='.($wrongAccount ? 'wrong-account' : 'invalid')
                 );
             }
         );

@@ -25,6 +25,7 @@ function togglePasswordVisibility(event) {
   const navigate = useNavigate();
   const order = useLocation().state?.shopperOrder;
   const [searchParams] = useSearchParams();
+  const verificationLogin = searchParams.get('verification') === 'required';
   const [isLoading, setIsLoading] = useState(false);
 
   const handleLogin = async (e) => {
@@ -38,7 +39,12 @@ function togglePasswordVisibility(event) {
     setIsLoading(true);
 
     try {
-      const user = await login({ email, password });
+      const { user, verification_url: verificationUrl } = await login({ email, password });
+
+      if (user.role?.slug === 'shopper' && verificationUrl) {
+        window.location.assign(verificationUrl);
+        return;
+      }
 
       const dashboardByRole = {
         shopper: '/shopper/dashboard',
@@ -55,9 +61,7 @@ function togglePasswordVisibility(event) {
 
       const unverifiedShopper = user.role?.slug === 'shopper' && !user.email_verified_at;
 
-      const verificationLogin = user.role?.slug === 'shopper' && searchParams.get('verification') === 'required';
-
-      if (unverifiedShopper || verificationLogin) {
+      if (unverifiedShopper || (user.role?.slug === 'shopper' && verificationLogin)) {
         navigate('/verify-email', { replace: true });
         return;
       }
@@ -76,6 +80,12 @@ function togglePasswordVisibility(event) {
         <h1 className="text-2xl font-black sm:text-3xl text-center text-black tracking-tight mb-2">
           Welcome Back
         </h1>
+
+        {verificationLogin && (
+          <p className="mb-4 text-center text-sm text-gray-600">
+            Sign in with the Shopper account from your verification email.
+          </p>
+        )}
 
         {errorMessage && (
           <div role="alert" className="mb-4 text-center text-xs font-semibold text-red-600 bg-red-50 border border-red-200 py-2 px-3 rounded-md">

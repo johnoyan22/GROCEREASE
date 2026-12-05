@@ -49,7 +49,7 @@ class EmailVerificationController extends Controller
         return redirect()->away(
             rtrim(config('app.frontend_url'), '/')
             .'/verify-email?status=verified'
-        );
+        )->header('Cache-Control', 'no-store, private')->header('Referrer-Policy', 'no-referrer');
     }
 
     public function resend(Request $request)
