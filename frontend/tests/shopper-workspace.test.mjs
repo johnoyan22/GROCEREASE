@@ -121,9 +121,12 @@ test('header and dashboard open the same empty My Cart without placing an order'
 
 test('Browse, My Cart, badge and dashboard share quantities and exact catalog totals across refresh', async () => {
   sessionStorage.setItem('grocerease-cart-5', JSON.stringify({ store_id: 1, items: [] }));
-  await mount(); await click(button('Browse Products')); await click(button('Add to cart')); await click(document.querySelector('[aria-label="Increase quantity for Rice"]'));
+  await mount(); await click(button('Browse Products'));
+  assert.equal(document.querySelector('[aria-label="Store products"] article details'), null);
+  await click(button('Add to cart')); await click(document.querySelector('[aria-label="Increase quantity for Rice"]'));
   assert.ok(document.querySelector('[aria-label="Open My Cart, 2 items"]'));
-  await click(document.querySelector('[aria-label="Open My Cart, 2 items"]')); assert.ok(text().includes('134.50')); assert.ok(text().includes('SKU: RICE'));
+  await click(document.querySelector('[aria-label="Open My Cart, 2 items"]')); assert.ok(text().includes('134.50'));
+  assert.equal(document.querySelector('[aria-label="Cart items"] article details'), null);
   await click(button('Dashboard')); assert.ok(text().includes('134.50'));
   await act(async () => root.unmount()); root = null; await mount();
   assert.ok(document.querySelector('[aria-label="Open My Cart, 2 items"]')); assert.ok(text().includes('134.50'));
@@ -183,6 +186,14 @@ test('canceling a store switch preserves items and an unavailable target never c
   assert.deepEqual(JSON.parse(sessionStorage.getItem('grocerease-cart-5')),cart);
   unavailableStoreId=2;await click(document.querySelector('[aria-label="Choose Store B"]'));
   assert.ok(text().includes('This store is unavailable.'));assert.deepEqual(JSON.parse(sessionStorage.getItem('grocerease-cart-5')),cart);
+});
+
+test('the header profile button shows a single icon and opens My Profile', async () => {
+  await mount();
+  const profileButton = document.querySelector('header [aria-label="Open your profile"]');
+  assert.equal(profileButton.querySelectorAll('svg').length, 1);
+  await click(profileButton);
+  assert.equal(document.querySelector('#shopper-content h1')?.textContent, 'My Profile');
 });
 
 test('direct account and payment-return destinations do not require a store selection', async () => {
